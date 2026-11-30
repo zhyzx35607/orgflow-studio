@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { SimulationReplay } from './SimulationReplay';
 import { WorkflowDesigner } from './WorkflowDesigner';
 import {
   Check,
@@ -109,6 +110,7 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
 
   return (
     <div className="workflow-layout">
+      <SimulationReplay />
       <button className="btn btn-outline" onClick={() => setDesignWorkflow(structuredClone(activeWorkflow ?? workflows[0] ?? null))}>打开 DAG 流程设计器</button>
       {designWorkflow && <><WorkflowDesigner workflow={designWorkflow} onChange={setDesignWorkflow}/><button className="btn btn-primary" onClick={async()=>{await onSaveWorkflow(designWorkflow);setDesignWorkflow(null)}}>保存已验证流程</button></>}
       {/* Workflow DAG Topology Bar */}

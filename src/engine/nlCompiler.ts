@@ -11,7 +11,7 @@ export function compilePolicy(text: string, workspaceId: string) {
   const ratioMatch = text.match(/(\d+)\s*\/\s*(\d+)/);
   const ratio = ratioMatch ? Number(ratioMatch[1]) / Number(ratioMatch[2]) : 2/3;
   if (!(ratio > 0 && ratio <= 1)) throw new Error('会签比例必须在 (0, 1]');
-  const assignees = [/财务/.test(text) ? 'mem_finance' : '', /法务/.test(text) ? 'mem_legal' : ''].filter(Boolean);
+  const assignees = [/财务/.test(text) ? 'mem_su' : '', /法务/.test(text) ? 'mem_lin' : ''].filter(Boolean);
   const fields: FormSchema['fields'] = [{ key:'amount', label:'采购金额', type:'currency', required:true, min:0 }];
   const exclusive = /独家|唯一来源/.test(text);
   if (exclusive) fields.push(
@@ -37,7 +37,7 @@ export function compilePolicy(text: string, workspaceId: string) {
   let extra: [FormValues, string | null][] = discount !== undefined
     ? [[{discount: 0}, 'end'], [{discount: discount + 1}, null]]
     : [[{amount: threshold + 2}, 'countersign'], [{amount: null}, null]];
-  if (exclusive) extra = [extra[1], [{exclusiveSource:'yes',sourceReason:'sandbox-upload.pdf'}, 'end']];
+  if (exclusive) extra = [extra[1], [{exclusiveSource:'yes',sourceReason:[{name:'sandbox-upload.pdf',size:1}]}, 'end']];
   const scenarios: [FormValues, string | null][] = [
     [{}, 'end'], [{amount: 0}, 'end'], [{amount: threshold + 1}, 'countersign'],
     [{amount: -1}, null], [{amount: 'invalid'}, null],
@@ -50,7 +50,6 @@ export function compilePolicy(text: string, workspaceId: string) {
   const boundaryCases = scenarios.map(([change, expectedNode], index) => {
     const values = {...base, ...change};
     const expectedValid = expectedNode !== null;
-    if (expectedValid && exclusive && values.exclusiveSource === 'yes') values.sourceReason = [{name:'sandbox-upload.pdf',size:1}];
     const finalSnapshot = evaluateFormSchema(schema, values);
     if (finalSnapshot.valid !== expectedValid) throw new Error(`Boundary case ${index + 1}: unexpected validation result`);
     let initialNode = null;

@@ -13,9 +13,9 @@ import httpx
 
 from .expression_engine import compile_form, evaluate_and_validate_form
 from .workflow_service import apply_ticket_transition, build_new_ticket
+from .workflow_verifier import verify_workflow
 
 logger = logging.getLogger(__name__)
-from .workflow_verifier import verify_workflow
 
 
 def compile_policy(text: str, *, workspace_id: str = "ws_nebula", llm=None) -> dict[str, Any]:
@@ -39,7 +39,7 @@ def compile_policy(text: str, *, workspace_id: str = "ws_nebula", llm=None) -> d
     if not 0 < ratio <= 1:
         raise ValueError("Countersign ratio must be in (0, 1]")
     finance, legal = bool(re.search(r"财务", text)), bool(re.search(r"法务", text))
-    assignees = (["mem_finance"] if finance else []) + (["mem_legal"] if legal else [])
+    assignees = (["mem_su"] if finance else []) + (["mem_lin"] if legal else [])
     if not assignees:
         assignees = ["mem_finance", "mem_legal"]
     fields = [{
@@ -155,8 +155,6 @@ def _validate(candidate, workspace_id, threshold=None):
     reports = []
     for index, fixture in enumerate(fixtures):
         values = dict(fixture["values"])
-        if fixture.get("expectedValid") and values.get("exclusiveSource") == "yes" and not values.get("sourceReason"):
-            values["sourceReason"] = [{"name": "sandbox-upload.pdf", "size": 1}]
         values, errors = evaluate_and_validate_form(schema, values)
         if fixture.get("expectedValid") is not (not errors):
             raise ValueError(f"Boundary case {index + 1}: unexpected validation result")

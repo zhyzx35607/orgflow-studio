@@ -139,3 +139,32 @@ def test_every_formula_contract_has_parity_value_type():
         expected = case["expected"]
         assert (isinstance(value, (int, float)) and not isinstance(value, bool) and
                 isinstance(expected, (int, float)) and not isinstance(expected, bool)) or type(value) is type(expected)
+
+
+@pytest.mark.parametrize("use_adapter", [False, True], ids=["deterministic", "mocked-llm"])
+def test_all_eight_policy_sandbox_results(use_adapter):
+    from copy import deepcopy
+
+    policy = "采购超过 5 万需财务和法务 2/3 并行会签，独家来源必须上传说明，折扣不得高于 30%"
+    deterministic = compile_policy(policy)
+    candidate = deepcopy(deterministic)
+    candidate["schema"]["title"] = "Mocked adapter draft"
+    result = compile_policy(policy, llm=(lambda _: candidate) if use_adapter else None)
+    if use_adapter:
+        assert result["schema"]["title"] == "Mocked adapter draft"
+    assert result["gates"] == {"schema": True, "ast": True, "dag": True}
+    assert result["publishable"] is True
+    expected_nodes = ["end", "end", "countersign", None, None, "end", None, "end"]
+    assert [case["initialNode"] for case in result["boundaryCases"]] == expected_nodes
+    for case, node in zip(result["boundaryCases"], expected_nodes, strict=True):
+        assert bool(case["errors"]) is (node is None)
+        assert case["status"] == ("invalid" if node is None else "approved")
+        assert case["auditActions"] == {
+            None: [], "end": ["submit"], "countersign": ["submit", "approve", "approve"],
+        }[node]
+
+    if use_adapter:
+        del candidate["boundaryCases"][-1]["values"]["sourceReason"]
+        fallback = compile_policy(policy, llm=lambda _: candidate)
+        assert fallback["schema"]["title"] == deterministic["schema"]["title"]
+        assert fallback["boundaryCases"] == deterministic["boundaryCases"]

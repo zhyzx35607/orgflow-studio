@@ -7,6 +7,7 @@ import json
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
+from threading import Barrier
 
 from backend.app.workflow_service import (
     WorkflowTransitionError,
@@ -37,7 +38,11 @@ def run_simulation():
     for workflow in workflows:
         assert not verify_workflow(workflow)
 
+    first_wave = Barrier(MEMBERS, timeout=30)
+
     def one(index):
+        if index < MEMBERS:
+            first_wave.wait()
         flow_index = index % FLOWS
         workflow = workflows[flow_index]
         workspace = workflow["workspaceId"]
@@ -103,10 +108,20 @@ def run_simulation():
     by_tenant = defaultdict(Counter)
     expected_submissions = Counter(workflows[index % FLOWS]["workspaceId"] for index in range(SUBMISSIONS))
     audit_ids = set()
+    actors = Counter()
+    templates = Counter()
+    replay = {}
     audit_expected = audit_written = audit_mismatches = 0
     for ticket, expected, passed in results:
         scenarios.update(passed)
         audit = ticket["auditLogs"]
+        workflow_id = ticket["workflowId"]
+        templates[workflow_id] += 1
+        actors.update(entry["actorId"] for entry in audit)
+        replay.setdefault(workflow_id, {
+            "workflowId": workflow_id, "workspaceId": ticket["workspaceId"],
+            "events": [{"action": entry["action"], "actorId": entry["actorId"]} for entry in audit],
+        })
         tenant = by_tenant[ticket["workspaceId"]]
         tenant["approved"] += 1
         tenant["auditLogsWritten"] += len(audit)
@@ -132,13 +147,23 @@ def run_simulation():
         and tenant["auditLogsExpected"] == tenant.get("auditLogsWritten")
         for tenant in tenant_coverage.values()
     )
-    passed = (tenants_reconciled and unique_tickets == SUBMISSIONS and not failures and not cross_tenant_leaks
-              and not audit_mismatches and len(audit_ids) == audit_written == audit_expected == SUBMISSIONS * 7
-              and all(count == SUBMISSIONS for count in scenarios.values()))
+    coverage_reconciled = (
+        templates == Counter(workflows[index % FLOWS]["id"] for index in range(SUBMISSIONS))
+        and set(actors) == {f"member_{index}" for index in range(MEMBERS)}
+    )
+    passed = (
+        coverage_reconciled and tenants_reconciled and unique_tickets == SUBMISSIONS
+        and not failures and not cross_tenant_leaks and not audit_mismatches
+        and len(audit_ids) == audit_written == audit_expected == SUBMISSIONS * 7
+        and scenarios == dict.fromkeys(
+            ("cross_tenant_denied", "return_resubmit", "transfer", "parallel_countersign"), SUBMISSIONS
+        )
+    )
     report = {
         "virtualMembers": MEMBERS, "tenants": len(TENANTS), "workflowTemplates": FLOWS,
         "concurrentSubmissions": SUBMISSIONS, "approved": len(results),
         "scenarioPassCounts": dict(scenarios), "byTenant": tenant_coverage,
+        "submissionsByTemplate": dict(templates), "auditEventsByActor": dict(actors),
         "auditLogsExpected": SUBMISSIONS * 7, "auditLogsWritten": audit_written,
         "auditMismatchedTickets": audit_mismatches, "uniqueAuditIds": len(audit_ids),
         "crossTenantLeaks": cross_tenant_leaks, "invalidTransitions": len(failures),
@@ -147,6 +172,8 @@ def run_simulation():
         "result": "PASS" if passed else "FAIL",
     }
     path = Path(__file__).resolve().parents[2] / "docs" / "workflow-stress-report.md"
+    replay_path = path.parents[1] / "fixtures" / "workflow-replay.json"
+    replay_path.write_text(json.dumps(list(replay.values()), indent=2) + "\n", encoding="utf-8")
     path.write_text("# Workflow stress simulation\n\n"
                     "Run from the repository root with `python -m backend.benchmarks.workflow_sim`. "
                     "Every submission traverses a two-vote countersign and a final approval after "

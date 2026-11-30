@@ -9,6 +9,7 @@ import {
   Sparkles,
   UserCheck,
 } from 'lucide-react';
+import { SchemaVersions } from './components/SchemaVersions';
 import { FormStudioView } from './components/FormStudioView';
 import { WorkflowCenterView } from './components/WorkflowCenterView';
 import { WorkspaceDocsView } from './components/WorkspaceDocsView';
@@ -205,7 +206,17 @@ export const App: React.FC = () => {
       </header>
 
       <main className="workspace-main">
-        {activeTab === 'form-studio' && activeSchema && (
+        {activeTab === 'form-studio' && activeSchema && <>
+          <SchemaVersions
+            key={`${currentWorkspaceId}:${activeSchema.id}:${activeSchema.version}`}
+            schema={activeSchema}
+            canEdit={canEditSchema}
+            load={() => defaultGateway.schemaVersions(currentWorkspaceId, activeSchema.id)}
+            restore={async (version) => {
+              await defaultGateway.rollbackSchema(currentWorkspaceId, activeSchema.id, version);
+              await refreshWorkspace(currentWorkspaceId);
+            }}
+          />
           <FormStudioView
             schema={activeSchema}
             members={snapshot.members}
@@ -229,7 +240,7 @@ export const App: React.FC = () => {
               setActiveTab('workflow-center');
             }}
           />
-        )}
+        </>}
 
         {activeTab === 'workflow-center' && currentActor && (
           <WorkflowCenterView
