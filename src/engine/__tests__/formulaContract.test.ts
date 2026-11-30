@@ -23,17 +23,23 @@ it('compiles offline with three gates and eight executed boundary tickets', () =
   expect(result.boundaryCases.filter(c=>!c.expectedValid).every(c=>c.status==='invalid')).toBe(true);
 });
 
-it('executes added approval slots and audit event in both stages', () => {
-  const seed=createDefaultSeedBundle(), workflow=seed.workflows.find(w=>w.id==='wf_capex_approval')!;
-  let ticket=seed.tickets.find(t=>t.id==='tkt_seed_gpu_cluster')!;
-  const lin=seed.members.find(m=>m.id==='mem_lin')!, su=seed.members.find(m=>m.id==='mem_su')!;
-  ticket=transitionWorkflowTicket({ticket,workflow,actor:lin,action:'add_approver',delegateTo:su,comment:'extra'});
-  expect(ticket.currentAssignees).toContain(su.id);
-  ticket=transitionWorkflowTicket({ticket,workflow,actor:lin,action:'approve',comment:'first'});
-  expect(ticket.status).toBe('in_review');
-  expect(ticket.currentAssignees).toContain(su.id);
-  ticket=transitionWorkflowTicket({ticket,workflow,actor:su,action:'approve',comment:'second'});
-  expect(ticket.auditLogs.at(-1)?.action).toBe('approve');
+it('requires the extra countersign vote after a prior vote and transfer', () => {
+  const seed = createDefaultSeedBundle();
+  const workflow = seed.workflows.find(w => w.id === 'wf_capex_approval')!;
+  let ticket = seed.tickets.find(t => t.id === 'tkt_seed_gpu_cluster')!;
+  const lin = seed.members.find(m => m.id === 'mem_lin')!;
+  const chen = seed.members.find(m => m.id === 'mem_chen')!;
+  const su = seed.members.find(m => m.id === 'mem_su')!;
+  const zhou = seed.members.find(m => m.id === 'mem_zhou')!;
+  ticket = transitionWorkflowTicket({ ticket, workflow, actor: lin, action: 'approve', comment: 'first' });
+  ticket = transitionWorkflowTicket({ ticket, workflow, actor: chen, action: 'delegate', delegateTo: su, comment: 'transfer' });
+  ticket = transitionWorkflowTicket({ ticket, workflow, actor: su, action: 'add_approver', delegateTo: zhou, comment: 'extra' });
+  expect(ticket.currentAssignees).toEqual([su.id, zhou.id]);
+  ticket = transitionWorkflowTicket({ ticket, workflow, actor: su, action: 'approve', comment: 'second' });
+  expect(ticket.currentNodeId).toBe('node_tech_scm_countersign');
+  expect(ticket.currentAssignees).toEqual([zhou.id]);
+  ticket = transitionWorkflowTicket({ ticket, workflow, actor: zhou, action: 'approve', comment: 'third' });
+  expect(ticket.currentNodeId).not.toBe('node_tech_scm_countersign');
 });
 
 it('records auto-skip as a distinct event and enforces its condition', () => {

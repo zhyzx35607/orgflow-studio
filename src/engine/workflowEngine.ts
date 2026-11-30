@@ -236,7 +236,7 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
       throw new Error('Add approver requires a countersign node');
     return { ...ticket, updatedAt: now, isOverdue: checkTicketOverdue(ticket, now),
       currentAssignees: action === 'delegate' ? ticket.currentAssignees.map((id) => id === actor.id ? target.id : id)
-        : action === 'add_approver' ? [...(currentNode.assigneeIds ?? ticket.currentAssignees), target.id] : ticket.currentAssignees,
+        : action === 'add_approver' ? [...ticket.currentAssignees, target.id] : ticket.currentAssignees,
       ccMemberIds: action === 'cc' ? [...new Set([...(ticket.ccMemberIds ?? []), target.id])] : ticket.ccMemberIds,
       auditLogs: appendAudit(target.id),
     };
@@ -319,11 +319,6 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
     },
   ];
 
-  if (action === 'auto_skip' && (!currentNode.autoSkipExpr ||
-      !evaluateBooleanExpression(currentNode.autoSkipExpr, ticket.values))) {
-    throw new Error('Automatic skip condition is not satisfied');
-  }
-
   const updatedNodeVotes = {
     ...ticket.nodeVotes,
     [currentNode.id]: nextNodeVotesList,
@@ -343,7 +338,9 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
   };
 
   // Evaluate completion criteria for serial vs parallel countersign
-  const totalAssigned = Math.max(1, (currentNode.assigneeIds?.length ?? ticket.currentAssignees.length) + Math.max(0, ticket.currentAssignees.length - (currentNode.assigneeIds?.length ?? ticket.currentAssignees.length)));
+  const totalAssigned = Math.max(1, new Set([
+    ...ticket.currentAssignees, ...nextNodeVotesList.map((vote) => vote.actorId),
+  ]).size);
   const approveCount = nextNodeVotesList.filter((v) => v.decision === 'approve').length;
   const rejectCount = nextNodeVotesList.filter((v) => v.decision === 'reject').length;
 

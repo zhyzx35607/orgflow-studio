@@ -278,7 +278,7 @@ def apply_ticket_transition(
             raise WorkflowTransitionError("Add approver requires a countersign node")
         dedup = (
             [target if aid == actor["id"] else aid for aid in existing] if action == "delegate"
-            else list(dict.fromkeys([*current_node.get("assigneeIds", existing), target])) if action == "add_approver" else existing
+            else [*existing, target] if action == "add_approver" else existing
         )
         if action == "cc" and target not in recipients:
             recipients.append(target)
@@ -371,7 +371,7 @@ def apply_ticket_transition(
     node_votes = dict(ticket.get("nodeVotes", {}))
     node_votes[current_node["id"]] = existing_votes
 
-    total_slots = max(1, len(current_node.get("assigneeIds", ticket["currentAssignees"])))
+    total_slots = max(1, len({*ticket["currentAssignees"], *(vote["actorId"] for vote in existing_votes)}))
     approves = sum(1 for v in existing_votes if v["decision"] == "approve")
     rejects = sum(1 for v in existing_votes if v["decision"] == "reject")
 

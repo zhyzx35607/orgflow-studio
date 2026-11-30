@@ -443,3 +443,27 @@ def test_tenant_schema_and_ticket_ids_are_scoped(client):
     response=client.get("/api/workspaces/ws_harbor/schemas/schema_capex_procure/versions")
     assert response.status_code==200 and response.json()==[]
     assert client.get("/api/workspaces/ws_harbor/tickets/tkt_seed_gpu_cluster/snapshot").status_code==404
+
+
+def test_extended_ticket_actions_through_api(client):
+    path = "/api/workspaces/ws_nebula/tickets/tkt_seed_gpu_cluster/actions"
+
+    def act(actor, action, **fields):
+        response = client.post(path, json={"actorId": actor, "action": action, "comment": action, **fields})
+        assert response.status_code == 200, response.text
+        ticket = response.json()
+        assert ticket["auditLogs"][-1]["action"] == action
+        return ticket
+
+    ticket = act("mem_lin", "cc", delegateToId="mem_su")
+    assert "mem_su" in ticket["ccMemberIds"]
+    ticket = act("mem_lin", "add_approver", delegateToId="mem_su")
+    assert "mem_su" in ticket["currentAssignees"]
+    ticket = act("mem_lin", "approve")
+    assert ticket["currentNodeId"] == "node_tech_scm_countersign"
+    ticket = act("mem_chen", "approve")
+    assert ticket["currentNodeId"] == "node_tech_scm_countersign"
+    assert ticket["currentAssignees"] == ["mem_su"]
+    ticket = act("mem_xu", "withdraw")
+    assert ticket["status"] == "withdrawn"
+    assert ticket["currentAssignees"] == []
