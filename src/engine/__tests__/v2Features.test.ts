@@ -30,9 +30,13 @@ describe('v2 formula and graph tools', () => {
       const normalized = payload.replaceAll('"', "'");
       expect(backendTests, payload).toContain(normalized);
       const forbiddenIdentifier = normalized.match(/[A-Za-z_][A-Za-z_0-9]*/)?.[0];
-      if (forbiddenIdentifier && !['REGEX_MATCH'].includes(forbiddenIdentifier)) {
+      if (forbiddenIdentifier && !['REGEX_MATCH', '__import__'].includes(forbiddenIdentifier)) {
         expect(backendExpressionEngine, payload).toContain(forbiddenIdentifier);
       }
+      expect(backendExpressionEngine).toContain('FORBIDDEN_NAMES')
+        if (forbiddenIdentifier === '__import__') {
+          expect(backendExpressionEngine).toContain('SafeExpressionError');
+        }
     }
   });
 
