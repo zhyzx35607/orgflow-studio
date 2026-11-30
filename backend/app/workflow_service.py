@@ -6,9 +6,9 @@ condition gateway routing, return-to-node, delegation, resubmit, SLA overdue che
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from typing import Any
 import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from .expression_engine import evaluate_safe_expression
 
@@ -18,7 +18,7 @@ class WorkflowTransitionError(ValueError):
 
 
 def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 def parse_iso(ts: str) -> datetime:
@@ -32,7 +32,7 @@ def compute_sla_deadline(node: dict[str, Any], entered_iso: str) -> str | None:
     if not sla_hours or sla_hours <= 0:
         return None
     dt = parse_iso(entered_iso) + timedelta(hours=float(sla_hours))
-    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return dt.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def is_ticket_overdue(ticket: dict[str, Any], now_iso: str | None = None) -> bool:
@@ -41,7 +41,7 @@ def is_ticket_overdue(ticket: dict[str, Any], now_iso: str | None = None) -> boo
     deadline = ticket.get("slaDeadlineAt")
     if not deadline:
         return False
-    ref = parse_iso(now_iso) if now_iso else datetime.now(timezone.utc)
+    ref = parse_iso(now_iso) if now_iso else datetime.now(UTC)
     return ref > parse_iso(deadline)
 
 
@@ -278,7 +278,7 @@ def apply_ticket_transition(
             raise WorkflowTransitionError("Add approver requires a countersign node")
         dedup = (
             [target if aid == actor["id"] else aid for aid in existing] if action == "delegate"
-            else [*existing, target] if action == "add_approver" else existing
+            else list(dict.fromkeys([*current_node.get("assigneeIds", existing), target])) if action == "add_approver" else existing
         )
         if action == "cc" and target not in recipients:
             recipients.append(target)
@@ -346,12 +346,13 @@ def apply_ticket_transition(
             "auditLogs": [*ticket["auditLogs"], audit],
         }
 
-    if action == "auto_skip":
-        if not current_node.get("autoSkipExpr") or not evaluate_safe_expression(current_node["autoSkipExpr"], ticket["values"]):
-            raise WorkflowTransitionError("Automatic skip condition is not satisfied")
-        action = "approve"
+    audit_action = action
+    if (action == "auto_skip" and (current_node["kind"] not in ("serial_approval", "parallel_countersign")
+            or not current_node.get("autoSkipExpr")
+            or not evaluate_safe_expression(current_node["autoSkipExpr"], ticket["values"]))):
+        raise WorkflowTransitionError("Automatic skip condition is not satisfied")
 
-    if action not in ("approve", "reject"):
+    if action not in ("approve", "reject", "auto_skip"):
         raise WorkflowTransitionError(f"Unsupported workflow action '{action}'")
 
     existing_votes = list(ticket.get("nodeVotes", {}).get(current_node["id"], []))
@@ -362,7 +363,7 @@ def apply_ticket_transition(
         {
             "actorId": actor["id"],
             "actorName": actor["name"],
-            "decision": action,
+            "decision": "approve" if action == "auto_skip" else action,
             "comment": comment,
             "actedAt": now,
         }
@@ -370,7 +371,7 @@ def apply_ticket_transition(
     node_votes = dict(ticket.get("nodeVotes", {}))
     node_votes[current_node["id"]] = existing_votes
 
-    total_slots = max(1, len(current_node.get("assigneeIds") or ticket["currentAssignees"]))
+    total_slots = max(1, len(current_node.get("assigneeIds", ticket["currentAssignees"])))
     approves = sum(1 for v in existing_votes if v["decision"] == "approve")
     rejects = sum(1 for v in existing_votes if v["decision"] == "reject")
 
@@ -378,7 +379,7 @@ def apply_ticket_transition(
     rejected = False
 
     if current_node["kind"] == "serial_approval":
-        passed = action == "approve"
+        passed = action in ("approve", "auto_skip")
         rejected = action == "reject"
     elif current_node["kind"] == "parallel_countersign":
         policy = current_node.get("countersignPolicy", "unanimous")
@@ -400,7 +401,7 @@ def apply_ticket_transition(
         node_id=current_node["id"],
         node_name=current_node["name"],
         actor=actor,
-        action=action,
+        action=audit_action,
         comment=comment,
         created_at=now,
     )
@@ -421,7 +422,7 @@ def apply_ticket_transition(
         voted_ids = {v["actorId"] for v in existing_votes}
         remaining = [
             aid
-            for aid in (current_node.get("assigneeIds") or ticket["currentAssignees"])
+            for aid in ticket["currentAssignees"]
             if aid not in voted_ids
         ]
         return {

@@ -10,8 +10,8 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.expression_engine import SafeExpressionError, evaluate_safe_expression  # noqa: E402
-from app.main import create_app  # noqa: E402
+from app.expression_engine import SafeExpressionError, evaluate_safe_expression
+from app.main import create_app
 
 
 @pytest.fixture()
@@ -407,3 +407,39 @@ def test_create_knowledge_doc_card_and_rbac_check(client: TestClient) -> None:
     )
     assert created.status_code == 201
     assert created.json()["workspaceId"] == "ws_nebula"
+
+
+def test_schema_version_diff_rollback_api_end_to_end(client):
+    schema=client.get("/api/workspaces/ws_nebula/snapshot").json()["schemas"][0]
+    headers={"X-Actor-Id":"mem_lin"}
+    schema["title"]="Revision A"
+    assert client.post("/api/workspaces/ws_nebula/schemas",json=schema,headers=headers).status_code==200
+    schema["title"]="Revision B"
+    client.post("/api/workspaces/ws_nebula/schemas",json=schema,headers=headers)
+    diff=client.get("/api/workspaces/ws_nebula/schemas/schema_capex_procure/diff?before=2&after=3")
+    assert diff.status_code==200 and diff.json()["metadata"]["title"]["after"]=="Revision B"
+    restored=client.post("/api/workspaces/ws_nebula/schemas/schema_capex_procure/rollback/2",headers=headers)
+    assert restored.status_code==200 and restored.json()["title"]=="Revision A"
+    assert restored.json()["version"]==4
+
+
+@pytest.mark.parametrize("fmt,content_type", [("json","application/json"),("md","text/markdown"),("csv","text/csv")])
+def test_ticket_snapshot_export_formats(client,fmt,content_type):
+    body={"formSchemaId":"schema_capex_procure","workflowId":"wf_capex_approval",
+          "applicantId":"mem_xu","title":"format export","values":{"projectTitle":"Export fixture","items":[{"itemName":"device","qty":1,"unitPrice":12000}],"discountAmount":0}}
+    created=client.post("/api/workspaces/ws_nebula/tickets",json=body)
+    assert created.status_code==201
+    response=client.get(f"/api/workspaces/ws_nebula/tickets/{created.json()['id']}/snapshot?format={fmt}")
+    assert response.status_code==200 and response.headers["content-type"].startswith(content_type)
+
+
+def test_schema_or_workflow_publication_rejects_each_static_violation(client):
+    workflow=client.get("/api/workspaces/ws_nebula/snapshot").json()["workflows"][0]
+    workflow["nodes"].append({"id":"orphan","name":"Orphan","kind":"end"})
+    assert client.post("/api/workspaces/ws_nebula/workflows",json=workflow,headers={"X-Actor-Id":"mem_lin"}).status_code==422
+
+
+def test_tenant_schema_and_ticket_ids_are_scoped(client):
+    response=client.get("/api/workspaces/ws_harbor/schemas/schema_capex_procure/versions")
+    assert response.status_code==200 and response.json()==[]
+    assert client.get("/api/workspaces/ws_harbor/tickets/tkt_seed_gpu_cluster/snapshot").status_code==404

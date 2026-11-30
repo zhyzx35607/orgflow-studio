@@ -1,7 +1,9 @@
 import pytest
-
 from app.expression_engine import (
-    SafeExpressionError, compile_form, evaluate_safe_expression, validate_expression,
+    SafeExpressionError,
+    compile_form,
+    evaluate_safe_expression,
+    validate_expression,
 )
 from app.nl_compiler import compile_policy
 from app.studio_tools import audit_snapshot, schema_diff
@@ -87,3 +89,53 @@ def test_schema_diff_and_audit_export_formats():
     assert "Audit snapshot" in audit_snapshot(ticket, "md")[0] and "t1" in audit_snapshot(ticket, "md")[0]
     assert "audit" in audit_snapshot(ticket, "csv")[0]
     assert '"id": "t1"' in audit_snapshot(ticket, "json")[0]
+
+
+def test_openai_compatible_adapter_shape_and_fallback(monkeypatch):
+    import app.nl_compiler as compiler
+    class Response:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"choices":[{"message":{"content":"{}"}}]}
+    def fake_post(url, **kwargs):
+        assert url == "https://llm.example/v1/chat/completions"
+        assert kwargs["json"]["response_format"] == {"type":"json_object"}
+        return Response()
+    monkeypatch.setattr(compiler.httpx, "post", fake_post)
+    monkeypatch.setenv("ORGFLOW_LLM_BASE_URL", "https://llm.example/v1")
+    assert compiler.compile_policy("采购申请", llm=compiler.openai_policy_adapter)["publishable"]
+
+
+@pytest.mark.parametrize("ratio", [0, -0.1, 1.01, True, "0.5"])
+def test_compiler_rejects_invalid_ratio(ratio):
+    from app.nl_compiler import _validate
+    result = compile_policy("采购申请")
+    result["workflow"]["nodes"][2]["passRatio"] = ratio
+    with pytest.raises(ValueError):
+        _validate(result, "ws_nebula")
+
+
+def test_compiler_sandbox_checks_boundary_expectations():
+    from app.nl_compiler import _validate
+    result = compile_policy("采购超过 5 万需财务和法务 2/3 并行会签，独家来源必须上传说明，折扣不得高于 30%")
+    result["boundaryCases"][0]["expectedValid"] = False
+    with pytest.raises(ValueError, match="unexpected validation"):
+        _validate(result, "ws_nebula")
+    assert result["gates"] == {"schema": True, "ast": True, "dag": True}
+
+
+@pytest.mark.parametrize("foreign", ["constructor", "prototype", "toString", "window", "globalThis", "document", "process", "__proto__", "__class__", "__dict__"])
+def test_formula_dynamic_property_access_forbidden(foreign):
+    with pytest.raises(SafeExpressionError):
+        evaluate_safe_expression(f"record['{foreign}']", {"record": {"x": 1}})
+
+
+def test_every_formula_contract_has_parity_value_type():
+    import json
+    from pathlib import Path
+    contract=json.loads((Path(__file__).resolve().parents[2]/"fixtures/formula-contract.json").read_text())
+    for case in contract["cases"]:
+        value=evaluate_safe_expression(case["expression"],contract["scope"])
+        expected = case["expected"]
+        assert (isinstance(value, (int, float)) and not isinstance(value, bool) and
+                isinstance(expected, (int, float)) and not isinstance(expected, bool)) or type(value) is type(expected)

@@ -1,7 +1,6 @@
 from copy import deepcopy
 
 import pytest
-
 from app.workflow_verifier import verify_workflow
 
 

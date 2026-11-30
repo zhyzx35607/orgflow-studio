@@ -459,7 +459,7 @@ export function parseExpression(source: string): AstNode {
       throw new ExpressionSyntaxError(`Unknown function "${node.callee}"`, 0);
     if (node.kind === 'CallExpr' && node.callee === 'REGEX_MATCH' &&
         node.args[1]?.kind === 'Literal' && typeof node.args[1].value === 'string' &&
-        !/^(?:\\^)?[\\p{L}\\p{N}_ .@:/-]{0,128}(?:\\$)?$/u.test(node.args[1].value))
+        !/^(?:\^)?[\p{L}\p{N}_ .@:/-]{0,128}(?:\$)?$/u.test(node.args[1].value))
       throw new ExpressionSyntaxError('Unsupported or unbounded regular expression', 0);
     if (node.kind === 'MemberAccess' && forbidden(node.property))
       throw new ExpressionSyntaxError('Forbidden property', 0);

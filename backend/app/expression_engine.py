@@ -270,7 +270,7 @@ def _eval_node(node: ast.AST, scope: dict[str, Any]) -> Any:
     raise SafeExpressionError(f"Disallowed AST construct: {type(node).__name__}")
 
 
-BUILTINS = frozenset("SUM AVG MIN MAX COUNT ROUND ABS IF INCLUDES CONTAINS LEN CONCAT UPPER LOWER REGEX_MATCH DAYS_BETWEEN ADD_DAYS COALESCE IN ALL ANY SUM_IF COUNT_IF UNIQUE_COUNT".split())
+BUILTINS = frozenset(["SUM", "AVG", "MIN", "MAX", "COUNT", "ROUND", "ABS", "IF", "INCLUDES", "CONTAINS", "LEN", "CONCAT", "UPPER", "LOWER", "REGEX_MATCH", "DAYS_BETWEEN", "ADD_DAYS", "COALESCE", "IN", "ALL", "ANY", "SUM_IF", "COUNT_IF", "UNIQUE_COUNT"])
 
 
 def validate_expression(expression: str) -> ast.Expression:
@@ -451,7 +451,13 @@ def evaluate_and_validate_form(schema: dict[str, Any], raw_values: dict[str, Any
             errors.append(f"字段「{f['label']}」为必填项")
             continue
         if not is_empty and f["type"] in ("number", "currency"):
-            num = _to_num(val)
+            try:
+                if isinstance(val, (list, dict)) or not math.isfinite(float(val)):
+                    raise ValueError("not a finite number")
+                num = float(val)
+            except (ValueError, TypeError, OverflowError):
+                errors.append(f"字段「{f['label']}」必须为有效数字")
+                continue
             if f.get("min") is not None and num < f["min"]:
                 errors.append(f"字段「{f['label']}」不能小于 {f['min']}")
             if f.get("max") is not None and num > f["max"]:

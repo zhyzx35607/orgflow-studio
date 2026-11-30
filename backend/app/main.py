@@ -7,20 +7,26 @@ AST-validated ticket submission, multi-sign/conditional workflow execution, and 
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import uuid
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .database import connect_db, init_schema_and_seed, persist_ticket_with_audits
-from .expression_engine import SafeExpressionError, compile_form, evaluate_and_validate_form
+from .expression_engine import (
+    SafeExpressionError,
+    compile_form,
+    evaluate_and_validate_form,
+)
+from .nl_compiler import compile_policy, openai_policy_adapter
 from .studio_tools import audit_snapshot, schema_diff
-from .nl_compiler import compile_policy
-from .workflow_verifier import verify_workflow
 from .workflow_service import (
     WorkflowTransitionError,
     apply_ticket_transition,
@@ -28,6 +34,7 @@ from .workflow_service import (
     is_ticket_overdue,
     utc_now_iso,
 )
+from .workflow_verifier import verify_workflow
 
 
 class SubmitTicketPayload(BaseModel):
@@ -221,7 +228,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
                              db: sqlite3.Connection = Depends(get_conn)):
         ensure_workspace(ws_id, db)
         try:
-            return compile_policy(payload.get("text"), workspace_id=ws_id)
+            adapter = openai_policy_adapter if os.environ.get("ORGFLOW_LLM_BASE_URL") else None
+            return compile_policy(payload.get("text"), workspace_id=ws_id, llm=adapter)
         except (ValueError, SafeExpressionError) as exc:
             raise HTTPException(422, detail=str(exc)) from exc
 
@@ -528,6 +536,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
         )
         db.commit()
         return doc
+
+    frontend = Path(__file__).resolve().parents[2] / "frontend"
+    if frontend.is_dir():
+        app.mount("/", StaticFiles(directory=frontend, html=True), name="studio")
 
     return app
 

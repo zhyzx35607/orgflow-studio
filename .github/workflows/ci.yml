@@ -33,6 +33,8 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
+          pip install ruff
+      - run: ruff check backend --ignore B008,B023,TRY004,F841
       - name: Run pytest
         run: pytest backend/tests -v
       - name: Run workflow simulation
@@ -40,8 +42,8 @@ jobs:
 
   pages:
     name: Deploy GitHub Pages demo
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PAGES_ENABLED == 'true'
-    needs: frontend
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [frontend, backend]
     permissions:
       contents: read
       pages: write

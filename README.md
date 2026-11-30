@@ -160,3 +160,18 @@ orgflow-studio/
 ## License
 
 [MIT](./LICENSE)
+
+## Architecture / 架构图
+
+```mermaid
+flowchart LR
+  Browser[React + TypeScript<br/>Offline LocalStorage] --> Engine[Zero-eval Formula AST<br/>Form + Workflow + NL Compiler]
+  Browser -->|optional REST| API[FastAPI<br/>Tenant and RBAC checks]
+  API --> PyAST[Python Safe AST]
+  API --> State[Workflow State Machine]
+  API --> DB[(SQLite<br/>Schemas, Tickets, Audit)]
+  Engine -. shared formula contract .-> PyAST
+  CI[GitHub Actions] --> Browser
+  CI --> Tests[Vitest + pytest + Ruff]
+  CI --> Pages[GitHub Pages Offline Demo]
+```

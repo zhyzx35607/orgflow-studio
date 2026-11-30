@@ -152,7 +152,7 @@ export function createWorkflowTicket(params: {
 
 export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket {
   const { ticket, workflow, actor, comment } = input;
-  let action: TransitionInput['action'] = input.action;
+  const action = input.action;
   const now = input.nowIso ?? new Date().toISOString();
   const currentNode = findNode(workflow, ticket.currentNodeId);
 
@@ -236,7 +236,7 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
       throw new Error('Add approver requires a countersign node');
     return { ...ticket, updatedAt: now, isOverdue: checkTicketOverdue(ticket, now),
       currentAssignees: action === 'delegate' ? ticket.currentAssignees.map((id) => id === actor.id ? target.id : id)
-        : action === 'add_approver' ? [...ticket.currentAssignees, target.id] : ticket.currentAssignees,
+        : action === 'add_approver' ? [...(currentNode.assigneeIds ?? ticket.currentAssignees), target.id] : ticket.currentAssignees,
       ccMemberIds: action === 'cc' ? [...new Set([...(ticket.ccMemberIds ?? []), target.id])] : ticket.ccMemberIds,
       auditLogs: appendAudit(target.id),
     };
@@ -297,6 +297,11 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
     };
   }
 
+  if (action === 'auto_skip' && (!currentNode.autoSkipExpr ||
+    !evaluateBooleanExpression(currentNode.autoSkipExpr, ticket.values))) {
+    throw new Error('Automatic skip condition is not satisfied');
+  }
+
   // Approve or Reject on serial_approval / parallel_countersign
   const existingVotes = ticket.nodeVotes[currentNode.id] ?? [];
   if (existingVotes.some((v) => v.actorId === actor.id)) {
@@ -313,6 +318,11 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
       actedAt: now,
     },
   ];
+
+  if (action === 'auto_skip' && (!currentNode.autoSkipExpr ||
+      !evaluateBooleanExpression(currentNode.autoSkipExpr, ticket.values))) {
+    throw new Error('Automatic skip condition is not satisfied');
+  }
 
   const updatedNodeVotes = {
     ...ticket.nodeVotes,
@@ -333,7 +343,7 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
   };
 
   // Evaluate completion criteria for serial vs parallel countersign
-  const totalAssigned = Math.max(1, (currentNode.assigneeIds ?? ticket.currentAssignees).length);
+  const totalAssigned = Math.max(1, (currentNode.assigneeIds?.length ?? ticket.currentAssignees.length) + Math.max(0, ticket.currentAssignees.length - (currentNode.assigneeIds?.length ?? ticket.currentAssignees.length)));
   const approveCount = nextNodeVotesList.filter((v) => v.decision === 'approve').length;
   const rejectCount = nextNodeVotesList.filter((v) => v.decision === 'reject').length;
 
@@ -341,7 +351,7 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
   let nodeRejected = false;
 
   if (currentNode.kind === 'serial_approval') {
-    if (action === 'approve') nodePassed = true;
+    if (action === 'approve' || action === 'auto_skip') nodePassed = true;
     else nodeRejected = true;
   } else if (currentNode.kind === 'parallel_countersign') {
     const policy = currentNode.countersignPolicy ?? 'unanimous';
@@ -380,7 +390,7 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
   if (!nodePassed) {
     // Still waiting for remaining countersigners
     const votedIds = new Set(nextNodeVotesList.map((v) => v.actorId));
-    const remainingAssignees = (currentNode.assigneeIds ?? ticket.currentAssignees).filter(
+    const remainingAssignees = ticket.currentAssignees.filter(
       (id) => !votedIds.has(id),
     );
     return {

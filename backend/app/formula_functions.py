@@ -42,7 +42,7 @@ def read_column(row, key):
 
 
 def extra_builtin(name, args, number):
-    arg = lambda i: args[i] if i < len(args) else None  # noqa: E731
+    arg = lambda i: args[i] if i < len(args) else None
     first, second = arg(0), arg(1)
     series = first if isinstance(first, list) else args
     if name == "CONCAT":

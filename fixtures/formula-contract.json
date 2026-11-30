@@ -1,0 +1,170 @@
+{
+  "scope": {
+    "rows": [
+      {
+        "kind": "a",
+        "amount": 4,
+        "person": "m1"
+      },
+      {
+        "kind": "b",
+        "amount": 8,
+        "person": "m1"
+      },
+      {
+        "kind": "a",
+        "amount": 7,
+        "person": "m2"
+      },
+      {}
+    ]
+  },
+  "cases": [
+    {
+      "expression": "CONCAT('a', 2, true, null)",
+      "expected": "a2true"
+    },
+    {
+      "expression": "CONCAT([1], 'x')",
+      "expected": "x"
+    },
+    {
+      "expression": "UPPER('éß')",
+      "expected": "ÉSS"
+    },
+    {
+      "expression": "LOWER('ÄÉ')",
+      "expected": "äé"
+    },
+    {
+      "expression": "LEN('a🚀')",
+      "expected": 2
+    },
+    {
+      "expression": "LEN([0, null])",
+      "expected": 2
+    },
+    {
+      "expression": "LEN(0)",
+      "expected": 0
+    },
+    {
+      "expression": "CONTAINS('abc', 'bc')",
+      "expected": true
+    },
+    {
+      "expression": "CONTAINS([1], true)",
+      "expected": false
+    },
+    {
+      "expression": "REGEX_MATCH('a9', '^a.$')",
+      "expected": true
+    },
+    {
+      "expression": "REGEX_MATCH('z9', '^a.$')",
+      "expected": false
+    },
+    {
+      "expression": "DAYS_BETWEEN('2024-02-28', '2024-03-01')",
+      "expected": 2
+    },
+    {
+      "expression": "DAYS_BETWEEN('2026-01-03', '2026-01-01')",
+      "expected": -2
+    },
+    {
+      "expression": "DAYS_BETWEEN('2026-02-30', '2026-03-01')",
+      "expected": null
+    },
+    {
+      "expression": "ADD_DAYS('2024-03-01', -1)",
+      "expected": "2024-02-29"
+    },
+    {
+      "expression": "ADD_DAYS('9999-12-31', 1)",
+      "expected": null
+    },
+    {
+      "expression": "IF(false, 'a', [2])",
+      "expected": [
+        2
+      ]
+    },
+    {
+      "expression": "IF(true, 8, 1 / 0)",
+      "expected": 8
+    },
+    {
+      "expression": "COALESCE(null, '', false, 3)",
+      "expected": false
+    },
+    {
+      "expression": "COALESCE(null, '')",
+      "expected": null
+    },
+    {
+      "expression": "COALESCE(null, 0, 3)",
+      "expected": 0
+    },
+    {
+      "expression": "IN(1, [true, '1'])",
+      "expected": false
+    },
+    {
+      "expression": "IN('1', 1, '1')",
+      "expected": true
+    },
+    {
+      "expression": "ALL([])",
+      "expected": true
+    },
+    {
+      "expression": "ANY([])",
+      "expected": false
+    },
+    {
+      "expression": "ALL([true, 0])",
+      "expected": false
+    },
+    {
+      "expression": "ANY([null, '', 3])",
+      "expected": true
+    },
+    {
+      "expression": "SUM_IF(rows, 'kind', 'a', 'amount')",
+      "expected": 11
+    },
+    {
+      "expression": "COUNT_IF(rows, 'kind', 'a')",
+      "expected": 2
+    },
+    {
+      "expression": "COUNT_IF(rows, 'kind', null)",
+      "expected": 1
+    },
+    {
+      "expression": "UNIQUE_COUNT(rows, 'person')",
+      "expected": 2
+    },
+    {
+      "expression": "UNIQUE_COUNT([true, 1, '1', null, ''])",
+      "expected": 3
+    },
+    {
+      "expression": "CONCAT()",
+      "expected": ""
+    },
+    {
+      "expression": "LOWER(null)",
+      "expected": ""
+    },
+    {
+      "expression": "CONTAINS([], 'x')",
+      "expected": false
+    },
+    {
+      "expression": "SUM_IF([], 'kind', 'a', 'amount')",
+      "expected": 0
+    }
+  ]
+}

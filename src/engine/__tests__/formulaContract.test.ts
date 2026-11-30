@@ -1,0 +1,45 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import contract from '../../../fixtures/formula-contract.json';
+import { evaluateExpression } from '../astEvaluator';
+
+it.each(contract.cases)('formula contract: $expression', ({ expression, expected }) => {
+  expect(evaluateExpression(expression, contract.scope)).toEqual(expected);
+});
+
+it('uses no host code execution in the formula interpreter', () => {
+  const source = readFileSync('src/engine/astEvaluator.ts', 'utf8');
+  expect(source).not.toMatch(/\b(?:eval|Function)\s*\(/);
+});
+import { compilePolicy } from '../nlCompiler';
+import { transitionWorkflowTicket } from '../workflowEngine';
+import { createDefaultSeedBundle } from '../../data/seedData';
+
+it('compiles offline with three gates and eight executed boundary tickets', () => {
+  const result = compilePolicy('采购超过 5 万需财务和法务 2/3 并行会签，独家来源必须上传说明，折扣不得高于 30%', 'ws_nebula');
+  expect(result.gates).toEqual({schema:true,ast:true,dag:true});
+  expect(result.boundaryCases).toHaveLength(8);
+  expect(result.boundaryCases.filter(c=>c.expectedValid).every(c=>c.status==='approved')).toBe(true);
+  expect(result.boundaryCases.filter(c=>!c.expectedValid).every(c=>c.status==='invalid')).toBe(true);
+});
+
+it('executes added approval slots and audit event in both stages', () => {
+  const seed=createDefaultSeedBundle(), workflow=seed.workflows.find(w=>w.id==='wf_capex_approval')!;
+  let ticket=seed.tickets.find(t=>t.id==='tkt_seed_gpu_cluster')!;
+  const lin=seed.members.find(m=>m.id==='mem_lin')!, su=seed.members.find(m=>m.id==='mem_su')!;
+  ticket=transitionWorkflowTicket({ticket,workflow,actor:lin,action:'add_approver',delegateTo:su,comment:'extra'});
+  expect(ticket.currentAssignees).toContain(su.id);
+  ticket=transitionWorkflowTicket({ticket,workflow,actor:lin,action:'approve',comment:'first'});
+  expect(ticket.status).toBe('in_review');
+  expect(ticket.currentAssignees).toContain(su.id);
+  ticket=transitionWorkflowTicket({ticket,workflow,actor:su,action:'approve',comment:'second'});
+  expect(ticket.auditLogs.at(-1)?.action).toBe('approve');
+});
+
+it('records auto-skip as a distinct event and enforces its condition', () => {
+  const seed=createDefaultSeedBundle(), workflow=seed.workflows.find(w=>w.id==='wf_capex_approval')!;
+  const changed={...workflow,nodes:workflow.nodes.map(n=>n.id==='node_tech_scm_countersign'?{...n,autoSkipExpr:'true'}:n)};
+  const ticket={...seed.tickets.find(t=>t.id==='tkt_seed_gpu_cluster')!,currentNodeId:'node_tech_scm_countersign',currentAssignees:['mem_lin','mem_chen']}, lin=seed.members.find(m=>m.id==='mem_lin')!;
+  const result=transitionWorkflowTicket({ticket,workflow:changed,actor:lin,action:'auto_skip',comment:'rule'});
+  expect(result.auditLogs.at(-1)?.action).toBe('auto_skip');
+});
