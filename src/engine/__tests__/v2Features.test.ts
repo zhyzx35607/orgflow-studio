@@ -4,8 +4,8 @@ import { compileForm, evaluateFormSchema } from '../formEngine';
 import { returnTargets, verifyWorkflow } from '../workflowVerifier';
 import { createDefaultSeedBundle } from '../../data/seedData';
 import { OrgFlowGateway } from '../../services/gateway';
-import { readFileSync } from 'node:fs';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 
 describe('v2 formula and graph tools', () => {
   it('rejects an expanded sandbox corpus across the browser and server formula contract', () => {
@@ -24,20 +24,17 @@ describe('v2 formula and graph tools', () => {
       expect(() => parseExpression(payload), payload).toThrow();
     }
     expect(payloads).toHaveLength(29);
-    const backendTests = readFileSync('backend/tests/test_v2_features.py', 'utf8');
-    const backendExpressionEngine = readFileSync('backend/app/expression_engine.py', 'utf8');
-    for (const payload of payloads) {
-      const normalized = payload.replaceAll('"', "'");
-      if (!payload.includes("row['constructor']")) expect(backendTests, payload).toContain(normalized);
-      const forbiddenIdentifier = normalized.match(/[A-Za-z_][A-Za-z_0-9]*/)?.[0];
-      if (forbiddenIdentifier && !['REGEX_MATCH', '__import__'].includes(forbiddenIdentifier)) {
-        expect(backendExpressionEngine, payload).toContain(forbiddenIdentifier);
-      }
-      expect(backendExpressionEngine).toContain('FORBIDDEN_NAMES')
-        if (forbiddenIdentifier === '__import__') {
-          expect(backendExpressionEngine).toContain('SafeExpressionError');
-        }
-    }
+    const python = spawnSync('python', ['-c', [
+      'from backend.app.expression_engine import SafeExpressionError, validate_expression',
+      'import json, sys',
+      'for expression in json.loads(sys.argv[1]):',
+      '    try:',
+      '        validate_expression(expression)',
+      '    except SafeExpressionError:',
+      '        continue',
+      '    raise SystemExit("accepted: " + expression)',
+    ].join('\n'), JSON.stringify(payloads)], {encoding:'utf8'});
+    expect(python.status, python.stderr || python.stdout).toBe(0);
   });
 
   it('keeps LocalStorage policy compilation offline and records isolated schema versions', async () => {
