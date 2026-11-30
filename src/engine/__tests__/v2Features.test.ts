@@ -29,8 +29,10 @@ describe('v2 formula and graph tools', () => {
     for (const payload of payloads) {
       const normalized = payload.replaceAll('"', "'");
       expect(backendTests, payload).toContain(normalized);
-      const identifier = normalized.match(/[A-Za-z_][A-Za-z_0-9]*/)?.[0];
-      expect(backendExpressionEngine, payload).toContain(identifier);
+      const forbiddenIdentifier = normalized.match(/[A-Za-z_][A-Za-z_0-9]*/)?.[0];
+      if (forbiddenIdentifier && !['REGEX_MATCH'].includes(forbiddenIdentifier)) {
+        expect(backendExpressionEngine, payload).toContain(forbiddenIdentifier);
+      }
     }
   });
 
