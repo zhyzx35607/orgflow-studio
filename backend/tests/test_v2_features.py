@@ -84,6 +84,6 @@ def test_schema_diff_and_audit_export_formats():
     after = {"fields": [{"key": "a", "label": "new"}, {"key": "b"}]}
     assert len(schema_diff(before, after)["fields"]) == 2
     ticket = {"id": "t1", "auditLogs": [{"action": "submit"}]}
-    assert "ticket" in audit_snapshot(ticket, "md")[0]
+    assert "Audit snapshot" in audit_snapshot(ticket, "md")[0] and "t1" in audit_snapshot(ticket, "md")[0]
     assert "audit" in audit_snapshot(ticket, "csv")[0]
     assert '"id": "t1"' in audit_snapshot(ticket, "json")[0]
