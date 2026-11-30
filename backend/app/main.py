@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from .database import connect_db, init_schema_and_seed, persist_ticket_with_audits
 from .expression_engine import SafeExpressionError, evaluate_and_validate_form
+from .workflow_verifier import verify_workflow
 from .workflow_service import (
     WorkflowTransitionError,
     apply_ticket_transition,
@@ -286,6 +287,14 @@ def create_app(db_path: str | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         ensure_workspace(ws_id, db)
         verify_permission(x_actor_id, ws_id, "workflow:manage", db)
+
+        errors = verify_workflow(payload)
+        if errors:
+            raise HTTPException(status_code=422, detail={"workflowErrors": errors})
+        for node in payload["nodes"]:
+            if node["kind"] in ("serial_approval", "parallel_countersign"):
+                for member_id in node["assigneeIds"]:
+                    get_member_in_workspace(member_id, ws_id, db)
 
         wf_id = payload.get("id") or f"wf_{uuid.uuid4().hex[:8]}"
         cur_row = db.execute(

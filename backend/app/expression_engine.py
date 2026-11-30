@@ -250,15 +250,45 @@ def _eval_node(node: ast.AST, scope: dict[str, Any]) -> Any:
     raise SafeExpressionError(f"Disallowed AST construct: {type(node).__name__}")
 
 
+BUILTINS = frozenset("SUM AVG MIN MAX COUNT ROUND ABS IF INCLUDES CONTAINS LEN".split())
+
+
+def validate_expression(expression: str) -> ast.Expression:
+    """Validate the entire tree, including branches that will not execute."""
+    if not isinstance(expression, str) or not expression.strip() or len(expression) > 2048:
+        raise SafeExpressionError("Expected a nonempty expression of at most 2048 characters")
+    try:
+        tree = ast.parse(_normalize_js_expr(expression).strip(), mode="eval")
+    except (SyntaxError, RecursionError) as exc:
+        raise SafeExpressionError(f"Invalid expression syntax: {exc}") from exc
+    allowed = (
+        ast.Expression, ast.Constant, ast.Name, ast.Attribute, ast.Subscript, ast.List,
+        ast.UnaryOp, ast.BoolOp, ast.BinOp, ast.Compare, ast.IfExp, ast.Call, ast.Load,
+        ast.UAdd, ast.USub, ast.Not, ast.And, ast.Or, ast.Add, ast.Sub, ast.Mult, ast.Div,
+        ast.Mod, ast.Eq, ast.NotEq, ast.Gt, ast.GtE, ast.Lt, ast.LtE,
+    )
+    pending = [(tree, 0)]
+    while pending:
+        node, depth = pending.pop()
+        if depth > 48 or not isinstance(node, allowed):
+            raise SafeExpressionError(f"Disallowed expression construct: {type(node).__name__}")
+        name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+        if name and (name in FORBIDDEN_NAMES or name.startswith("_")):
+            raise SafeExpressionError(f"Forbidden name: {name}")
+        if isinstance(node, ast.Constant) and type(node.value) not in (bool, int, float, str, type(None)):
+            raise SafeExpressionError("Unsupported literal")
+        if isinstance(node, ast.Call) and (
+            not isinstance(node.func, ast.Name) or node.func.id.upper() not in BUILTINS or node.keywords
+        ):
+            raise SafeExpressionError("Only direct calls to built-in formula functions are allowed")
+        pending.extend((child, depth + 1) for child in ast.iter_child_nodes(node))
+    return tree
+
+
 def evaluate_safe_expression(expression: str, scope: dict[str, Any]) -> Any:
     if not expression or not expression.strip():
         return None
-    normalized = _normalize_js_expr(expression.strip())
-    try:
-        parsed = ast.parse(normalized, mode="eval")
-    except SyntaxError as exc:
-        raise SafeExpressionError(f"Invalid expression syntax: {exc.msg}") from exc
-    return _eval_node(parsed, scope)
+    return _eval_node(validate_expression(expression), scope)
 
 
 def evaluate_and_validate_form(schema: dict[str, Any], raw_values: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
