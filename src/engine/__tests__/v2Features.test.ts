@@ -5,7 +5,6 @@ import { returnTargets, verifyWorkflow } from '../workflowVerifier';
 import { createDefaultSeedBundle } from '../../data/seedData';
 import { OrgFlowGateway } from '../../services/gateway';
 import { spawnSync } from 'node:child_process';
-import { spawnSync } from 'node:child_process';
 
 describe('v2 formula and graph tools', () => {
   it('rejects an expanded sandbox corpus across the browser and server formula contract', () => {
