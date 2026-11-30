@@ -44,6 +44,10 @@ const FORBIDDEN_IDENTIFIERS = new Set([
   'Function',
   'eval',
   'process',
+  'toString',
+  'valueOf',
+  'hasOwnProperty',
+  'this',
 ]);
 
 const MAX_EXPRESSION_LENGTH = 2048;
@@ -162,7 +166,7 @@ export function tokenizeExpression(source: string): Token[] {
         i += 1;
       }
       const word = source.slice(start, i);
-      if (FORBIDDEN_IDENTIFIERS.has(word)) {
+      if (forbidden(word)) {
         throw new ExpressionSyntaxError(`Forbidden identifier "${word}"`, start);
       }
       if (word === 'true' || word === 'false') {
@@ -364,7 +368,7 @@ class Parser {
     while (true) {
       if (this.match('PUNCT', '.')) {
         const prop = this.expect('IDENT');
-        if (FORBIDDEN_IDENTIFIERS.has(prop.value)) {
+        if (forbidden(prop.value)) {
           throw new ExpressionSyntaxError(`Forbidden property "${prop.value}"`, prop.pos);
         }
         node = { kind: 'MemberAccess', object: node, property: prop.value };
@@ -428,6 +432,7 @@ class Parser {
 
     if (tok.type === 'IDENT') {
       this.consume();
+      if (forbidden(tok.value)) throw new ExpressionSyntaxError('Forbidden function', tok.pos);
       if (this.match('PUNCT', '(')) {
         const args: AstNode[] = [];
         if (!this.match('PUNCT', ')')) {
@@ -447,7 +452,71 @@ class Parser {
 
 export function parseExpression(source: string): AstNode {
   const tokens = tokenizeExpression(source);
-  return new Parser(tokens).parse();
+  const root = new Parser(tokens).parse();
+  visitAst(root, (node, depth) => {
+    if (depth > MAX_AST_DEPTH) throw new ExpressionSyntaxError('Expression is too deep', 0);
+    if (node.kind === 'CallExpr' && (!Object.prototype.hasOwnProperty.call(BUILTIN_FUNCTIONS, node.callee) || node.callee.startsWith('_')))
+      throw new ExpressionSyntaxError(`Unknown function "${node.callee}"`, 0);
+    if (node.kind === 'CallExpr' && node.callee === 'REGEX_MATCH' &&
+        node.args[1]?.kind === 'Literal' && typeof node.args[1].value === 'string' &&
+        !/^(?:\\^)?[\\p{L}\\p{N}_ .@:/-]{0,128}(?:\\$)?$/u.test(node.args[1].value))
+      throw new ExpressionSyntaxError('Unsupported or unbounded regular expression', 0);
+    if (node.kind === 'MemberAccess' && forbidden(node.property))
+      throw new ExpressionSyntaxError('Forbidden property', 0);
+    if (node.kind === 'IndexAccess' && node.index.kind === 'Literal' &&
+        typeof node.index.value === 'string' && forbidden(node.index.value))
+      throw new ExpressionSyntaxError('Forbidden property', 0);
+  });
+  return root;
+}
+
+function forbidden(key: string): boolean {
+  return key.startsWith('_') || FORBIDDEN_IDENTIFIERS.has(key);
+}
+
+export function visitAst(node: AstNode, visit: (node: AstNode, depth: number) => void, depth = 0): void {
+  visit(node, depth);
+  for (const value of Object.values(node)) {
+    for (const child of Array.isArray(value) ? value : [value]) {
+      if (child && typeof child === 'object' && 'kind' in child) visitAst(child as AstNode, visit, depth + 1);
+    }
+  }
+}
+
+export function formulaOrder<T extends { key: string; computedExpr?: string }>(
+  fields: T[], getRoots?: (field: T) => Set<string>,
+): T[] {
+  const computed = new Map(fields.filter((f) => f.computedExpr || getRoots).map((f) => [f.key, f]));
+  const done = new Set<string>(), path: string[] = [], result: T[] = [];
+  function visit(key: string) {
+    if (done.has(key) || !computed.has(key)) return;
+    if (path.includes(key)) throw new Error('Formula cycle: ' + [...path.slice(path.indexOf(key)), key].join(' -> '));
+    path.push(key);
+    const field = computed.get(key)!;
+    for (const dep of getRoots ? getRoots(field) : formulaRoots(field.computedExpr!)) visit(dep);
+    path.pop();
+    done.add(key);
+    result.push(field);
+  }
+  for (const key of computed.keys()) visit(key);
+  return result;
+}
+
+export function formulaRoots(expression: string, row = false): Set<string> {
+  const roots = new Set<string>();
+  visitAst(parseExpression(expression), (node) => {
+    if (node.kind === 'Identifier') roots.add(node.name);
+    if (row && node.kind === 'MemberAccess' && node.object.kind === 'Identifier' &&
+        node.object.name === 'row') roots.add(node.property);
+    if (row && node.kind === 'IndexAccess' && node.object.kind === 'Identifier' &&
+        node.object.name === 'row') {
+      if (node.index.kind !== 'Literal' || typeof node.index.value !== 'string')
+        throw new ExpressionSyntaxError('Row formula keys must be static', 0);
+      roots.add(node.index.value);
+    }
+  });
+  if (row) { roots.delete('row'); roots.delete('rowIndex'); }
+  return roots;
 }
 
 function toFiniteNumber(val: unknown): number {
@@ -461,7 +530,6 @@ function toFiniteNumber(val: unknown): number {
 }
 
 function isTruthy(val: unknown): boolean {
-  if (Array.isArray(val)) return val.length > 0;
   return Boolean(val);
 }
 
@@ -470,7 +538,7 @@ function extractNumericSeries(args: unknown[]): number[] {
   // Support SUM(items, 'subtotal') or SUM([10, 20, 30]) or SUM(10, 20)
   if (Array.isArray(args[0]) && typeof args[1] === 'string') {
     const fieldKey = args[1];
-    if (FORBIDDEN_IDENTIFIERS.has(fieldKey)) return [];
+    if (forbidden(fieldKey)) return [];
     return args[0].map((row) => {
       if (row && typeof row === 'object' && Object.prototype.hasOwnProperty.call(row, fieldKey)) {
         return toFiniteNumber((row as Record<string, unknown>)[fieldKey]);
@@ -493,6 +561,24 @@ function extractNumericSeries(args: unknown[]): number[] {
 
 type BuiltinFn = (args: unknown[]) => unknown;
 
+const DAY = 86_400_000;
+function dateValue(value: unknown): number {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return NaN;
+  const parsed = new Date(value + 'T00:00:00Z');
+  return !Number.isFinite(+parsed) || parsed.toISOString().slice(0, 10) !== value ? NaN : +parsed;
+}
+function scalarText(value: unknown): string {
+  return value == null || typeof value === 'object' ? '' : String(value);
+}
+function asSeries(args: unknown[]): unknown[] { return Array.isArray(args[0]) ? args[0] : args; }
+function column(row: unknown, key: unknown): unknown {
+  return (typeof key === 'string' ? safeGetProperty(row, key) : undefined) ?? null;
+}
+function matchingRows(args: unknown[]): unknown[] {
+  return asSeries(args).filter((row) => row && typeof row === 'object' && !Array.isArray(row) &&
+    column(row, args[1]) === (args[2] ?? null));
+}
+
 const BUILTIN_FUNCTIONS: Record<string, BuiltinFn> = {
   SUM: (args) => {
     const series = extractNumericSeries(args);
@@ -505,11 +591,11 @@ const BUILTIN_FUNCTIONS: Record<string, BuiltinFn> = {
   },
   MIN: (args) => {
     const series = extractNumericSeries(args);
-    return series.length === 0 ? 0 : Math.min(...series);
+    return series.length === 0 ? 0 : series.reduce((a, b) => Math.min(a, b));
   },
   MAX: (args) => {
     const series = extractNumericSeries(args);
-    return series.length === 0 ? 0 : Math.max(...series);
+    return series.length === 0 ? 0 : series.reduce((a, b) => Math.max(a, b));
   },
   COUNT: (args) => {
     if (Array.isArray(args[0])) {
@@ -519,9 +605,9 @@ const BUILTIN_FUNCTIONS: Record<string, BuiltinFn> = {
           (r) =>
             r &&
             typeof r === 'object' &&
-            (r as Record<string, unknown>)[key] !== undefined &&
-            (r as Record<string, unknown>)[key] !== '' &&
-            (r as Record<string, unknown>)[key] !== null,
+            safeGetProperty(r, key) !== undefined &&
+            safeGetProperty(r, key) !== '' &&
+            safeGetProperty(r, key) !== null,
         ).length;
       }
       return args[0].length;
@@ -544,23 +630,43 @@ const BUILTIN_FUNCTIONS: Record<string, BuiltinFn> = {
   },
   LEN: (args) => {
     const target = args[0];
-    if (typeof target === 'string' || Array.isArray(target)) return target.length;
+    if (typeof target === 'string' || Array.isArray(target)) return typeof target === 'string' ? [...target].length : target.length;
     return 0;
   },
   INCLUDES: (args) => {
     const container = args[0];
     const needle = args[1];
     if (Array.isArray(container)) return container.includes(needle);
-    if (typeof container === 'string') return container.includes(String(needle ?? ''));
+    if (typeof container === 'string') return container.includes(scalarText(needle));
     return false;
   },
   CONTAINS: (args) => BUILTIN_FUNCTIONS.INCLUDES(args),
-  UPPER: (args) => String(args[0] ?? '').toUpperCase(),
-  LOWER: (args) => String(args[0] ?? '').toLowerCase(),
+  CONCAT: (args) => args.map(scalarText).join(''),
+  UPPER: ([value]) => scalarText(value).toUpperCase(),
+  LOWER: ([value]) => scalarText(value).toLowerCase(),
+  REGEX_MATCH: ([text, pattern]) =>
+    typeof text === 'string' && [...text].length <= 4096 && typeof pattern === 'string' &&
+    /^(?:\^)?[\p{L}\p{N}_ .@:/-]{0,128}(?:\$)?$/u.test(pattern) && new RegExp(pattern, 'u').test(text),
+  DAYS_BETWEEN: ([start, end]) => {
+    const days = (dateValue(end) - dateValue(start)) / DAY;
+    return Number.isFinite(days) ? days : null;
+  },
+  ADD_DAYS: ([start, days]) => {
+    const date = new Date(dateValue(start) + Math.trunc(toFiniteNumber(days)) * DAY);
+    return date.getUTCFullYear() >= 1 && date.getUTCFullYear() <= 9999 ? date.toISOString().slice(0, 10) : null;
+  },
+  IN: ([value, ...items]) => (items.length === 1 && Array.isArray(items[0]) ? items[0] : items).includes(value),
+  ALL: (args) => asSeries(args).every(isTruthy),
+  ANY: (args) => asSeries(args).some(isTruthy),
+  COUNT_IF: (args) => matchingRows(args).length,
+  SUM_IF: (args) => matchingRows(args).reduce<number>((sum, row) => sum + toFiniteNumber(column(row, args[3])), 0),
+  UNIQUE_COUNT: (args) => new Set((Array.isArray(args[0]) && typeof args[1] === 'string'
+    ? args[0].map((row) => column(row, args[1])) : asSeries(args))
+    .filter((v) => v !== '' && ['string', 'number', 'boolean'].includes(typeof v))).size,
 };
 
 function safeGetProperty(target: unknown, key: string): unknown {
-  if (FORBIDDEN_IDENTIFIERS.has(key)) return undefined;
+  if (forbidden(key)) return undefined;
   if (target === null || target === undefined) return undefined;
   if (typeof target === 'object' && Object.prototype.hasOwnProperty.call(target, key)) {
     return (target as Record<string, unknown>)[key];
@@ -589,7 +695,7 @@ export function evaluateAst(node: AstNode, scope: Record<string, unknown>): unkn
       const obj = evaluateAst(node.object, scope);
       const idx = evaluateAst(node.index, scope);
       if (Array.isArray(obj) && typeof idx === 'number') {
-        const normalized = Math.trunc(idx);
+        const normalized = Number.isInteger(idx) ? idx : -1;
         return normalized >= 0 && normalized < obj.length ? obj[normalized] : undefined;
       }
       if (obj && typeof obj === 'object' && typeof idx === 'string') {
@@ -676,7 +782,7 @@ export function evaluateAst(node: AstNode, scope: Record<string, unknown>): unkn
 
     case 'CallExpr': {
       if (node.callee === 'IF') {
-        const cond = evaluateAst(node.args[0], scope);
+        const cond = node.args[0] && evaluateAst(node.args[0], scope);
         if (isTruthy(cond)) {
           return node.args[1] ? evaluateAst(node.args[1], scope) : null;
         }

@@ -1,0 +1,9 @@
+services:
+  orgflow:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - orgflow-data:/app/backend/data
+volumes:
+  orgflow-data:

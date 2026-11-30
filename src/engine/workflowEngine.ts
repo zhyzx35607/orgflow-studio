@@ -1,3 +1,4 @@
+import { returnTargets } from './workflowVerifier';
 import {
   AuditLogEntry,
   FormValues,
@@ -12,7 +13,7 @@ export interface TransitionInput {
   ticket: WorkflowTicket;
   workflow: WorkflowDefinition;
   actor: WorkspaceMember;
-  action: 'approve' | 'reject' | 'return_to_node' | 'delegate' | 'resubmit';
+  action: 'approve' | 'reject' | 'return_to_node' | 'delegate' | 'resubmit' | 'withdraw' | 'add_approver' | 'cc' | 'auto_skip';
   comment: string;
   targetNodeId?: string;
   delegateTo?: WorkspaceMember;
@@ -51,11 +52,13 @@ export function resolveReachableNode(
   values: FormValues,
   hopGuard = 0,
 ): WorkflowNode {
-  if (hopGuard > 12) {
+  if (hopGuard > 500) {
     throw new Error('Workflow routing loop detected while resolving condition gateways');
   }
 
   const node = findNode(workflow, candidateNodeId);
+  if (node.autoSkipExpr && node.nextNodeId && evaluateBooleanExpression(node.autoSkipExpr, values))
+    return resolveReachableNode(workflow, node.nextNodeId, values, hopGuard + 1);
   if (node.kind !== 'condition_gateway') {
     return node;
   }
@@ -89,6 +92,8 @@ export function createWorkflowTicket(params: {
   values: FormValues;
   nowIso?: string;
 }): WorkflowTicket {
+  if (params.applicant.workspaceId !== params.workspaceId || params.workflow.workspaceId !== params.workspaceId)
+    throw new Error('Cross-workspace submission denied');
   const now = params.nowIso ?? new Date().toISOString();
   const startNode = params.workflow.nodes.find((n) => n.kind === 'start');
   if (!startNode || !startNode.nextNodeId) {
@@ -127,6 +132,7 @@ export function createWorkflowTicket(params: {
     formSchemaId: params.formSchemaId,
     formVersion: params.formVersion,
     workflowId: params.workflow.id,
+    workflowSnapshot: structuredClone(params.workflow),
     title: params.title,
     applicantId: params.applicant.id,
     applicantName: params.applicant.name,
@@ -145,7 +151,8 @@ export function createWorkflowTicket(params: {
 }
 
 export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket {
-  const { ticket, workflow, actor, action, comment } = input;
+  const { ticket, workflow, actor, comment } = input;
+  let action: TransitionInput['action'] = input.action;
   const now = input.nowIso ?? new Date().toISOString();
   const currentNode = findNode(workflow, ticket.currentNodeId);
 
@@ -154,7 +161,19 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
   }
 
   // Resubmit from 'returned' state
+  const appendAudit = (target?: string): AuditLogEntry[] => [...ticket.auditLogs, {
+    id: makeAuditId(), ticketId: ticket.id, workspaceId: ticket.workspaceId,
+    nodeId: currentNode.id, nodeName: currentNode.name, actorId: actor.id, actorName: actor.name,
+    action, comment, createdAt: now, delegateToId: target,
+  }];
+  if (action === 'withdraw') {
+    if (actor.id !== ticket.applicantId || !['in_review', 'returned'].includes(ticket.status))
+      throw new Error('Only the applicant may withdraw an open ticket');
+    return { ...ticket, status: 'withdrawn', slaDeadlineAt: undefined, currentAssignees: [],
+      isOverdue: false, updatedAt: now, auditLogs: appendAudit() };
+  }
   if (action === 'resubmit') {
+    if (actor.id !== ticket.applicantId) throw new Error('Only the applicant may resubmit');
     if (ticket.status !== 'returned') {
       throw new Error('Only returned tickets can be resubmitted');
     }
@@ -206,39 +225,20 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
   }
 
   // Delegate / transfer current approval slot to another member in same workspace
-  if (action === 'delegate') {
-    if (!input.delegateTo) {
-      throw new Error('Target member is required for delegation');
-    }
-    if (input.delegateTo.workspaceId !== ticket.workspaceId) {
-      throw new Error('Cannot delegate ticket across workspaces');
-    }
-    const updatedAssignees = ticket.currentAssignees.map((id) =>
-      id === actor.id ? input.delegateTo!.id : id,
-    );
-    const dedupAssignees = Array.from(new Set(updatedAssignees));
-
-    return {
-      ...ticket,
-      currentAssignees: dedupAssignees,
-      isOverdue: checkTicketOverdue(ticket, now),
-      updatedAt: now,
-      auditLogs: [
-        ...ticket.auditLogs,
-        {
-          id: makeAuditId(),
-          ticketId: ticket.id,
-          workspaceId: ticket.workspaceId,
-          nodeId: currentNode.id,
-          nodeName: currentNode.name,
-          actorId: actor.id,
-          actorName: actor.name,
-          action: 'delegate',
-          comment: comment || `转交审批权给 ${input.delegateTo.name}`,
-          delegateToId: input.delegateTo.id,
-          createdAt: now,
-        },
-      ],
+  if (action === 'delegate' || action === 'add_approver' || action === 'cc') {
+    const target = input.delegateTo;
+    if (!target || target.workspaceId !== ticket.workspaceId) throw new Error('Target must belong to this workspace');
+    const votes = ticket.nodeVotes[currentNode.id] ?? [];
+    if (action !== 'cc' && (ticket.currentAssignees.includes(target.id) ||
+        votes.some((v) => v.actorId === target.id || v.actorId === actor.id)))
+      throw new Error('Cannot reuse an existing approval slot or vote');
+    if (action === 'add_approver' && currentNode.kind !== 'parallel_countersign')
+      throw new Error('Add approver requires a countersign node');
+    return { ...ticket, updatedAt: now, isOverdue: checkTicketOverdue(ticket, now),
+      currentAssignees: action === 'delegate' ? ticket.currentAssignees.map((id) => id === actor.id ? target.id : id)
+        : action === 'add_approver' ? [...ticket.currentAssignees, target.id] : ticket.currentAssignees,
+      ccMemberIds: action === 'cc' ? [...new Set([...(ticket.ccMemberIds ?? []), target.id])] : ticket.ccMemberIds,
+      auditLogs: appendAudit(target.id),
     };
   }
 
@@ -256,6 +256,8 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
     ) {
       throw new Error(`Node "${currentNode.name}" is not permitted to return to "${targetId}"`);
     }
+    if (!returnTargets(workflow.nodes, currentNode.id).has(targetId))
+      throw new Error('Return target must be a preceding approval or start');
     const targetNode = findNode(workflow, targetId);
     const isBackToStart = targetNode.kind === 'start';
     const nextAssignees = isBackToStart
@@ -306,7 +308,7 @@ export function transitionWorkflowTicket(input: TransitionInput): WorkflowTicket
     {
       actorId: actor.id,
       actorName: actor.name,
-      decision: action,
+      decision: action === 'auto_skip' ? 'approve' : action,
       comment,
       actedAt: now,
     },

@@ -20,6 +20,13 @@ def verify_workflow(workflow: dict) -> list[str]:
         kind = node.get("kind")
         targets = []
         graph[key] = targets
+        if node.get("autoSkipExpr") is not None:
+            if kind not in ("serial_approval", "parallel_countersign"):
+                errors.append(f"{key}: autoSkipExpr is only allowed on approval nodes")
+            try:
+                validate_expression(node["autoSkipExpr"])
+            except SafeExpressionError as exc:
+                errors.append(f"{key}: {exc}")
         if kind == "end":
             ends.add(key)
             if node.get("nextNodeId") or node.get("defaultNextNodeId") or node.get("branches"):
@@ -37,6 +44,8 @@ def verify_workflow(workflow: dict) -> list[str]:
                 if not isinstance(branch, dict):
                     errors.append(f"{key}: invalid branch")
                     continue
+                if type(branch.get("priority", 99)) is not int:
+                    errors.append(f"{key}: priority must be an integer")
                 targets.append(branch.get("targetNodeId"))
                 try:
                     validate_expression(branch.get("expression"))

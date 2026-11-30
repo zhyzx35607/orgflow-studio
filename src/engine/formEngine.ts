@@ -5,7 +5,7 @@ import {
   FormSchema,
   FormValues,
 } from '../types/domain';
-import { evaluateBooleanExpression, evaluateExpression } from './astEvaluator';
+import { evaluateBooleanExpression, evaluateExpression, formulaOrder, formulaRoots, parseExpression } from './astEvaluator';
 
 function isValueEmpty(value: unknown, fieldType: FormFieldSchema['type']): boolean {
   if (value === null || value === undefined) return true;
@@ -49,6 +49,32 @@ export function buildInitialFormValues(
  * Evaluates subtable row computed columns, top-level computedExpr fields (multi-pass for chained formulas),
  * visibleWhen rules, field constraints, and cross-field validation rules.
  */
+export function compileForm(schema: FormSchema) {
+  const check = (fields: { key: string }[]) => {
+    if (fields.length > 200 || new Set(fields.map((f) => f.key)).size !== fields.length ||
+        fields.some((f) => !/^[a-z][a-z0-9_]*$/i.test(f.key) || parseExpression(f.key).kind !== 'Identifier'))
+      throw new Error('Invalid or duplicate form field keys');
+  };
+  check(schema.fields);
+  const plans = new Map<string, ReturnType<typeof columns>>();
+  const deps = new Map<string, Set<string>>();
+  function columns(field: FormFieldSchema) {
+    const cols = field.columns ?? [];
+    check(cols);
+    const local = new Set(cols.map((c) => c.key));
+    const roots = new Map(cols.map((c) => [c.key, c.computedExpr ? formulaRoots(c.computedExpr, true) : new Set<string>()]));
+    for (const root of roots.values()) for (const name of root) if (!local.has(name)) deps.get(field.key)!.add(name);
+    return formulaOrder(cols, (c) => roots.get(c.key)!);
+  }
+  for (const f of schema.fields) {
+    deps.set(f.key, f.computedExpr ? formulaRoots(f.computedExpr) : new Set());
+    if (f.visibleWhen) parseExpression(f.visibleWhen);
+    if (f.type === 'subtable') plans.set(f.key, columns(f));
+  }
+  for (const rule of schema.crossFieldRules ?? []) parseExpression(rule.conditionExpr);
+  return { ordered: formulaOrder(schema.fields, (f) => deps.get(f.key)!), plans };
+}
+
 export function evaluateFormSchema(
   schema: FormSchema,
   rawValues: FormValues,
@@ -56,58 +82,37 @@ export function evaluateFormSchema(
   const values: FormValues = structuredClone(buildInitialFormValues(schema, rawValues));
   const formulaTrace: FormEvaluationSnapshot['formulaTrace'] = {};
 
-  // Step 1: Evaluate subtable row-level computed columns first (e.g., subtotal = ROUND(qty * unitPrice, 2))
-  for (const field of schema.fields) {
-    if (field.type === 'subtable' && field.columns) {
-      const rows = Array.isArray(values[field.key])
-        ? (values[field.key] as Record<string, unknown>[])
-        : [];
-      const nextRows = rows.map((row, rowIdx) => {
-        const rowCopy: Record<string, unknown> = { ...row };
-        for (const col of field.columns ?? []) {
-          if (col.computedExpr) {
-            try {
-              const rowScope = { ...values, ...rowCopy, row: rowCopy, rowIndex: rowIdx };
-              const computedVal = evaluateExpression(col.computedExpr, rowScope);
-              rowCopy[col.key] = computedVal;
-              formulaTrace[`${field.key}[${rowIdx}].${col.key}`] = {
-                expression: col.computedExpr,
-                result: computedVal,
-              };
-            } catch (err) {
-              formulaTrace[`${field.key}[${rowIdx}].${col.key}`] = {
-                expression: col.computedExpr,
-                result: null,
-                error: err instanceof Error ? err.message : String(err),
-              };
-            }
-          }
-        }
-        return rowCopy;
-      });
-      values[field.key] = nextRows;
-    }
+  let plan: ReturnType<typeof compileForm>;
+  try {
+    plan = compileForm(schema);
+  } catch (error) {
+    return { evaluatedValues: values, visibleMap: {}, formulaTrace, valid: false,
+      errors: [{ fieldKey: '', label: schema.title, message: String(error) }] };
   }
 
-  // Step 2: Evaluate top-level computedExpr fields (2 passes to allow chained dependencies like tax -> grandTotal)
-  const computedFields = schema.fields.filter((f) => Boolean(f.computedExpr));
-  for (let pass = 0; pass < 2; pass += 1) {
-    for (const field of computedFields) {
-      if (!field.computedExpr) continue;
-      try {
-        const result = evaluateExpression(field.computedExpr, values);
-        values[field.key] = result;
-        formulaTrace[field.key] = {
-          expression: field.computedExpr,
-          result,
-        };
-      } catch (err) {
-        formulaTrace[field.key] = {
-          expression: field.computedExpr,
-          result: values[field.key],
-          error: err instanceof Error ? err.message : String(err),
-        };
-      }
+  const compute = (key: string, expression: string, scope: FormValues) => {
+    try {
+      const result = evaluateExpression(expression, scope);
+      formulaTrace[key] = { expression, result };
+      return result;
+    } catch (error) {
+      formulaTrace[key] = { expression, result: null, error: String(error) };
+      return null;
+    }
+  };
+  for (const field of plan.ordered) {
+    if (field.computedExpr) values[field.key] = compute(field.key, field.computedExpr, values);
+    const cols = plan.plans.get(field.key);
+    const rows = values[field.key];
+    if (cols && Array.isArray(rows)) {
+      values[field.key] = rows.map((row, rowIndex) => {
+        const copy = { ...row };
+        for (const col of cols) {
+          if (col.computedExpr) copy[col.key] = compute(`${field.key}[${rowIndex}].${col.key}`,
+            col.computedExpr, { ...values, ...copy, row: copy, rowIndex });
+        }
+        return copy;
+      });
     }
   }
 
@@ -122,7 +127,8 @@ export function evaluateFormSchema(
   }
 
   // Step 4: Validate visible fields & subtable cells
-  const errors: FieldValidationError[] = [];
+  const errors: FieldValidationError[] = Object.entries(formulaTrace).flatMap(([fieldKey, trace]) =>
+    trace.error ? [{ fieldKey, label: fieldKey, message: trace.error }] : []);
 
   for (const field of schema.fields) {
     if (!visibleMap[field.key]) continue;

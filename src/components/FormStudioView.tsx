@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { evaluateFormSchema, buildInitialFormValues } from '../engine/formEngine';
+import { evaluateExpression, parseExpression, tokenizeExpression } from '../engine/astEvaluator';
 import {
   FieldType,
   FormFieldSchema,
@@ -39,6 +40,7 @@ const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   multiselect: '多选标签 (multiselect)',
   member: '组织成员 (member)',
   subtable: '明细子表 (subtable)',
+  attachment: '附件 (attachment)',
 };
 
 export const FormStudioView: React.FC<FormStudioViewProps> = ({
@@ -57,6 +59,8 @@ export const FormStudioView: React.FC<FormStudioViewProps> = ({
     buildInitialFormValues(schema),
   );
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [debugExpression, setDebugExpression] = useState('');
+  const [debugResult, setDebugResult] = useState<string>('');
 
   React.useEffect(() => {
     setDraftSchema(structuredClone(schema));
@@ -613,6 +617,12 @@ export const FormStudioView: React.FC<FormStudioViewProps> = ({
           })}
         </div>
 
+        <section className="studio-card" aria-label="AST formula sandbox">
+          <h3>AST 公式实时沙盒</h3>
+          <textarea aria-label="公式表达式" value={debugExpression} onChange={(event)=>setDebugExpression(event.target.value)} placeholder="例如 amount > 50000 ? 'review' : 'auto'" />
+          <button className="btn btn-outline" onClick={()=>{try{setDebugResult(JSON.stringify({tokens:tokenizeExpression(debugExpression),ast:parseExpression(debugExpression),result:evaluateExpression(debugExpression,formValues)},null,2))}catch(error){setDebugResult(String(error))}}}>解析并求值当前公式</button>
+          <pre className="snapshot-json">{debugResult}</pre>
+        </section>
         {/* Live Validation & Formula Evaluation Snapshot Footer */}
         <div className="snapshot-panel">
           <div className="snapshot-status">

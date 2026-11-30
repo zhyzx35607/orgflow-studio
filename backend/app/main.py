@@ -12,11 +12,14 @@ import uuid
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from .database import connect_db, init_schema_and_seed, persist_ticket_with_audits
-from .expression_engine import SafeExpressionError, evaluate_and_validate_form
+from .expression_engine import SafeExpressionError, compile_form, evaluate_and_validate_form
+from .studio_tools import audit_snapshot, schema_diff
+from .nl_compiler import compile_policy
 from .workflow_verifier import verify_workflow
 from .workflow_service import (
     WorkflowTransitionError,
@@ -213,6 +216,15 @@ def create_app(db_path: str | None = None) -> FastAPI:
             "docs": docs,
         }
 
+    @app.post("/api/workspaces/{ws_id}/compile-policy")
+    def compile_policy_route(ws_id: str, payload: dict[str, Any],
+                             db: sqlite3.Connection = Depends(get_conn)):
+        ensure_workspace(ws_id, db)
+        try:
+            return compile_policy(payload.get("text"), workspace_id=ws_id)
+        except (ValueError, SafeExpressionError) as exc:
+            raise HTTPException(422, detail=str(exc)) from exc
+
     @app.post("/api/workspaces/{ws_id}/schemas")
     def save_schema(
         ws_id: str,
@@ -223,6 +235,11 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ensure_workspace(ws_id, db)
         verify_permission(x_actor_id, ws_id, "schema:edit", db)
 
+        try:
+            compile_form(payload)
+        except SafeExpressionError as exc:
+            raise HTTPException(422, detail=str(exc)) from exc
+        db.execute("BEGIN IMMEDIATE")
         schema_id = payload.get("id") or f"schema_{uuid.uuid4().hex[:8]}"
         cur_row = db.execute(
             "SELECT version FROM form_schemas WHERE id = ? AND workspace_id = ?",
@@ -255,6 +272,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
             (schema_id, ws_id, next_version, serialized, now),
         )
         db.commit()
+        versions = db.execute("SELECT version FROM form_schema_versions WHERE schema_id=? AND workspace_id=? ORDER BY version DESC", (schema_id, ws_id)).fetchall()
+        for stale in versions[50:]:
+            db.execute("DELETE FROM form_schema_versions WHERE schema_id=? AND workspace_id=? AND version=?", (schema_id, ws_id, stale["version"]))
         return saved_schema
 
     @app.get("/api/workspaces/{ws_id}/schemas/{schema_id}/versions")
@@ -278,6 +298,37 @@ def create_app(db_path: str | None = None) -> FastAPI:
             for r in rows
         ]
 
+    def schema_version(ws_id, schema_id, version, db):
+        row = db.execute(
+            "SELECT payload_json FROM form_schema_versions WHERE workspace_id=? AND schema_id=? AND version=?",
+            (ws_id, schema_id, version),
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, detail="Schema version not found")
+        return json.loads(row["payload_json"])
+
+    @app.get("/api/workspaces/{ws_id}/schemas/{schema_id}/diff")
+    def compare_schemas(ws_id: str, schema_id: str, before: int, after: int,
+                        db: sqlite3.Connection = Depends(get_conn)):
+        return schema_diff(schema_version(ws_id, schema_id, before, db), schema_version(ws_id, schema_id, after, db))
+
+    @app.post("/api/workspaces/{ws_id}/schemas/{schema_id}/rollback/{version}")
+    def rollback_schema(ws_id: str, schema_id: str, version: int,
+                        x_actor_id: str | None = Header(default=None), db: sqlite3.Connection = Depends(get_conn)):
+        return save_schema(ws_id, schema_version(ws_id, schema_id, version, db), x_actor_id, db)
+
+    @app.get("/api/workspaces/{ws_id}/tickets/{ticket_id}/snapshot")
+    def export_snapshot(ws_id: str, ticket_id: str, format: str = "json",
+                        db: sqlite3.Connection = Depends(get_conn)):
+        row = db.execute("SELECT payload_json FROM tickets WHERE workspace_id=? AND id=?", (ws_id, ticket_id)).fetchone()
+        if not row:
+            raise HTTPException(404, detail="Ticket not found in workspace")
+        try:
+            body, mime = audit_snapshot(json.loads(row["payload_json"]), format)
+        except ValueError as exc:
+            raise HTTPException(422, detail=str(exc)) from exc
+        return Response(body, media_type=mime)
+
     @app.post("/api/workspaces/{ws_id}/workflows")
     def save_workflow(
         ws_id: str,
@@ -296,6 +347,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 for member_id in node["assigneeIds"]:
                     get_member_in_workspace(member_id, ws_id, db)
 
+        db.execute("BEGIN IMMEDIATE")
         wf_id = payload.get("id") or f"wf_{uuid.uuid4().hex[:8]}"
         cur_row = db.execute(
             "SELECT version FROM workflows WHERE id = ? AND workspace_id = ?",
@@ -339,6 +391,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
         schema = json.loads(sc_row["payload_json"])
         workflow = json.loads(wf_row["payload_json"])
+        if workflow.get("formSchemaId") != schema["id"]:
+            raise HTTPException(422, detail="Workflow is linked to a different schema")
 
         try:
             evaluated_vals, errors = evaluate_and_validate_form(schema, body.values)
@@ -362,6 +416,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         except WorkflowTransitionError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+        ticket["schemaSnapshot"] = schema
         persist_ticket_with_audits(db, ticket)
         db.commit()
         return ticket
@@ -374,6 +429,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         db: sqlite3.Connection = Depends(get_conn),
     ) -> dict[str, Any]:
         ensure_workspace(ws_id, db)
+        db.execute("BEGIN IMMEDIATE")
         t_row = db.execute(
             "SELECT payload_json FROM tickets WHERE id = ? AND workspace_id = ?",
             (ticket_id, ws_id),
@@ -383,7 +439,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
         ticket = json.loads(t_row["payload_json"])
         actor = get_member_in_workspace(body.actorId, ws_id, db)
-        if body.action != "resubmit":
+        if body.action not in ("resubmit", "withdraw"):
             verify_permission(body.actorId, ws_id, "ticket:approve", db)
 
         wf_row = db.execute(
@@ -392,21 +448,21 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ).fetchone()
         if not wf_row:
             raise HTTPException(status_code=404, detail="Associated workflow not found")
-        workflow = json.loads(wf_row["payload_json"])
+        workflow = ticket.get("workflowSnapshot") or json.loads(wf_row["payload_json"])
 
         delegate_member = None
         if body.delegateToId:
             delegate_member = get_member_in_workspace(body.delegateToId, ws_id, db)
 
         updated_vals = body.updatedValues
-        if updated_vals is not None:
+        if updated_vals is not None and body.action == "resubmit":
             sc_row = db.execute(
-                "SELECT payload_json FROM form_schemas WHERE id = ? AND workspace_id = ?",
-                (ticket["formSchemaId"], ws_id),
+                "SELECT payload_json FROM form_schema_versions WHERE schema_id = ? AND workspace_id = ? AND version = ?",
+                (ticket["formSchemaId"], ws_id, ticket["formVersion"]),
             ).fetchone()
             if sc_row:
                 updated_vals, val_errors = evaluate_and_validate_form(
-                    json.loads(sc_row["payload_json"]), updated_vals
+                    ticket.get("schemaSnapshot") or json.loads(sc_row["payload_json"]), updated_vals
                 )
                 if val_errors:
                     raise HTTPException(status_code=422, detail={"validationErrors": val_errors})

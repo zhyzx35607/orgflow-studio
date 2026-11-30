@@ -6,7 +6,8 @@ export type FieldType =
   | 'select'
   | 'multiselect'
   | 'member'
-  | 'subtable';
+  | 'subtable'
+  | 'attachment';
 
 export interface SelectOption {
   label: string;
@@ -37,6 +38,7 @@ export interface FormFieldSchema {
   label: string;
   type: FieldType;
   required?: boolean;
+  maxBytes?: number;
   placeholder?: string;
   description?: string;
   defaultValue?: unknown;
@@ -108,6 +110,7 @@ export interface WorkflowNode {
   branches?: WorkflowConditionBranch[];
   defaultNextNodeId?: string;
   slaHours?: number;
+  autoSkipExpr?: string;
   allowReturnToNodeIds?: string[];
 }
 
@@ -126,7 +129,8 @@ export type TicketStatus =
   | 'in_review'
   | 'returned'
   | 'approved'
-  | 'rejected';
+  | 'rejected'
+  | 'withdrawn';
 
 export type ApprovalActionType =
   | 'submit'
@@ -134,7 +138,11 @@ export type ApprovalActionType =
   | 'reject'
   | 'return_to_node'
   | 'delegate'
-  | 'resubmit';
+  | 'resubmit'
+  | 'withdraw'
+  | 'add_approver'
+  | 'cc'
+  | 'auto_skip';
 
 export interface NodeVoteRecord {
   actorId: string;
@@ -165,6 +173,8 @@ export interface WorkflowTicket {
   formSchemaId: string;
   formVersion: number;
   workflowId: string;
+  workflowSnapshot?: WorkflowDefinition;
+  ccMemberIds?: string[];
   title: string;
   applicantId: string;
   applicantName: string;

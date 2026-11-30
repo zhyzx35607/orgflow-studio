@@ -58,9 +58,11 @@ def resolve_reachable_node(
     values: dict[str, Any],
     hops: int = 0,
 ) -> dict[str, Any]:
-    if hops > 12:
+    if hops > 500:
         raise WorkflowTransitionError("Condition routing cycle detected")
     node = find_node(workflow, candidate_node_id)
+    if node.get("autoSkipExpr") and node.get("nextNodeId") and evaluate_safe_expression(node["autoSkipExpr"], values):
+        return resolve_reachable_node(workflow, node["nextNodeId"], values, hops + 1)
     if node["kind"] != "condition_gateway":
         return node
 
@@ -74,6 +76,23 @@ def resolve_reachable_node(
     if default_next:
         return resolve_reachable_node(workflow, default_next, values, hops + 1)
     raise WorkflowTransitionError(f"Gateway '{node['name']}' matched no branch")
+
+
+def backward_targets(workflow, node_id):
+    predecessors = {}
+    for node in workflow["nodes"]:
+        for target in [node.get("nextNodeId"), node.get("defaultNextNodeId"),
+                       *(branch["targetNodeId"] for branch in node.get("branches", []))]:
+            if target:
+                predecessors.setdefault(target, []).append(node["id"])
+    seen, pending = set(), list(predecessors.get(node_id, []))
+    while pending:
+        prev = pending.pop()
+        if prev not in seen:
+            seen.add(prev)
+            pending.extend(predecessors.get(prev, []))
+    return {node["id"] for node in workflow["nodes"] if node["id"] in seen
+            and node["kind"] in ("start", "serial_approval", "parallel_countersign")}
 
 
 def make_audit_entry(
@@ -90,7 +109,7 @@ def make_audit_entry(
     delegate_to_id: str | None = None,
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {
-        "id": f"aud_{uuid.uuid4().hex[:10]}",
+        "id": f"aud_{uuid.uuid4().hex}",
         "ticketId": ticket_id,
         "workspaceId": workspace_id,
         "nodeId": node_id,
@@ -121,12 +140,14 @@ def build_new_ticket(
     now_iso: str | None = None,
 ) -> dict[str, Any]:
     now = now_iso or utc_now_iso()
+    if applicant["workspaceId"] != workspace_id or workflow["workspaceId"] != workspace_id:
+        raise WorkflowTransitionError("Cross-workspace submission denied")
     start_node = next((n for n in workflow["nodes"] if n["kind"] == "start"), None)
     if not start_node or not start_node.get("nextNodeId"):
         raise WorkflowTransitionError("Workflow is missing a valid start node")
 
     first_node = resolve_reachable_node(workflow, start_node["nextNodeId"], values)
-    tid = ticket_id or f"tkt_{uuid.uuid4().hex[:10]}"
+    tid = ticket_id or f"tkt_{uuid.uuid4().hex}"
     immediate_end = first_node["kind"] == "end"
     deadline = None if immediate_end else compute_sla_deadline(first_node, now)
 
@@ -148,10 +169,12 @@ def build_new_ticket(
         "formSchemaId": form_schema_id,
         "formVersion": form_version,
         "workflowId": workflow["id"],
+        "workflowSnapshot": workflow,
         "title": title,
         "applicantId": applicant["id"],
         "applicantName": applicant["name"],
         "status": "approved" if immediate_end else "in_review",
+        "schemaSnapshot": None,
         "currentNodeId": first_node["id"],
         "currentAssignees": [] if immediate_end else list(first_node.get("assigneeIds", [])),
         "nodeVotes": {},
@@ -183,7 +206,19 @@ def apply_ticket_transition(
 
     current_node = find_node(workflow, ticket["currentNodeId"])
 
+    if action == "withdraw":
+        if actor["id"] != ticket["applicantId"] or ticket["status"] not in ("in_review", "returned"):
+            raise WorkflowTransitionError("Only the applicant may withdraw an open ticket")
+        audit = make_audit_entry(
+            ticket_id=ticket["id"], workspace_id=ticket["workspaceId"], node_id=current_node["id"],
+            node_name=current_node["name"], actor=actor, action=action, comment=comment, created_at=now,
+        )
+        return {**ticket, "status": "withdrawn", "currentAssignees": [], "slaDeadlineAt": None,
+                "isOverdue": False, "updatedAt": now, "auditLogs": [*ticket["auditLogs"], audit]}
+
     if action == "resubmit":
+        if actor["id"] != ticket["applicantId"]:
+            raise WorkflowTransitionError("Only the applicant may resubmit")
         if ticket["status"] != "returned":
             raise WorkflowTransitionError("Only returned tickets can be resubmitted")
         next_values = updated_values if updated_values is not None else ticket["values"]
@@ -228,27 +263,40 @@ def apply_ticket_transition(
     if actor["id"] not in ticket.get("currentAssignees", []):
         raise WorkflowTransitionError(f"Member '{actor['id']}' is not an active assignee on '{current_node['id']}'")
 
-    if action == "delegate":
+    if action in ("delegate", "add_approver", "cc"):
         if not delegate_to:
             raise WorkflowTransitionError("delegateTo member is required")
         if delegate_to["workspaceId"] != ticket["workspaceId"]:
             raise WorkflowTransitionError("Cross-workspace delegation is forbidden")
-        replaced = [delegate_to["id"] if aid == actor["id"] else aid for aid in ticket["currentAssignees"]]
-        dedup = list(dict.fromkeys(replaced))
+        existing = ticket["currentAssignees"]
+        recipients = list(ticket.get("ccMemberIds", []))
+        target = delegate_to["id"]
+        votes = ticket.get("nodeVotes", {}).get(current_node["id"], [])
+        if action != "cc" and (target in existing or any(v["actorId"] in (target, actor["id"]) for v in votes)):
+            raise WorkflowTransitionError("Cannot reuse an existing approval slot or vote")
+        if action == "add_approver" and current_node["kind"] != "parallel_countersign":
+            raise WorkflowTransitionError("Add approver requires a countersign node")
+        dedup = (
+            [target if aid == actor["id"] else aid for aid in existing] if action == "delegate"
+            else [*existing, target] if action == "add_approver" else existing
+        )
+        if action == "cc" and target not in recipients:
+            recipients.append(target)
         audit = make_audit_entry(
             ticket_id=ticket["id"],
             workspace_id=ticket["workspaceId"],
             node_id=current_node["id"],
             node_name=current_node["name"],
             actor=actor,
-            action="delegate",
-            comment=comment or f"转交审批给 {delegate_to['name']}",
+            action=action,
+            comment=comment,
             created_at=now,
             delegate_to_id=delegate_to["id"],
         )
         return {
             **ticket,
             "currentAssignees": dedup,
+            "ccMemberIds": recipients,
             "isOverdue": is_ticket_overdue(ticket, now),
             "updatedAt": now,
             "auditLogs": [*ticket["auditLogs"], audit],
@@ -263,6 +311,8 @@ def apply_ticket_transition(
         if allowed and dest_id not in allowed:
             raise WorkflowTransitionError(f"Return to node '{dest_id}' is not permitted from '{current_node['id']}'")
         dest_node = find_node(workflow, dest_id)
+        if dest_id not in backward_targets(workflow, current_node["id"]):
+            raise WorkflowTransitionError("Return target must be a preceding approval or start")
         back_to_start = dest_node["kind"] == "start"
         next_assignees = (
             [ticket["applicantId"]]
@@ -295,6 +345,11 @@ def apply_ticket_transition(
             "updatedAt": now,
             "auditLogs": [*ticket["auditLogs"], audit],
         }
+
+    if action == "auto_skip":
+        if not current_node.get("autoSkipExpr") or not evaluate_safe_expression(current_node["autoSkipExpr"], ticket["values"]):
+            raise WorkflowTransitionError("Automatic skip condition is not satisfied")
+        action = "approve"
 
     if action not in ("approve", "reject"):
         raise WorkflowTransitionError(f"Unsupported workflow action '{action}'")

@@ -6,6 +6,7 @@ import {
   Layers,
   Network,
   RefreshCw,
+  Sparkles,
   UserCheck,
 } from 'lucide-react';
 import { FormStudioView } from './components/FormStudioView';
@@ -15,7 +16,7 @@ import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
 import { FormSchema, FormValues, WorkflowDefinition, Workspace } from './types/domain';
 
-type ActiveTab = 'form-studio' | 'workflow-center' | 'workspace-docs';
+type ActiveTab = 'form-studio' | 'workflow-center' | 'workspace-docs' | 'nl-compiler';
 
 export const App: React.FC = () => {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -25,6 +26,8 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('form-studio');
   const [gatewayMode, setGatewayMode] = useState<GatewayMode>('local');
   const [backendAvailable, setBackendAvailable] = useState<boolean>(false);
+  const [compilerDraft, setCompilerDraft] = useState<any>(null);
+  const [compilerError, setCompilerError] = useState<string>('');
 
   const refreshWorkspace = useCallback(async (wsId: string) => {
     const wsList = await defaultGateway.listWorkspaces();
@@ -130,6 +133,13 @@ export const App: React.FC = () => {
           >
             <GitPullRequest size={16} /> 多级会签与工单流转
             {pendingForActor > 0 && <span className="nav-count">{pendingForActor}</span>}
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'nl-compiler' ? 'active' : ''}
+            onClick={() => setActiveTab('nl-compiler')}
+          >
+            <Sparkles size={16} /> 制度一键编译
           </button>
           <button
             type="button"
@@ -242,6 +252,7 @@ export const App: React.FC = () => {
           />
         )}
 
+        {activeTab === 'nl-compiler' && <section className="panel"><h2>制度文本编译为表单与流程</h2><textarea id="policy-input" rows={6} defaultValue="采购超过 5 万需财务和法务 2/3 并行会签，独家来源必须上传说明，折扣不得高于 30%"/><button className="btn btn-primary" onClick={async()=>{const text=(document.getElementById('policy-input') as HTMLTextAreaElement).value;try{const result=await defaultGateway.compilePolicy(currentWorkspaceId,text);setCompilerDraft(result);setCompilerError('')}catch(error){setCompilerError(String(error))}}}>编译并运行八条边界工单</button>{compilerError&&<p role="alert">{compilerError}</p>}{compilerDraft&&<><p>静态检查、公式依赖图、流程 DAG 与边界试跑通过。</p><pre className="snapshot-json">{JSON.stringify(compilerDraft,null,2)}</pre><button className="btn btn-outline" onClick={async()=>{const schema=await defaultGateway.saveFormSchema(currentWorkspaceId,compilerDraft.schema);await defaultGateway.saveWorkflow(currentWorkspaceId,{...compilerDraft.workflow,formSchemaId:schema.id});await refreshWorkspace(currentWorkspaceId);setActiveTab('form-studio')}}>发布为本地 Schema 与流程</button></>}</section>}
         {activeTab === 'workspace-docs' && currentActor && (
           <WorkspaceDocsView
             workspaceId={currentWorkspaceId}

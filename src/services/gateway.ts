@@ -1,5 +1,6 @@
+import { verifyWorkflow } from '../engine/workflowVerifier';
 import { createDefaultSeedBundle, SeedBundle } from '../data/seedData';
-import { evaluateFormSchema } from '../engine/formEngine';
+import { compileForm, evaluateFormSchema } from '../engine/formEngine';
 import {
   checkTicketOverdue,
   createWorkflowTicket,
@@ -17,6 +18,7 @@ import {
 
 export type GatewayMode = 'local' | 'fastapi';
 
+const HISTORY_KEY = 'orgflow_studio_schema_history_v2';
 const STORAGE_KEY = 'orgflow_studio_state_v1';
 
 export interface WorkspaceSnapshot {
@@ -135,6 +137,7 @@ export class OrgFlowGateway {
       return (await res.json()) as FormSchema;
     }
 
+    compileForm(schema);
     const bundle = loadLocalBundle();
     const idx = bundle.schemas.findIndex(
       (s) => s.id === schema.id && s.workspaceId === workspaceId,
@@ -151,8 +154,38 @@ export class OrgFlowGateway {
         ? bundle.schemas.map((s, i) => (i === idx ? nextSchema : s))
         : [...bundle.schemas, nextSchema];
 
+    const history = await this.schemaVersions(workspaceId, schema.id);
+    const all = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}') as Record<string, FormSchema[]>;
+    all[JSON.stringify([workspaceId, schema.id])] = [nextSchema, ...history];
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(all));
     saveLocalBundle({ ...bundle, schemas: nextSchemas });
     return nextSchema;
+  }
+
+  public async compilePolicy(workspaceId: string, text: string) {
+    const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/compile-policy`, {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({text}),
+    });
+    if (response.ok) return response.json();
+    const {compilePolicy} = await import('../engine/nlCompiler');
+    return compilePolicy(text, workspaceId);
+  }
+
+  public async schemaVersions(workspaceId: string, schemaId: string): Promise<FormSchema[]> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/schemas/${schemaId}/versions`);
+      if (!res.ok) throw new Error('Could not load schema history');
+      return ((await res.json()) as {schema: FormSchema}[]).map((item) => item.schema);
+    }
+    const history = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}') as Record<string, FormSchema[]>;
+    return history[JSON.stringify([workspaceId, schemaId])] ??
+      loadLocalBundle().schemas.filter((s) => s.id === schemaId && s.workspaceId === workspaceId);
+  }
+
+  public async rollbackSchema(workspaceId: string, schemaId: string, version: number): Promise<FormSchema> {
+    const previous = (await this.schemaVersions(workspaceId, schemaId)).find((s) => s.version === version);
+    if (!previous) throw new Error('Schema version not found');
+    return this.saveFormSchema(workspaceId, previous);
   }
 
   public async saveWorkflow(
@@ -169,7 +202,12 @@ export class OrgFlowGateway {
       return (await res.json()) as WorkflowDefinition;
     }
 
+    const errors = verifyWorkflow(workflow);
+    if (errors.length) throw new Error(errors.join('\n'));
     const bundle = loadLocalBundle();
+    if (workflow.nodes.some((n) => n.assigneeIds?.some((id) =>
+      !bundle.members.some((m) => m.id === id && m.workspaceId === workspaceId))))
+      throw new Error('Workflow contains an assignee outside this workspace');
     const idx = bundle.workflows.findIndex(
       (w) => w.id === workflow.id && w.workspaceId === workspaceId,
     );
@@ -218,7 +256,7 @@ export class OrgFlowGateway {
       (m) => m.id === params.applicantId && m.workspaceId === params.workspaceId,
     );
 
-    if (!schema || !workflow || !applicant) {
+    if (!schema || !workflow || workflow.formSchemaId !== schema.id || !applicant) {
       throw new Error('Invalid form schema, workflow, or applicant for workspace');
     }
 
@@ -248,7 +286,7 @@ export class OrgFlowGateway {
     workspaceId: string;
     ticketId: string;
     actorId: string;
-    action: 'approve' | 'reject' | 'return_to_node' | 'delegate' | 'resubmit';
+    action: 'approve' | 'reject' | 'return_to_node' | 'delegate' | 'resubmit' | 'withdraw' | 'add_approver' | 'cc';
     comment: string;
     targetNodeId?: string;
     delegateToId?: string;
@@ -276,7 +314,7 @@ export class OrgFlowGateway {
     );
     if (!ticket) throw new Error('Ticket not found in current workspace');
 
-    const workflow = bundle.workflows.find((w) => w.id === ticket.workflowId);
+    const workflow = ticket.workflowSnapshot ?? bundle.workflows.find((w) => w.id === ticket.workflowId && w.workspaceId === params.workspaceId);
     const actor = bundle.members.find(
       (m) => m.id === params.actorId && m.workspaceId === params.workspaceId,
     );
@@ -288,6 +326,15 @@ export class OrgFlowGateway {
         )
       : undefined;
 
+    let updatedValues = params.updatedValues;
+    if (updatedValues && params.action === 'resubmit') {
+      const schema = (await this.schemaVersions(params.workspaceId, ticket.formSchemaId))
+        .find((item) => item.version === ticket.formVersion);
+      if (!schema) throw new Error('Pinned form version unavailable');
+      const evaluated = evaluateFormSchema(schema, updatedValues);
+      if (!evaluated.valid) throw new Error(evaluated.errors.map((e) => e.message).join('; '));
+      updatedValues = evaluated.evaluatedValues;
+    }
     const updated = transitionWorkflowTicket({
       ticket,
       workflow,
@@ -296,7 +343,7 @@ export class OrgFlowGateway {
       comment: params.comment,
       targetNodeId: params.targetNodeId,
       delegateTo,
-      updatedValues: params.updatedValues,
+      updatedValues,
     });
 
     saveLocalBundle({

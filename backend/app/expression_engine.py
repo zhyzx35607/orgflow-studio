@@ -6,12 +6,14 @@ Uses Python's `ast` syntax tree walker over a strict whitelist — never calls b
 from __future__ import annotations
 
 import ast
+import math
 import re
 from typing import Any
 
-FORBIDDEN_NAMES = frozenset(
-    {"__proto__", "prototype", "constructor", "__class__", "__dict__", "__globals__"}
-)
+from .formula_functions import extra_builtin, read_column, same, scalar_text
+
+FORBIDDEN_NAMES = frozenset({"tostring", "valueof", "hasownproperty",
+    "__proto__", "prototype", "constructor", "__class__", "__dict__", "__globals__", "window", "globalThis", "document", "Function", "eval", "process"})
 
 
 class SafeExpressionError(ValueError):
@@ -40,6 +42,12 @@ def _normalize_js_expr(expr: str) -> str:
                     break
                 i += 1
             continue
+        word = re.match(r"[A-Za-z_][A-Za-z_0-9]*", expr[i:])
+        if word:
+            token = word[0]
+            out.append({"true": "True", "false": "False", "null": "None"}.get(token, token))
+            i += len(token)
+            continue
         if expr[i : i + 3] == "===":
             out.append("==")
             i += 3
@@ -63,21 +71,16 @@ def _normalize_js_expr(expr: str) -> str:
         out.append(ch)
         i += 1
 
-    joined = "".join(out)
-    joined = re.sub(r"\btrue\b", "True", joined)
-    joined = re.sub(r"\bfalse\b", "False", joined)
-    joined = re.sub(r"\bnull\b", "None", joined)
-    return joined
-
+    return "".join(out)
 
 def _to_num(val: Any) -> float:
     if isinstance(val, bool):
         return 1.0 if val else 0.0
     if isinstance(val, (int, float)):
-        return float(val)
+        return float(val) if math.isfinite(float(val)) else 0.0
     if isinstance(val, str) and val.strip():
         try:
-            return float(val)
+            return float(val) if math.isfinite(float(val)) else 0.0
         except ValueError:
             return 0.0
     return 0.0
@@ -106,6 +109,11 @@ def _extract_series(args: list[Any]) -> list[float]:
 
 def _call_builtin(name: str, args: list[Any]) -> Any:
     upper = name.upper()
+    if upper == "REGEX_MATCH":
+        from .formula_functions import PATTERN
+
+        return (isinstance(args[0], str) and len(args[0]) <= 4096 and isinstance(args[1], str)
+                and bool(PATTERN.fullmatch(args[1])) and re.search(args[1], args[0]) is not None) if len(args) >= 2 else False
     if upper == "SUM":
         return sum(_extract_series(args))
     if upper == "AVG":
@@ -119,13 +127,16 @@ def _call_builtin(name: str, args: list[Any]) -> Any:
         return max(s) if s else 0.0
     if upper == "COUNT":
         if args and isinstance(args[0], list):
+            if len(args) > 1 and isinstance(args[1], str):
+                return sum(read_column(row, args[1]) not in (None, "") for row in args[0])
             return len(args[0])
         return sum(1 for x in args if x not in (None, ""))
     if upper == "ROUND":
         val = _to_num(args[0]) if args else 0.0
         digits = int(_to_num(args[1])) if len(args) > 1 else 2
         digits = max(0, min(8, digits))
-        result = round(val, digits)
+        factor = 10 ** digits
+        result = math.floor((val + 2.220446049250313e-16) * factor + 0.5) / factor
         return int(result) if result == int(result) else result
     if upper == "ABS":
         return abs(_to_num(args[0])) if args else 0.0
@@ -135,13 +146,19 @@ def _call_builtin(name: str, args: list[Any]) -> Any:
     if upper in ("INCLUDES", "CONTAINS"):
         container = args[0] if args else None
         needle = args[1] if len(args) > 1 else None
-        if isinstance(container, (list, str)):
-            return needle in container
+        if isinstance(container, list):
+            return any(same(item, needle) for item in container)
+        if isinstance(container, str):
+            return scalar_text(needle) in container
         return False
     if upper == "LEN":
         target = args[0] if args else None
         return len(target) if isinstance(target, (list, str)) else 0
-    raise SafeExpressionError(f"Unsupported function '{name}'")
+    return extra_builtin(upper, args, _to_num)
+
+
+def _truth(value):
+    return True if isinstance(value, (list, dict)) else bool(value)
 
 
 def _eval_node(node: ast.AST, scope: dict[str, Any]) -> Any:
@@ -167,7 +184,7 @@ def _eval_node(node: ast.AST, scope: dict[str, Any]) -> Any:
         idx = _eval_node(node.slice, scope)
         if isinstance(target, list) and isinstance(idx, int) and 0 <= idx < len(target):
             return target[idx]
-        if isinstance(target, dict) and isinstance(idx, str) and not idx.startswith("_"):
+        if isinstance(target, dict) and isinstance(idx, str) and not idx.startswith("_") and idx not in FORBIDDEN_NAMES:
             return target.get(idx)
         return None
     if isinstance(node, ast.List):
@@ -179,17 +196,17 @@ def _eval_node(node: ast.AST, scope: dict[str, Any]) -> Any:
         if isinstance(node.op, ast.UAdd):
             return _to_num(val)
         if isinstance(node.op, ast.Not):
-            return not bool(val)
+            return not _truth(val)
         raise SafeExpressionError("Unsupported unary operator")
     if isinstance(node, ast.BoolOp):
         if isinstance(node.op, ast.And):
             for v in node.values:
-                if not bool(_eval_node(v, scope)):
+                if not _truth(_eval_node(v, scope)):
                     return False
             return True
         if isinstance(node.op, ast.Or):
             for v in node.values:
-                if bool(_eval_node(v, scope)):
+                if _truth(_eval_node(v, scope)):
                     return True
             return False
     if isinstance(node, ast.BinOp):
@@ -211,16 +228,16 @@ def _eval_node(node: ast.AST, scope: dict[str, Any]) -> Any:
             return 0.0 if denom == 0 else _to_num(left) / denom
         if isinstance(node.op, ast.Mod):
             denom = _to_num(right)
-            return 0.0 if denom == 0 else _to_num(left) % denom
+            return 0.0 if denom == 0 else math.fmod(_to_num(left), denom)
         raise SafeExpressionError("Unsupported binary operator")
     if isinstance(node, ast.Compare):
         left = _eval_node(node.left, scope)
         for op, comparator in zip(node.ops, node.comparators):
             right = _eval_node(comparator, scope)
             if isinstance(op, ast.Eq):
-                ok = left == right
+                ok = same(left, right)
             elif isinstance(op, ast.NotEq):
-                ok = left != right
+                ok = not same(left, right)
             elif isinstance(op, ast.Gt):
                 ok = _to_num(left) > _to_num(right)
             elif isinstance(op, ast.GtE):
@@ -238,19 +255,22 @@ def _eval_node(node: ast.AST, scope: dict[str, Any]) -> Any:
     if isinstance(node, ast.IfExp):
         return (
             _eval_node(node.body, scope)
-            if bool(_eval_node(node.test, scope))
+            if _truth(_eval_node(node.test, scope))
             else _eval_node(node.orelse, scope)
         )
     if isinstance(node, ast.Call):
         if not isinstance(node.func, ast.Name):
             raise SafeExpressionError("Only direct whitelisted function calls are allowed")
+        if node.func.id.upper() == "IF":
+            index = 1 if node.args and _truth(_eval_node(node.args[0], scope)) else 2
+            return _eval_node(node.args[index], scope) if index < len(node.args) else None
         args = [_eval_node(a, scope) for a in node.args]
         return _call_builtin(node.func.id, args)
 
     raise SafeExpressionError(f"Disallowed AST construct: {type(node).__name__}")
 
 
-BUILTINS = frozenset("SUM AVG MIN MAX COUNT ROUND ABS IF INCLUDES CONTAINS LEN".split())
+BUILTINS = frozenset("SUM AVG MIN MAX COUNT ROUND ABS IF INCLUDES CONTAINS LEN CONCAT UPPER LOWER REGEX_MATCH DAYS_BETWEEN ADD_DAYS COALESCE IN ALL ANY SUM_IF COUNT_IF UNIQUE_COUNT".split())
 
 
 def validate_expression(expression: str) -> ast.Expression:
@@ -275,12 +295,26 @@ def validate_expression(expression: str) -> ast.Expression:
         name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
         if name and (name in FORBIDDEN_NAMES or name.startswith("_")):
             raise SafeExpressionError(f"Forbidden name: {name}")
+        if (isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant)
+                and isinstance(node.slice.value, str)
+                and (node.slice.value.startswith("_") or node.slice.value.lower() in FORBIDDEN_NAMES)):
+            raise SafeExpressionError(f"Forbidden key: {node.slice.value}")
         if isinstance(node, ast.Constant) and type(node.value) not in (bool, int, float, str, type(None)):
             raise SafeExpressionError("Unsupported literal")
         if isinstance(node, ast.Call) and (
             not isinstance(node.func, ast.Name) or node.func.id.upper() not in BUILTINS or node.keywords
         ):
             raise SafeExpressionError("Only direct calls to built-in formula functions are allowed")
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id.upper() == "REGEX_MATCH" and len(node.args) > 1
+                and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)):
+            from .formula_functions import PATTERN
+            if not PATTERN.fullmatch(node.args[1].value):
+                raise SafeExpressionError("Unsupported or unbounded regular expression")
+        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
+            key = node.slice.value
+            if isinstance(key, str) and (key.startswith("_") or key in FORBIDDEN_NAMES):
+                raise SafeExpressionError(f"Forbidden key: {key}")
         pending.extend((child, depth + 1) for child in ast.iter_child_nodes(node))
     return tree
 
@@ -289,6 +323,86 @@ def evaluate_safe_expression(expression: str, scope: dict[str, Any]) -> Any:
     if not expression or not expression.strip():
         return None
     return _eval_node(validate_expression(expression), scope)
+
+
+def formula_roots(expression, row=False):
+    tree = validate_expression(expression)
+    calls = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    roots = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and id(node) not in calls}
+    if row:
+        roots -= {"row", "rowIndex"}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.value, ast.Name):
+                if node.value.id != "row":
+                    continue
+                if isinstance(node, ast.Attribute):
+                    roots.add(node.attr)
+                elif isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+                    roots.add(node.slice.value)
+                else:
+                    raise SafeExpressionError("Row formula keys must be static")
+    return roots
+
+
+def formula_order(fields, roots):
+    by_key = {field["key"]: field for field in fields}
+    done, path, ordered = set(), [], []
+
+    def visit(key):
+        if key in done or key not in by_key:
+            return
+        if key in path:
+            raise SafeExpressionError("Formula cycle: " + " -> ".join(path[path.index(key):] + [key]))
+        path.append(key)
+        for dep in sorted(roots(by_key[key])):
+            visit(dep)
+        path.pop()
+        done.add(key)
+        ordered.append(by_key[key])
+
+    for key in by_key:
+        visit(key)
+    return ordered
+
+
+def compile_form(schema):
+    fields = schema.get("fields")
+    if not isinstance(fields, list) or len(fields) > 200:
+        raise SafeExpressionError("Expected at most 200 fields")
+    plans, deps = {}, {}
+
+    def check_fields(items, types):
+        if not isinstance(items, list) or len(items) > 200:
+            raise SafeExpressionError("Invalid field list")
+        seen = set()
+        for item in items:
+            key = item.get("key") if isinstance(item, dict) else None
+            if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z_0-9]*", key)
+                    or key in FORBIDDEN_NAMES or key in seen or item.get("type") not in types
+                    or not isinstance(item.get("label"), str)):
+                raise SafeExpressionError(f"Invalid or duplicate form field: {key}")
+            seen.add(key)
+        return seen
+
+    check_fields(fields, ("text", "number", "currency", "date", "select", "multiselect", "member", "subtable", "attachment"))
+    for field in fields:
+        key = field["key"]
+        deps[key] = formula_roots(field["computedExpr"]) if field.get("computedExpr") else set()
+        if field.get("visibleWhen"):
+            validate_expression(field["visibleWhen"])
+        if field["type"] == "subtable":
+            cols = field.get("columns", [])
+            local = check_fields(cols, ("text", "number", "currency", "select"))
+            roots = {col["key"]: formula_roots(col["computedExpr"], True) if col.get("computedExpr") else set()
+                     for col in cols}
+            plans[key] = formula_order(cols, lambda item: roots[item["key"]])
+            deps[key].update(set().union(*roots.values()) - local)
+    rules = schema.get("crossFieldRules", [])
+    if not isinstance(rules, list) or len(rules) > 200:
+        raise SafeExpressionError("Invalid cross-field rule list")
+    for rule in rules:
+        validate_expression(rule.get("conditionExpr") if isinstance(rule, dict) else None)
+    return formula_order(fields, lambda field: deps[field["key"]]), plans
 
 
 def evaluate_and_validate_form(schema: dict[str, Any], raw_values: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
@@ -307,26 +421,21 @@ def evaluate_and_validate_form(schema: dict[str, Any], raw_values: dict[str, Any
             else:
                 values[key] = ""
 
-    # Subtable row formulas
-    for f in fields:
-        if f["type"] == "subtable" and isinstance(values.get(f["key"]), list):
+    ordered, plans = compile_form(schema)
+    for field in ordered:
+        key = field["key"]
+        if field.get("computedExpr"):
+            values[key] = evaluate_safe_expression(field["computedExpr"], values)
+        if key in plans and isinstance(values.get(key), list):
             next_rows = []
-            for row in values[f["key"]]:
+            for index, row in enumerate(values[key]):
                 row_copy = dict(row) if isinstance(row, dict) else {}
-                for col in f.get("columns", []):
-                    expr = col.get("computedExpr")
-                    if expr:
-                        row_scope = {**values, **row_copy, "row": row_copy}
-                        row_copy[col["key"]] = evaluate_safe_expression(expr, row_scope)
+                for col in plans[key]:
+                    if col.get("computedExpr"):
+                        row_scope = {**values, **row_copy, "row": row_copy, "rowIndex": index}
+                        row_copy[col["key"]] = evaluate_safe_expression(col["computedExpr"], row_scope)
                 next_rows.append(row_copy)
-            values[f["key"]] = next_rows
-
-    # Top-level formulas (2 passes)
-    for _ in range(2):
-        for f in fields:
-            expr = f.get("computedExpr")
-            if expr:
-                values[f["key"]] = evaluate_safe_expression(expr, values)
+            values[key] = next_rows
 
     errors: list[str] = []
     for f in fields:

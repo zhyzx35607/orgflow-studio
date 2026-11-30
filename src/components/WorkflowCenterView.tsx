@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { WorkflowDesigner } from './WorkflowDesigner';
 import {
   Check,
   Clock,
@@ -22,7 +23,7 @@ interface WorkflowCenterViewProps {
   currentActor: WorkspaceMember;
   onActOnTicket: (params: {
     ticketId: string;
-    action: 'approve' | 'reject' | 'return_to_node' | 'delegate' | 'resubmit';
+    action: 'approve' | 'reject' | 'return_to_node' | 'delegate' | 'resubmit' | 'withdraw' | 'add_approver' | 'cc';
     comment: string;
     targetNodeId?: string;
     delegateToId?: string;
@@ -36,6 +37,7 @@ const STATUS_LABELS: Record<WorkflowTicket['status'], string> = {
   returned: '已退回待修改',
   approved: '已批准归档',
   rejected: '已驳回终止',
+  withdrawn: '已撤销',
 };
 
 export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
@@ -59,6 +61,7 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
   }, [tickets, selectedTicketId]);
 
   const activeTicket = tickets.find((t) => t.id === selectedTicketId);
+  const [designWorkflow, setDesignWorkflow] = useState<WorkflowDefinition | null>(null);
   const activeWorkflow = workflows.find((w) => w.id === activeTicket?.workflowId) ?? workflows[0];
   const currentNode = activeWorkflow?.nodes.find((n) => n.id === activeTicket?.currentNodeId);
 
@@ -106,6 +109,8 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
 
   return (
     <div className="workflow-layout">
+      <button className="btn btn-outline" onClick={() => setDesignWorkflow(structuredClone(activeWorkflow ?? workflows[0] ?? null))}>打开 DAG 流程设计器</button>
+      {designWorkflow && <><WorkflowDesigner workflow={designWorkflow} onChange={setDesignWorkflow}/><button className="btn btn-primary" onClick={async()=>{await onSaveWorkflow(designWorkflow);setDesignWorkflow(null)}}>保存已验证流程</button></>}
       {/* Workflow DAG Topology Bar */}
       {activeWorkflow && (
         <section className="panel dag-panel">

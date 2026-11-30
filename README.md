@@ -57,7 +57,7 @@ flowchart TB
 
 ### 1. 安全沙箱 AST 公式引擎（Zero `eval`）
 - **完全禁用 `eval` / `new Function` / 原型链遍历**：前后端分别实现确定性词法分析器与递归下降 AST 求值器（TypeScript `astEvaluator.ts` & Python `expression_engine.py`），显式拦截 `__proto__`、`constructor`、`window`、`__class__` 等危险标识符。
-- **明细子表聚合与链式计算**：支持行内公式（如 `ROUND(qty * unitPrice, 2)`）与跨行聚合函数（`SUM(items, 'subtotal')`、`AVG`、`MIN`、`MAX`、`COUNT`），并支持多轮拓扑求值以实现级联公式（如 `明细净额 -> 含税总额 -> 大额 CFO 提示`）。
+- **明细子表聚合与链式计算**：支持行内公式（如 `ROUND(qty * unitPrice, 2)`）与跨行聚合函数（`SUM(items, 'subtotal')`、`AVG`、`MIN`、`MAX`、`COUNT`），并支持依赖图拓扑求值以实现级联公式（如 `明细净额 -> 含税总额 -> 大额 CFO 提示`）。
 - **声明式联动与跨字段校验**：
   - `visibleWhen`：动态控制字段显隐（如 `procurementMode == 'sole_source'` 或 `grandTotal >= 50000`），隐藏字段自动跳过必填校验。
   - `crossFieldRules`：支持跨字段业务红线校验（如商务减免金额不得超过明细汇总的 50%）。
@@ -67,9 +67,15 @@ flowchart TB
 - **双模式并行会签**：
   - **全票通过（`unanimous`）**：所有会签人同意方可推进，任一驳回即刻终止流程。
   - **按比例通过（`ratio`）**：支持配置 `passRatio`（如 `0.66` 或 `0.5`），赞成票达到阈值即刻提前放行。
-- **完整流转动作**：支持**同意、驳回、退回指定前置节点（`return_to_node`）、重新提交（`resubmit`）、同空间转交（`delegate`）**，并内置 **SLA 超时标记检测**与全链路不可篡改审计轨迹。
+- **完整流转动作**：支持**同意、驳回、退回指定前置节点（`return_to_node`）、重新提交（`resubmit`）、撤销、加签、抄送、同空间转交（`delegate`）**，并内置 **SLA 超时标记检测**与全链路不可篡改审计轨迹。
 
-### 3. 多组织空间隔离与协同知识卡片
+### 3. DAG 设计、版本审计与离线规则编译
+- 工作流保存前验证唯一入口、全节点可达、出口、环路、默认分支、审批人和比例配置。
+- 离线 NL 编译器把采购制度文本编译成可验证的表单、表达式和会签 DAG，并生成八条边界工单。
+- 本地与 API 网关提供版本历史、结构差异、版本回滚和 JSON/Markdown/CSV 审计快照。
+- `backend/benchmarks/workflow_sim.py` 使用 50 个虚拟成员并发提交 500 张工单，输出隔离和审计报告。
+
+### 4. 多组织空间隔离与协同知识卡片
 - **严格多租户隔离**：内置「星云智造协同空间 (`ws_nebula`)」与「海港生科研究院 (`ws_harbor`)」，部门树、角色权限矩阵、表单 Schema、审批工单与知识卡片均按 `workspaceId` 强隔离，跨空间操作自动拦截。
 - **RBAC 权限矩阵**：支持 `schema:view`、`schema:edit`、`workflow:manage`、`ticket:submit`、`ticket:approve`、`doc:view`、`doc:edit`、`org:admin` 细粒度校验。
 - **协同知识卡片**：制度红线、AST 公式手册与 SLA 规范可与表单 Schema 及流程模板直接关联，支持关键词与分类实时检索。
@@ -78,7 +84,10 @@ flowchart TB
 
 ## 3 分钟快速体验指南
 
-### 方式一：仅前端零配置启动（内置离线演示网关）
+### 方式一：GitHub Pages 离线体验
+主分支 CI 自动构建并发布可交互的浏览器离线演示版本。
+
+### 方式二：仅前端零配置启动（内置离线演示网关）
 
 ```bash
 git clone https://github.com/zhyzx35607/orgflow-studio.git
@@ -88,7 +97,7 @@ npm run dev
 ```
 打开浏览器访问 `http://localhost:5173`，即可在右上角切换**组织空间**与**成员身份**，体验 Form Studio 实时公式计算、动态显隐联动、并行会签与条件路由。
 
-### 方式二：启动完整前后端（FastAPI + SQLite 持久化）
+### 方式三：启动完整前后端（FastAPI + SQLite 持久化）
 
 ```bash
 # 1. 启动后端服务 (port 8000)
@@ -109,14 +118,15 @@ npm run dev
 ## 自动化测试与构建验证
 
 ```bash
-# 前端单元测试 (Vitest: AST 求值器、动态表单引擎、工作流状态机与 RBAC 共 25 项)
+# 前端单元测试 (Vitest: AST 求值器、动态表单引擎、工作流状态机与 RBAC AST 安全与公式回归套件)
 npm test
 
 # 前端 TypeScript 类型检查与生产构建
 npm run build
 
-# 后端 API 集成测试 (Pytest: 多租户隔离、Schema 版本化、会签/路由/退回/转交/审计 共 20 项)
+# 后端 API 集成测试 (Pytest: 多租户隔离、Schema 版本化、会签/路由/退回/转交/审计 版本、租户隔离与会签集成测试)
 pytest backend/tests -v
+python -m backend.benchmarks.workflow_sim
 ```
 
 ---
@@ -137,6 +147,7 @@ orgflow-studio/
 │   ├── data/seedData.ts             # 多租户演示种子数据
 │   └── components/                  # Form Studio / Workflow Center / Workspace Docs 视图
 ├── backend/
+│   ├── benchmarks/workflow_sim.py  # 并发多租户流程仿真
 │   ├── app/
 │   │   ├── expression_engine.py     # Python ast 白名单安全求值器
 │   │   ├── workflow_service.py      # 服务端工作流状态机与 SLA 检测
