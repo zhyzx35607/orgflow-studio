@@ -674,7 +674,19 @@ function safeGetProperty(target: unknown, key: string): unknown {
   return undefined;
 }
 
-export function evaluateAst(node: AstNode, scope: Record<string, unknown>): unknown {
+export type EvaluationStep = { node: AstNode; value: unknown };
+
+export function evaluateAst(
+  node: AstNode,
+  scope: Record<string, unknown>,
+  steps?: EvaluationStep[],
+): unknown {
+  const value = evaluateNode(node, scope, steps);
+  steps?.push({ node, value: value ?? null });
+  return value;
+}
+
+function evaluateNode(node: AstNode, scope: Record<string, unknown>, steps?: EvaluationStep[]): unknown {
   switch (node.kind) {
     case 'Literal':
       return node.value;
@@ -683,7 +695,7 @@ export function evaluateAst(node: AstNode, scope: Record<string, unknown>): unkn
       return safeGetProperty(scope, node.name);
 
     case 'MemberAccess': {
-      const obj = evaluateAst(node.object, scope);
+      const obj = evaluateAst(node.object, scope, steps);
       // Support mapping over an array of objects: e.g. items.subtotal -> [100, 200]
       if (Array.isArray(obj)) {
         return obj.map((item) => safeGetProperty(item, node.property));
@@ -692,8 +704,8 @@ export function evaluateAst(node: AstNode, scope: Record<string, unknown>): unkn
     }
 
     case 'IndexAccess': {
-      const obj = evaluateAst(node.object, scope);
-      const idx = evaluateAst(node.index, scope);
+      const obj = evaluateAst(node.object, scope, steps);
+      const idx = evaluateAst(node.index, scope, steps);
       if (Array.isArray(obj) && typeof idx === 'number') {
         const normalized = Number.isInteger(idx) ? idx : -1;
         return normalized >= 0 && normalized < obj.length ? obj[normalized] : undefined;
@@ -705,34 +717,34 @@ export function evaluateAst(node: AstNode, scope: Record<string, unknown>): unkn
     }
 
     case 'ArrayLiteral':
-      return node.elements.map((el) => evaluateAst(el, scope));
+      return node.elements.map((el) => evaluateAst(el, scope, steps));
 
     case 'UnaryExpr': {
-      const arg = evaluateAst(node.argument, scope);
+      const arg = evaluateAst(node.argument, scope, steps);
       if (node.operator === '!') return !isTruthy(arg);
       if (node.operator === '-') return -toFiniteNumber(arg);
       return toFiniteNumber(arg);
     }
 
     case 'TernaryExpr': {
-      const cond = evaluateAst(node.test, scope);
+      const cond = evaluateAst(node.test, scope, steps);
       return isTruthy(cond)
-        ? evaluateAst(node.consequent, scope)
-        : evaluateAst(node.alternate, scope);
+        ? evaluateAst(node.consequent, scope, steps)
+        : evaluateAst(node.alternate, scope, steps);
     }
 
     case 'BinaryExpr': {
       if (node.operator === '&&') {
-        const left = evaluateAst(node.left, scope);
-        return isTruthy(left) ? isTruthy(evaluateAst(node.right, scope)) : false;
+        const left = evaluateAst(node.left, scope, steps);
+        return isTruthy(left) ? isTruthy(evaluateAst(node.right, scope, steps)) : false;
       }
       if (node.operator === '||') {
-        const left = evaluateAst(node.left, scope);
-        return isTruthy(left) ? true : isTruthy(evaluateAst(node.right, scope));
+        const left = evaluateAst(node.left, scope, steps);
+        return isTruthy(left) ? true : isTruthy(evaluateAst(node.right, scope, steps));
       }
 
-      const left = evaluateAst(node.left, scope);
-      const right = evaluateAst(node.right, scope);
+      const left = evaluateAst(node.left, scope, steps);
+      const right = evaluateAst(node.right, scope, steps);
 
       switch (node.operator) {
         case '+':
@@ -782,17 +794,17 @@ export function evaluateAst(node: AstNode, scope: Record<string, unknown>): unkn
 
     case 'CallExpr': {
       if (node.callee === 'IF') {
-        const cond = node.args[0] && evaluateAst(node.args[0], scope);
+        const cond = node.args[0] && evaluateAst(node.args[0], scope, steps);
         if (isTruthy(cond)) {
-          return node.args[1] ? evaluateAst(node.args[1], scope) : null;
+          return node.args[1] ? evaluateAst(node.args[1], scope, steps) : null;
         }
-        return node.args[2] ? evaluateAst(node.args[2], scope) : null;
+        return node.args[2] ? evaluateAst(node.args[2], scope, steps) : null;
       }
       const fn = BUILTIN_FUNCTIONS[node.callee];
       if (!fn) {
         throw new ExpressionSyntaxError(`Unknown function "${node.callee}"`, 0);
       }
-      const evaluatedArgs = node.args.map((arg) => evaluateAst(arg, scope));
+      const evaluatedArgs = node.args.map((arg) => evaluateAst(arg, scope, steps));
       return fn(evaluatedArgs);
     }
   }

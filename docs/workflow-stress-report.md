@@ -15,6 +15,29 @@ Run from the repository root with `python -m backend.benchmarks.workflow_sim`. E
     "transfer": 500,
     "parallel_countersign": 500
   },
+  "byTenant": {
+    "ws_nebula": {
+      "submissions": 200,
+      "auditLogsExpected": 1400,
+      "approved": 200,
+      "auditLogsWritten": 1400,
+      "crossTenantDenials": 200
+    },
+    "ws_harbor": {
+      "submissions": 150,
+      "auditLogsExpected": 1050,
+      "approved": 150,
+      "auditLogsWritten": 1050,
+      "crossTenantDenials": 150
+    },
+    "ws_cyan": {
+      "submissions": 150,
+      "auditLogsExpected": 1050,
+      "approved": 150,
+      "auditLogsWritten": 1050,
+      "crossTenantDenials": 150
+    }
+  },
   "auditLogsExpected": 3500,
   "auditLogsWritten": 3500,
   "auditMismatchedTickets": 0,
@@ -23,7 +46,7 @@ Run from the repository root with `python -m backend.benchmarks.workflow_sim`. E
   "invalidTransitions": 0,
   "uniqueTicketIds": 500,
   "failures": [],
-  "elapsedSeconds": 0.4175,
+  "elapsedSeconds": 0.4305,
   "result": "PASS"
 }
 ```

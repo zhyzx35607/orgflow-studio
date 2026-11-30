@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { evaluateFormSchema, buildInitialFormValues } from '../engine/formEngine';
-import { evaluateExpression, parseExpression, tokenizeExpression } from '../engine/astEvaluator';
+import { evaluateAst, EvaluationStep, parseExpression, tokenizeExpression } from '../engine/astEvaluator';
 import {
   FieldType,
   FormFieldSchema,
@@ -60,7 +60,7 @@ export const FormStudioView: React.FC<FormStudioViewProps> = ({
   );
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [debugExpression, setDebugExpression] = useState('');
-  const [debugResult, setDebugResult] = useState<string>('');
+
 
   React.useEffect(() => {
     setDraftSchema(structuredClone(schema));
@@ -72,6 +72,19 @@ export const FormStudioView: React.FC<FormStudioViewProps> = ({
     () => evaluateFormSchema(draftSchema, formValues),
     [draftSchema, formValues],
   );
+
+  const debugResult = useMemo(() => {
+    if (!debugExpression.trim()) return '';
+    try {
+      const tokens = tokenizeExpression(debugExpression);
+      const ast = parseExpression(debugExpression);
+      const steps: EvaluationStep[] = [];
+      const result = evaluateAst(ast, snapshot.evaluatedValues, steps);
+      return JSON.stringify({ tokens, ast, result: result ?? null, steps }, null, 2);
+    } catch (error) {
+      return String(error);
+    }
+  }, [debugExpression, snapshot.evaluatedValues]);
 
   const selectedField = draftSchema.fields.find((f) => f.key === selectedFieldKey);
 
@@ -620,7 +633,6 @@ export const FormStudioView: React.FC<FormStudioViewProps> = ({
         <section className="studio-card" aria-label="AST formula sandbox">
           <h3>AST 公式实时沙盒</h3>
           <textarea aria-label="公式表达式" value={debugExpression} onChange={(event)=>setDebugExpression(event.target.value)} placeholder="例如 amount > 50000 ? 'review' : 'auto'" />
-          <button className="btn btn-outline" onClick={()=>{try{setDebugResult(JSON.stringify({tokens:tokenizeExpression(debugExpression),ast:parseExpression(debugExpression),result:evaluateExpression(debugExpression,formValues),steps:[`tokens: ${tokenizeExpression(debugExpression).length}`,'AST parsed safely','evaluation completed']},null,2))}catch(error){setDebugResult(String(error))}}}>解析并求值当前公式</button>
           <pre className="snapshot-json">{debugResult}</pre>
         </section>
         {/* Live Validation & Formula Evaluation Snapshot Footer */}

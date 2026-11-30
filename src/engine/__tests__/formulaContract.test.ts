@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import contract from '../../../fixtures/formula-contract.json';
 import { evaluateExpression } from '../astEvaluator';
+import { OrgFlowGateway } from '../../services/gateway';
 
 it.each(contract.cases)('formula contract: $expression', ({ expression, expected }) => {
   expect(evaluateExpression(expression, contract.scope)).toEqual(expected);
@@ -10,6 +11,22 @@ it.each(contract.cases)('formula contract: $expression', ({ expression, expected
 it('uses no host code execution in the formula interpreter', () => {
   const source = readFileSync('src/engine/astEvaluator.ts', 'utf8');
   expect(source).not.toMatch(/\b(?:eval|Function)\s*\(/);
+});
+
+it('runs every shared formula contract in the browser interpreter', () => {
+  for (const { expression, expected } of contract.cases) {
+    expect(evaluateExpression(expression, contract.scope), expression).toEqual(expected);
+  }
+});
+
+it('keeps policy compilation fully offline in the LocalStorage gateway', async () => {
+  const gateway = new OrgFlowGateway();
+  const fetcher = vi.spyOn(globalThis, 'fetch');
+  const result = await gateway.compilePolicy('采购超过 5 万需财务和法务 2/3 并行会签', 'ws_nebula');
+  expect(result.publishable).toBe(true);
+  expect(result.boundaryCases).toHaveLength(8);
+  expect(fetcher).not.toHaveBeenCalled();
+  fetcher.mockRestore();
 });
 import { compilePolicy } from '../nlCompiler';
 import { transitionWorkflowTicket } from '../workflowEngine';

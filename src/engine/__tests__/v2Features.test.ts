@@ -1,10 +1,57 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { evaluateExpression, parseExpression } from '../astEvaluator';
 import { compileForm, evaluateFormSchema } from '../formEngine';
 import { returnTargets, verifyWorkflow } from '../workflowVerifier';
 import { createDefaultSeedBundle } from '../../data/seedData';
+import { OrgFlowGateway } from '../../services/gateway';
+import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 describe('v2 formula and graph tools', () => {
+  it('rejects an expanded sandbox corpus across the browser and server formula contract', () => {
+    const payloads = [
+      'x.constructor', 'x.__proto__', "x['constructor']", "x['__class__']", "constructor('x')",
+      "__import__('os')", "eval('x')", "Function('x')", 'window.location', 'globalThis.process',
+      'document.cookie', 'process.env', "x['prototype']", 'x.__globals__', "x['__dict__']",
+      "row['constructor']", "x['toString']", '[1][0].constructor', 'x.__proto__.constructor',
+      'this.constructor', '({}).constructor', 'x["window"]', "x['globalThis']",
+      'REGEX_MATCH("abc", "(a+)+$")', 'REGEX_MATCH("x", ".*")',
+      'REGEX_MATCH("x", "(a|b)")', 'REGEX_MATCH("x", "(?=a)")',
+      'REGEX_MATCH("x", "\\w+")', 'REGEX_MATCH("x", "(a){2}")',
+    ];
+    expect(new Set(payloads).size).toBeGreaterThanOrEqual(25);
+    for (const payload of payloads) {
+      expect(() => parseExpression(payload), payload).toThrow();
+    }
+    expect(payloads).toHaveLength(29);
+    const backendTests = readFileSync('backend/tests/test_v2_features.py', 'utf8');
+    const backendExpressionEngine = readFileSync('backend/app/expression_engine.py', 'utf8');
+    for (const payload of payloads) {
+      const normalized = payload.replaceAll('"', "'");
+      expect(backendTests, payload).toContain(normalized);
+      const identifier = normalized.match(/[A-Za-z_][A-Za-z_0-9]*/)?.[0];
+      expect(backendExpressionEngine, payload).toContain(identifier);
+    }
+  });
+
+  it('keeps LocalStorage policy compilation offline and records isolated schema versions', async () => {
+    const gateway = new OrgFlowGateway();
+    localStorage.clear();
+    const network = vi.spyOn(globalThis, 'fetch');
+    const result = await gateway.compilePolicy('采购超过 5 万需财务和法务 2/3 并行会签', 'ws_nebula');
+    expect(result.boundaryCases).toHaveLength(8);
+    expect(network).not.toHaveBeenCalled();
+    const seed = createDefaultSeedBundle();
+    const first = structuredClone(seed.schemas[0]);
+    const savedFirst = await gateway.saveFormSchema('ws_nebula', first);
+    const savedSecond = await gateway.saveFormSchema('ws_nebula', {...first, title:'Revision B'});
+    expect((await gateway.schemaVersions('ws_nebula', first.id)).map(s=>s.version)).toEqual([3,2,1]);
+    const restored = await gateway.rollbackSchema('ws_nebula', first.id, 1);
+    expect(restored.title).toBe(savedFirst.title);
+    expect(restored.version).toBe(savedSecond.version + 1);
+    network.mockRestore();
+    localStorage.clear();
+  });
   it('evaluates string, date, membership and subtable functions', () => {
     expect(evaluateExpression("CONCAT(UPPER('hi'), LOWER('THERE'))", {})).toBe('HIthere');
     expect(evaluateExpression("DAYS_BETWEEN('2026-01-01', '2026-01-04')", {})).toBe(3);

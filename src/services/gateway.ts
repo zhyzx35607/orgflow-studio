@@ -85,6 +85,7 @@ export class OrgFlowGateway {
   }
 
   public resetLocalDemoData(): SeedBundle {
+    localStorage.removeItem(HISTORY_KEY);
     const fresh = createDefaultSeedBundle();
     saveLocalBundle(fresh);
     return fresh;
@@ -163,11 +164,14 @@ export class OrgFlowGateway {
   }
 
   public async compilePolicy(workspaceId: string, text: string) {
-    const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/compile-policy`, {
-      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({text}),
-    });
-    if (response.ok) return response.json();
-    const {compilePolicy} = await import('../engine/nlCompiler');
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/compile-policy`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return response.json() as Promise<ReturnType<typeof import('../engine/nlCompiler').compilePolicy>>;
+    }
+    const { compilePolicy } = await import('../engine/nlCompiler');
     return compilePolicy(text, workspaceId);
   }
 

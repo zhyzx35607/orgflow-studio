@@ -175,3 +175,9 @@ flowchart LR
   CI --> Tests[Vitest + pytest + Ruff]
   CI --> Pages[GitHub Pages Offline Demo]
 ```
+
+## Offline demo / 离线演示
+
+The GitHub Pages build uses browser LocalStorage and runs without a backend. Select **制度一键编译** to compile a policy locally, review the eight simulated boundary submissions, and publish the resulting schema and workflow to the local workspace. Use **Form Studio 设计器** to edit a form, inspect token/AST/evaluation-step output, save a new schema version, and compare or roll back versions in the version panel. The workflow canvas supports node selection, attribute editing, DAG connections, automatic layout, and live verification. **多级会签与工单流转** provides ticket actions and audit exports. The **50-role simulation replay** is available from that workspace view.
+
+GitHub Pages must be enabled for this repository with GitHub Actions as its deployment source. The public demo is at https://zhyzx35607.github.io/orgflow-studio/.

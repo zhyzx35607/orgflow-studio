@@ -5,7 +5,7 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from backend.app.workflow_service import (
@@ -100,11 +100,17 @@ def run_simulation():
             failures.append({"submission": index, "error": str(error) or "Unexpected transition or audit state"})
 
     scenarios = Counter()
+    by_tenant = defaultdict(Counter)
+    expected_submissions = Counter(workflows[index % FLOWS]["workspaceId"] for index in range(SUBMISSIONS))
     audit_ids = set()
     audit_expected = audit_written = audit_mismatches = 0
     for ticket, expected, passed in results:
         scenarios.update(passed)
         audit = ticket["auditLogs"]
+        tenant = by_tenant[ticket["workspaceId"]]
+        tenant["approved"] += 1
+        tenant["auditLogsWritten"] += len(audit)
+        tenant["crossTenantDenials"] += "cross_tenant_denied" in passed
         audit_expected += len(expected)
         audit_written += len(audit)
         audit_ids.update(entry["id"] for entry in audit)
@@ -116,13 +122,23 @@ def run_simulation():
 
     unique_tickets = len({ticket["id"] for ticket, _, _ in results})
     cross_tenant_leaks = len(results) - scenarios["cross_tenant_denied"]
-    passed = (unique_tickets == SUBMISSIONS and not failures and not cross_tenant_leaks
-              and not audit_mismatches and len(audit_ids) == audit_written == audit_expected
+    tenant_coverage = {
+        workspace: {"submissions": count, "auditLogsExpected": count * 7, **by_tenant[workspace]}
+        for workspace, count in expected_submissions.items()
+    }
+    assert set(tenant_coverage) == set(TENANTS)
+    tenants_reconciled = all(
+        tenant["submissions"] == tenant.get("approved") == tenant.get("crossTenantDenials")
+        and tenant["auditLogsExpected"] == tenant.get("auditLogsWritten")
+        for tenant in tenant_coverage.values()
+    )
+    passed = (tenants_reconciled and unique_tickets == SUBMISSIONS and not failures and not cross_tenant_leaks
+              and not audit_mismatches and len(audit_ids) == audit_written == audit_expected == SUBMISSIONS * 7
               and all(count == SUBMISSIONS for count in scenarios.values()))
     report = {
         "virtualMembers": MEMBERS, "tenants": len(TENANTS), "workflowTemplates": FLOWS,
         "concurrentSubmissions": SUBMISSIONS, "approved": len(results),
-        "scenarioPassCounts": dict(scenarios),
+        "scenarioPassCounts": dict(scenarios), "byTenant": tenant_coverage,
         "auditLogsExpected": SUBMISSIONS * 7, "auditLogsWritten": audit_written,
         "auditMismatchedTickets": audit_mismatches, "uniqueAuditIds": len(audit_ids),
         "crossTenantLeaks": cross_tenant_leaks, "invalidTransitions": len(failures),
