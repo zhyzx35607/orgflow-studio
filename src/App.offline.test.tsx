@@ -45,12 +45,32 @@ it('edits a DAG and schema, debugs a formula, compiles a policy and replays a si
   fireEvent.click(designer.getByRole('button', { name: '删除节点' }));
   expect(designer.queryByRole('alert')).toBeNull();
 
+  fireEvent.click(within(diagram).getByText('采购总金额条件路由网关'));
+  fireEvent.click(designer.getByRole('button', { name: '添加条件分支' }));
+  const branch = within(designer.getByRole('group', { name: '新条件' }));
+  fireEvent.change(branch.getByLabelText('分支目标'), { target: { value: 'node_end' } });
+  fireEvent.change(branch.getByLabelText('条件表达式'), { target: { value: 'grandTotal < 0' } });
+  expect(designer.queryByRole('alert')).toBeNull();
+
   fireEvent.click(screen.getByText('50 角色仿真回放'));
   fireEvent.click(screen.getByRole('button', { name: '下一事件' }));
   expect(screen.getByText('member_2 · submit')).toBeTruthy();
 
+  fireEvent.change(screen.getByLabelText('仿真流程'), { target: { value: '1' } });
+  expect(screen.queryByText('member_2 · submit')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '下一事件' }));
+  const resetReplay = screen.getByRole('button', { name: '重新播放' });
+  fireEvent.click(resetReplay);
+  expect((resetReplay as HTMLButtonElement).disabled).toBe(true);
+
   fireEvent.click(screen.getByRole('button', { name: '保存已验证流程' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Workflow DAG designer' })).toBeNull());
+
+  const saved = await defaultGateway.getWorkspaceSnapshot('ws_nebula');
+  const gateway = saved.workflows.flatMap((workflow) => workflow.nodes).find((node) => node.id === 'node_amount_gateway');
+  expect(gateway?.branches).toContainEqual(expect.objectContaining({
+    expression: 'grandTotal < 0', targetNodeId: 'node_end',
+  }));
 
   fireEvent.click(screen.getByRole('button', { name: '制度一键编译' }));
   fireEvent.click(screen.getByRole('button', { name: '编译并运行八条边界工单' }));

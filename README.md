@@ -181,3 +181,16 @@ flowchart LR
 The GitHub Pages build uses browser LocalStorage and runs without a backend. Select **制度一键编译** to compile a policy locally, review the eight simulated boundary submissions, and publish the resulting schema and workflow to the local workspace. Use **Form Studio 设计器** to edit a form, inspect token/AST/evaluation-step output, save a new schema version, and compare or roll back versions in the version panel. The workflow canvas supports node selection, attribute editing, DAG connections, automatic layout, and live verification. **多级会签与工单流转** provides ticket actions and audit exports. The **50-role simulation replay** is available from that workspace view.
 
 GitHub Pages must be enabled for this repository with GitHub Actions as its deployment source. The public demo is at https://zhyzx35607.github.io/orgflow-studio/.
+
+## Acceptance checks / 验收索引
+
+| Area / 模块 | Implementation / 源码 | Check / 验证 |
+| --- | --- | --- |
+| Formula parity, sandbox rejection, and dependency cycles / 双端公式、沙盒与依赖环 | [TypeScript evaluator](src/engine/astEvaluator.ts), [Python evaluator](backend/app/expression_engine.py), [shared function cases](fixtures/formula-contract.json) | [Vitest formula contract](src/engine/__tests__/formulaContract.test.ts), [shared rejection corpus and cycle check](src/engine/__tests__/v2Features.test.ts), [pytest formula contract](backend/tests/test_formula_contract.py) |
+| Publish-time DAG checks, ticket actions, version rollback, and audit exports / 发布验证、工单流转、回滚与审计导出 | [Verifier](backend/app/workflow_verifier.py), [workflow service](backend/app/workflow_service.py), [API](backend/app/main.py) | [Verifier cases](backend/tests/test_workflow_verifier.py), [API publication, action, rollback, and export cases](backend/tests/test_orgflow_api.py) |
+| Policy compilation and eight executed boundary cases / 制度编译与八条边界工单 | [Server compiler](backend/app/nl_compiler.py), [offline compiler](src/engine/nlCompiler.ts) | [`test_all_eight_policy_sandbox_results`](backend/tests/test_v2_features.py) exercises both the deterministic and mocked LLM paths. The [browser compiler contract](src/engine/__tests__/formulaContract.test.ts) checks the offline path. |
+| Concurrent submissions, countersign, return, resubmission, transfer, and tenant isolation / 并发提交、会签、退回重提、转交与租户隔离 | [Simulation](backend/benchmarks/workflow_sim.py) | [Recorded simulation results](docs/workflow-stress-report.md) cover 500 submissions, 50 virtual members, ten templates, and three tenants. |
+| Offline designer, formula debugger, version history, policy wizard, and replay / 离线设计、调试、版本、编译与回放 | [App](src/App.tsx), [DAG designer](src/components/WorkflowDesigner.tsx), [replay](src/components/SimulationReplay.tsx), [LocalStorage gateway](src/services/gateway.ts) | [Offline interaction test](src/App.offline.test.tsx) exercises the features with API requests blocked. |
+| Container and deployment / 容器与部署 | [Dockerfile](Dockerfile), [Compose](docker-compose.yml), [CI](.github/workflows/ci.yml) | The Compose health check requests `/api/health`. The CI Pages step checks GitHub repository Pages settings, and its deployment job publishes the built `dist` artifact. |
+
+Start the packaged FastAPI and frontend service with `docker compose up --build --wait`, then open http://localhost:8000/. 使用同一命令构建并启动容器，浏览器访问该地址即可使用前端和 API。
