@@ -24,7 +24,7 @@ describe('v2 formula and graph tools', () => {
       expect(() => parseExpression(payload), payload).toThrow();
     }
     expect(payloads).toHaveLength(29);
-    const python = spawnSync('python', ['-c', [
+    const python = spawnSync('python3', ['-c', [
       'from backend.app.expression_engine import SafeExpressionError, validate_expression',
       'import json, sys',
       'for expression in json.loads(sys.argv[1]):',
