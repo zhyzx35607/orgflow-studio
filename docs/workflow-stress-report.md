@@ -46,7 +46,7 @@ Run from the repository root with `python -m backend.benchmarks.workflow_sim`. E
   "invalidTransitions": 0,
   "uniqueTicketIds": 500,
   "failures": [],
-  "elapsedSeconds": 0.4305,
+  "elapsedSeconds": 0.511,
   "result": "PASS"
 }
 ```
