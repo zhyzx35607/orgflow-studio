@@ -80,6 +80,12 @@ flowchart TB
 - **RBAC 权限矩阵**：支持 `schema:view`、`schema:edit`、`workflow:manage`、`ticket:submit`、`ticket:approve`、`doc:view`、`doc:edit`、`org:admin` 细粒度校验。
 - **协同知识卡片**：制度红线、AST 公式手册与 SLA 规范可与表单 Schema 及流程模板直接关联，支持关键词与分类实时检索。
 
+### 5. Meeting Actions / 会议行动项
+- Create a dated meeting, edit its notes, select a passage, and assign that passage with an owner and due date.
+- Review open and completed actions on the meeting board or filter the board to the current member's assignments. Each action links back to its meeting and source passage.
+- Meeting notes and action state persist in the FastAPI SQLite database. Export a meeting's notes and outstanding/completed follow-ups as Markdown.
+- A seeded platform launch meeting is available in the Nebula workspace. Select **Meeting Actions** in the app and choose another demo member from the identity selector to complete an assigned action.
+
 ---
 
 ## 3 分钟快速体验指南
@@ -127,7 +133,25 @@ npm run build
 # 后端 API 集成测试 (Pytest: 多租户隔离、Schema 版本化、会签/路由/退回/转交/审计 版本、租户隔离与会签集成测试)
 pytest backend/tests -v
 python -m backend.benchmarks.workflow_sim
+
+# Meeting Actions, using a temporary SQLite application database
+python -m pytest -q tests/test_meeting_actions.py
 ```
+
+Start the documented FastAPI service from `backend/` before running the route smoke check. `ORGFLOW_DB_PATH` can point the service at a temporary SQLite file when testing persistence without using the default `backend/data/orgflow.sqlite3` database.
+
+```bash
+# Terminal 1
+cd backend
+mkdir -p ../.tmp
+ORGFLOW_DB_PATH=../.tmp/orgflow-meeting-actions.sqlite3 uvicorn app.main:app --reload --port 8000
+
+# Terminal 2, from the repository root
+export ORGFLOW_URL=http://127.0.0.1:8000
+python -m orgflow_studio.meeting_actions.smoke --base-url "$ORGFLOW_URL"
+```
+
+After restarting the service, run the same smoke module with `--verify-last` to confirm the created meeting and export survived the restart.
 
 ---
 
@@ -154,6 +178,8 @@ orgflow-studio/
 │   │   ├── database.py              # SQLite Schema 与种子数据初始化
 │   │   └── main.py                  # FastAPI 应用与 REST 接口
 │   └── tests/test_orgflow_api.py    # 20 项 Pytest API 集成测试
+├── orgflow_studio/meeting_actions/  # Meeting Actions route smoke command
+├── tests/test_meeting_actions.py   # Meeting Actions persistence and export checks
 └── .github/workflows/ci.yml         # GitHub Actions 前后端持续集成流水线
 ```
 

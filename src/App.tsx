@@ -4,6 +4,7 @@ import {
   FileSpreadsheet,
   GitPullRequest,
   Layers,
+  ListChecks,
   Network,
   RefreshCw,
   Sparkles,
@@ -13,11 +14,12 @@ import { SchemaVersions } from './components/SchemaVersions';
 import { FormStudioView } from './components/FormStudioView';
 import { WorkflowCenterView } from './components/WorkflowCenterView';
 import { WorkspaceDocsView } from './components/WorkspaceDocsView';
+import { MeetingActionsView } from './components/MeetingActionsView';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
 import { FormSchema, FormValues, WorkflowDefinition, Workspace } from './types/domain';
 
-type ActiveTab = 'form-studio' | 'workflow-center' | 'workspace-docs' | 'nl-compiler';
+type ActiveTab = 'form-studio' | 'workflow-center' | 'meeting-actions' | 'workspace-docs' | 'nl-compiler';
 
 export const App: React.FC = () => {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -141,6 +143,13 @@ export const App: React.FC = () => {
             onClick={() => setActiveTab('nl-compiler')}
           >
             <Sparkles size={16} /> 制度一键编译
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'meeting-actions' ? 'active' : ''}
+            onClick={() => setActiveTab('meeting-actions')}
+          >
+            <ListChecks size={16} /> Meeting Actions
           </button>
           <button
             type="button"
@@ -278,6 +287,14 @@ export const App: React.FC = () => {
               await defaultGateway.createDocCard(currentWorkspaceId, card);
               await refreshWorkspace(currentWorkspaceId);
             }}
+          />
+        )}
+        {activeTab === 'meeting-actions' && currentActor && (
+          <MeetingActionsView
+            key={`${currentWorkspaceId}:${currentActor.id}`}
+            workspaceId={currentWorkspaceId}
+            members={snapshot.members}
+            currentActor={currentActor}
           />
         )}
       </main>

@@ -37,6 +37,58 @@ jobs:
       - run: ruff check backend --ignore B008,B023,TRY004,F841
       - name: Run pytest
         run: pytest backend/tests -v
+      - name: Run Meeting Actions persistence and export tests
+        run: python -m pytest -q tests/test_meeting_actions.py
+      - name: Run Meeting Actions route smoke across restart
+        env:
+          ORGFLOW_DB_PATH: ${{ github.workspace }}/.meeting-actions-ci.sqlite3
+          ORGFLOW_URL: http://127.0.0.1:8000
+        run: |
+          set -euo pipefail
+          server_pid=""
+          server_log="$GITHUB_WORKSPACE/.meeting-actions-ci.log"
+          stop_server() {
+            if [ -n "$server_pid" ]; then
+              kill "$server_pid"
+              wait "$server_pid" || true
+              server_pid=""
+            fi
+          }
+          start_server() {
+            bash -c 'cd backend && exec uvicorn app.main:app --host 127.0.0.1 --port 8000' > "$server_log" 2>&1 &
+            server_pid=$!
+            for attempt in $(seq 1 40); do
+              if python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/api/health", timeout=1).close()' >/dev/null 2>&1; then
+                return
+              fi
+              sleep 1
+            done
+            cat "$server_log"
+            return 1
+          }
+          cleanup() {
+            stop_server
+            python - <<'PY'
+          import os
+          from pathlib import Path
+
+          for filename in (
+              os.environ["ORGFLOW_DB_PATH"],
+              f"{os.environ['ORGFLOW_DB_PATH']}-wal",
+              f"{os.environ['ORGFLOW_DB_PATH']}-shm",
+              f"{os.environ['GITHUB_WORKSPACE']}/.meeting-actions-ci.log",
+              f"{os.environ['GITHUB_WORKSPACE']}/.meeting-actions-smoke-state.json",
+          ):
+              Path(filename).unlink(missing_ok=True)
+          PY
+          }
+          trap cleanup EXIT
+          start_server
+          python -m orgflow_studio.meeting_actions.smoke --base-url "$ORGFLOW_URL"
+          stop_server
+          start_server
+          python -m orgflow_studio.meeting_actions.smoke --base-url "$ORGFLOW_URL" --verify-last
+          stop_server
       - name: Run workflow simulation
         run: python -m backend.benchmarks.workflow_sim
 

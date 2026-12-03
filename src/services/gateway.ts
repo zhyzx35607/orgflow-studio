@@ -10,6 +10,8 @@ import {
   FormSchema,
   FormValues,
   KnowledgeDocCard,
+  Meeting,
+  MeetingAction,
   WorkflowDefinition,
   WorkflowTicket,
   Workspace,
@@ -20,6 +22,64 @@ export type GatewayMode = 'local' | 'fastapi';
 
 const HISTORY_KEY = 'orgflow_studio_schema_history_v2';
 const STORAGE_KEY = 'orgflow_studio_state_v1';
+const MEETING_STORAGE_KEY = 'orgflow_studio_meeting_actions_v1';
+
+interface MeetingStore {
+  meetings: Meeting[];
+  actions: MeetingAction[];
+}
+
+function createDefaultMeetingStore(): MeetingStore {
+  const createdAt = '2026-12-03T09:00:00.000Z';
+  return {
+    meetings: [{
+      id: 'meeting_platform_launch_sync',
+      workspaceId: 'ws_nebula',
+      title: 'Platform launch sync',
+      meetingDate: '2026-12-03',
+      notes: 'Review the pilot rollout.\n周牧野 will confirm the launch checklist by Friday.',
+      createdBy: 'mem_lin',
+      createdAt,
+      updatedAt: createdAt,
+    }],
+    actions: [{
+      id: 'meeting_action_launch_checklist',
+      workspaceId: 'ws_nebula',
+      meetingId: 'meeting_platform_launch_sync',
+      title: 'Confirm the launch checklist',
+      assigneeId: 'mem_zhou',
+      assigneeName: '周牧野',
+      dueDate: '2026-12-11',
+      sourcePassage: '周牧野 will confirm the launch checklist by Friday.',
+      status: 'open',
+      createdAt,
+      updatedAt: createdAt,
+      completedAt: null,
+    }],
+  };
+}
+
+type NewMeeting = Pick<Meeting, 'title' | 'meetingDate' | 'notes' | 'createdBy'>;
+type MeetingEdits = Pick<Meeting, 'title' | 'meetingDate' | 'notes'>;
+type NewMeetingAction = Pick<MeetingAction, 'title' | 'assigneeId' | 'dueDate' | 'sourcePassage'> & {
+  actorId: string;
+};
+
+function loadMeetingStore(): MeetingStore {
+  try {
+    const raw = localStorage.getItem(MEETING_STORAGE_KEY);
+    if (raw) return JSON.parse(raw) as MeetingStore;
+  } catch {
+    // Restore the small demo meeting if stored data is unavailable.
+  }
+  const fresh = createDefaultMeetingStore();
+  saveMeetingStore(fresh);
+  return fresh;
+}
+
+function saveMeetingStore(store: MeetingStore): void {
+  localStorage.setItem(MEETING_STORAGE_KEY, JSON.stringify(store));
+}
 
 export interface WorkspaceSnapshot {
   workspace: Workspace;
@@ -86,6 +146,7 @@ export class OrgFlowGateway {
 
   public resetLocalDemoData(): SeedBundle {
     localStorage.removeItem(HISTORY_KEY);
+    saveMeetingStore(createDefaultMeetingStore());
     const fresh = createDefaultSeedBundle();
     saveLocalBundle(fresh);
     return fresh;
@@ -125,6 +186,202 @@ export class OrgFlowGateway {
         .map((t) => ({ ...t, isOverdue: checkTicketOverdue(t) })),
       docs: bundle.docs.filter((d) => d.workspaceId === workspaceId),
     };
+  }
+
+  public async listMeetings(workspaceId: string): Promise<Meeting[]> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/meetings`);
+      if (!res.ok) throw new Error('Failed to load meetings');
+      return (await res.json()) as Meeting[];
+    }
+    return loadMeetingStore().meetings.filter((meeting) => meeting.workspaceId === workspaceId);
+  }
+
+  public async getMeeting(workspaceId: string, meetingId: string): Promise<Meeting> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}`);
+      if (!res.ok) throw new Error('Failed to load meeting');
+      return (await res.json()) as Meeting;
+    }
+    const meeting = loadMeetingStore().meetings.find(
+      (item) => item.id === meetingId && item.workspaceId === workspaceId,
+    );
+    if (!meeting) throw new Error('Meeting not found');
+    return meeting;
+  }
+
+  public async createMeeting(workspaceId: string, meeting: NewMeeting): Promise<Meeting> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/meetings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(meeting),
+      });
+      if (!res.ok) throw new Error('Failed to create meeting');
+      return (await res.json()) as Meeting;
+    }
+    const store = loadMeetingStore();
+    const now = new Date().toISOString();
+    const created: Meeting = {
+      ...meeting,
+      id: `meeting_${Date.now().toString(36)}`,
+      workspaceId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    saveMeetingStore({ ...store, meetings: [created, ...store.meetings] });
+    return created;
+  }
+
+  public async updateMeeting(
+    workspaceId: string,
+    meetingId: string,
+    edits: MeetingEdits,
+  ): Promise<Meeting> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(edits),
+      });
+      if (!res.ok) throw new Error('Failed to save meeting');
+      return (await res.json()) as Meeting;
+    }
+    const store = loadMeetingStore();
+    const existing = store.meetings.find(
+      (meeting) => meeting.id === meetingId && meeting.workspaceId === workspaceId,
+    );
+    if (!existing) throw new Error('Meeting not found');
+    const updated = { ...existing, ...edits, updatedAt: new Date().toISOString() };
+    saveMeetingStore({
+      ...store,
+      meetings: store.meetings.map((meeting) => meeting.id === meetingId ? updated : meeting),
+    });
+    return updated;
+  }
+
+  public async createMeetingAction(
+    workspaceId: string,
+    meetingId: string,
+    action: NewMeetingAction,
+  ): Promise<MeetingAction> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/actions`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(action),
+        },
+      );
+      if (!res.ok) throw new Error('Failed to create meeting action');
+      return (await res.json()) as MeetingAction;
+    }
+    const store = loadMeetingStore();
+    const meeting = store.meetings.find(
+      (item) => item.id === meetingId && item.workspaceId === workspaceId,
+    );
+    const assignee = loadLocalBundle().members.find(
+      (member) => member.id === action.assigneeId && member.workspaceId === workspaceId,
+    );
+    if (!meeting || !assignee) throw new Error('Meeting or assignee not found');
+    const now = new Date().toISOString();
+    const created: MeetingAction = {
+      id: `meeting_action_${Date.now().toString(36)}`,
+      workspaceId,
+      meetingId,
+      title: action.title,
+      assigneeId: action.assigneeId,
+      assigneeName: assignee.name,
+      dueDate: action.dueDate,
+      sourcePassage: action.sourcePassage,
+      status: 'open',
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+    };
+    saveMeetingStore({ ...store, actions: [created, ...store.actions] });
+    return created;
+  }
+
+  public async listMeetingActions(workspaceId: string, assigneeId?: string): Promise<MeetingAction[]> {
+    if (this.mode === 'fastapi') {
+      const query = assigneeId ? `?assigneeId=${encodeURIComponent(assigneeId)}` : '';
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/meeting-actions${query}`);
+      if (!res.ok) throw new Error('Failed to load meeting actions');
+      return (await res.json()) as MeetingAction[];
+    }
+    return loadMeetingStore().actions.filter(
+      (action) => action.workspaceId === workspaceId && (!assigneeId || action.assigneeId === assigneeId),
+    );
+  }
+
+  public async updateMeetingAction(
+    workspaceId: string,
+    actionId: string,
+    actorId: string,
+    status: MeetingAction['status'],
+  ): Promise<MeetingAction> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/meeting-actions/${actionId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, status }),
+      });
+      if (!res.ok) throw new Error('Failed to update meeting action');
+      return (await res.json()) as MeetingAction;
+    }
+    const store = loadMeetingStore();
+    const existing = store.actions.find(
+      (action) => action.id === actionId && action.workspaceId === workspaceId,
+    );
+    if (!existing) throw new Error('Meeting action not found');
+    if (existing.assigneeId !== actorId) {
+      throw new Error('Only the assigned member can update this action');
+    }
+    const now = new Date().toISOString();
+    const updated: MeetingAction = {
+      ...existing,
+      status,
+      updatedAt: now,
+      completedAt: status === 'completed' ? now : null,
+    };
+    saveMeetingStore({
+      ...store,
+      actions: store.actions.map((action) => action.id === actionId ? updated : action),
+    });
+    return updated;
+  }
+
+  public async exportMeetingMarkdown(workspaceId: string, meetingId: string): Promise<string> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/export.md`,
+      );
+      if (!res.ok) throw new Error('Failed to export meeting summary');
+      return res.text();
+    }
+    const meeting = await this.getMeeting(workspaceId, meetingId);
+    const actions = (await this.listMeetingActions(workspaceId)).filter(
+      (action) => action.meetingId === meetingId,
+    );
+    const renderAction = (action: MeetingAction, checked: string) =>
+      `- [${checked}] ${action.title} (Owner: ${action.assigneeName}, Due: ${action.dueDate})\n  Source: “${action.sourcePassage}”`;
+    const outstanding = actions.filter((action) => action.status === 'open');
+    const completed = actions.filter((action) => action.status === 'completed');
+    return [
+      `# ${meeting.title}`,
+      `Date: ${meeting.meetingDate}`,
+      '',
+      meeting.notes,
+      '',
+      '## Outstanding actions',
+      ...(outstanding.length ? outstanding.map((action) => renderAction(action, ' ')) : ['- None']),
+      '',
+      '## Completed actions',
+      ...(completed.length ? completed.map((action) => renderAction(action, 'x')) : ['- None']),
+      '',
+    ].join('\n');
   }
 
   public async saveFormSchema(workspaceId: string, schema: FormSchema): Promise<FormSchema> {

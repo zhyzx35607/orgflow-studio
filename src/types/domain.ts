@@ -249,3 +249,29 @@ export interface KnowledgeDocCard {
   authorName: string;
   updatedAt: string;
 }
+
+export interface Meeting {
+  id: string;
+  workspaceId: string;
+  title: string;
+  meetingDate: string;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MeetingAction {
+  id: string;
+  workspaceId: string;
+  meetingId: string;
+  title: string;
+  assigneeId: string;
+  assigneeName: string;
+  dueDate: string;
+  sourcePassage: string;
+  status: 'open' | 'completed';
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}

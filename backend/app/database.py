@@ -113,11 +113,44 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             payload_json TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS meetings (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            meeting_date TEXT NOT NULL,
+            notes TEXT NOT NULL,
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS meeting_actions (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            meeting_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            assignee_id TEXT NOT NULL,
+            assignee_name TEXT NOT NULL,
+            due_date TEXT NOT NULL,
+            source_passage TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            completed_at TEXT
+        );
+
+        CREATE INDEX IF NOT EXISTS meeting_actions_workspace_assignee
+            ON meeting_actions (workspace_id, assignee_id, status, due_date);
+        CREATE INDEX IF NOT EXISTS meeting_actions_workspace_meeting
+            ON meeting_actions (workspace_id, meeting_id, status, due_date);
         """
     )
 
     existing = conn.execute("SELECT COUNT(*) AS cnt FROM workspaces").fetchone()["cnt"]
     if existing > 0:
+        seed_meeting_actions(conn)
+        conn.commit()
         return
 
     workspaces = [
@@ -548,7 +581,57 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             "INSERT INTO knowledge_docs VALUES (?, ?, ?, ?)",
             (d["id"], d["workspaceId"], json.dumps(d, ensure_ascii=False), d["updatedAt"]),
         )
+    seed_meeting_actions(conn)
     conn.commit()
+
+
+def seed_meeting_actions(conn: sqlite3.Connection) -> None:
+    """Add a compact example meeting once, including one assigned follow-up."""
+    members = conn.execute(
+        "SELECT id, name FROM members WHERE workspace_id = ?",
+        ("ws_nebula",),
+    ).fetchall()
+    member_names = {row["id"]: row["name"] for row in members}
+    if "mem_lin" not in member_names or "mem_zhou" not in member_names:
+        return
+
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO meetings
+            (id, workspace_id, title, meeting_date, notes, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "meeting_seed_nebula",
+            "ws_nebula",
+            "Platform launch sync",
+            "2026-12-03",
+            "Review the pilot rollout.\n周牧野 will confirm the launch checklist by Friday.",
+            "mem_lin",
+            "2026-12-03T09:00:00Z",
+            "2026-12-03T09:00:00Z",
+        ),
+    )
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO meeting_actions
+            (id, workspace_id, meeting_id, title, assignee_id, assignee_name,
+             due_date, source_passage, status, created_at, updated_at, completed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, NULL)
+        """,
+        (
+            "meeting_action_seed_nebula",
+            "ws_nebula",
+            "meeting_seed_nebula",
+            "Confirm the launch checklist",
+            "mem_zhou",
+            member_names["mem_zhou"],
+            "2026-12-11",
+            "周牧野 will confirm the launch checklist by Friday.",
+            "2026-12-03T09:00:00Z",
+            "2026-12-03T09:00:00Z",
+        ),
+    )
 
 
 def persist_ticket_with_audits(conn: sqlite3.Connection, ticket: dict[str, Any]) -> None:

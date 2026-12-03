@@ -10,10 +10,11 @@ import json
 import os
 import sqlite3
 import uuid
+from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
@@ -65,6 +66,62 @@ class CreateDocCardPayload(BaseModel):
     linkedFormSchemaIds: list[str] = Field(default_factory=list)
     linkedWorkflowIds: list[str] = Field(default_factory=list)
     authorName: str
+
+
+class CreateMeetingPayload(BaseModel):
+    title: str = Field(min_length=1)
+    meetingDate: date
+    notes: str = ""
+    createdBy: str
+
+
+class UpdateMeetingPayload(BaseModel):
+    title: str = Field(min_length=1)
+    meetingDate: date
+    notes: str = ""
+
+
+class CreateMeetingActionPayload(BaseModel):
+    title: str = Field(min_length=1)
+    assigneeId: str
+    dueDate: date
+    sourcePassage: str = Field(min_length=1)
+    actorId: str
+
+
+class UpdateMeetingActionPayload(BaseModel):
+    actorId: str
+    status: Literal["open", "completed"]
+
+
+def meeting_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "workspaceId": row["workspace_id"],
+        "title": row["title"],
+        "meetingDate": row["meeting_date"],
+        "notes": row["notes"],
+        "createdBy": row["created_by"],
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
+
+
+def meeting_action_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "workspaceId": row["workspace_id"],
+        "meetingId": row["meeting_id"],
+        "title": row["title"],
+        "assigneeId": row["assignee_id"],
+        "assigneeName": row["assignee_name"],
+        "dueDate": row["due_date"],
+        "sourcePassage": row["source_passage"],
+        "status": row["status"],
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+        "completedAt": row["completed_at"],
+    }
 
 
 def create_app(db_path: str | None = None) -> FastAPI:
@@ -514,6 +571,293 @@ def create_app(db_path: str | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="No audit logs found for ticket in workspace")
         return [json.loads(r["payload_json"]) for r in rows]
 
+    def meeting_actions_for_meeting(
+        ws_id: str,
+        meeting_id: str,
+        db: sqlite3.Connection,
+    ) -> list[dict[str, Any]]:
+        rows = db.execute(
+            """
+            SELECT * FROM meeting_actions
+            WHERE workspace_id = ? AND meeting_id = ?
+            ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, due_date, created_at
+            """,
+            (ws_id, meeting_id),
+        ).fetchall()
+        return [meeting_action_from_row(row) for row in rows]
+
+    def meeting_with_actions(
+        ws_id: str,
+        meeting_id: str,
+        db: sqlite3.Connection,
+    ) -> dict[str, Any]:
+        row = db.execute(
+            "SELECT * FROM meetings WHERE workspace_id = ? AND id = ?",
+            (ws_id, meeting_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Meeting not found in workspace")
+        return {
+            **meeting_from_row(row),
+            "actions": meeting_actions_for_meeting(ws_id, meeting_id, db),
+        }
+
+    @app.get("/api/workspaces/{ws_id}/meetings")
+    def list_meetings(
+        ws_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict[str, Any]]:
+        ensure_workspace(ws_id, db)
+        rows = db.execute(
+            "SELECT * FROM meetings WHERE workspace_id = ? ORDER BY meeting_date DESC, created_at DESC",
+            (ws_id,),
+        ).fetchall()
+        return [
+            {
+                **meeting_from_row(row),
+                "actions": meeting_actions_for_meeting(ws_id, row["id"], db),
+            }
+            for row in rows
+        ]
+
+    @app.post("/api/workspaces/{ws_id}/meetings", status_code=201)
+    def create_meeting(
+        ws_id: str,
+        body: CreateMeetingPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.createdBy, ws_id, db)
+        title = body.title.strip()
+        if not title:
+            raise HTTPException(status_code=422, detail="Meeting title cannot be blank")
+        now = utc_now_iso()
+        meeting_id = f"meeting_{uuid.uuid4().hex[:12]}"
+        db.execute(
+            """
+            INSERT INTO meetings
+                (id, workspace_id, title, meeting_date, notes, created_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                meeting_id,
+                ws_id,
+                title,
+                body.meetingDate.isoformat(),
+                body.notes,
+                body.createdBy,
+                now,
+                now,
+            ),
+        )
+        db.commit()
+        return meeting_with_actions(ws_id, meeting_id, db)
+
+    @app.get("/api/workspaces/{ws_id}/meetings/{meeting_id}")
+    def get_meeting(
+        ws_id: str,
+        meeting_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        return meeting_with_actions(ws_id, meeting_id, db)
+
+    @app.put("/api/workspaces/{ws_id}/meetings/{meeting_id}")
+    def update_meeting(
+        ws_id: str,
+        meeting_id: str,
+        body: UpdateMeetingPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        current = db.execute(
+            "SELECT id FROM meetings WHERE workspace_id = ? AND id = ?",
+            (ws_id, meeting_id),
+        ).fetchone()
+        if not current:
+            raise HTTPException(status_code=404, detail="Meeting not found in workspace")
+        title = body.title.strip()
+        if not title:
+            raise HTTPException(status_code=422, detail="Meeting title cannot be blank")
+        db.execute(
+            """
+            UPDATE meetings
+            SET title = ?, meeting_date = ?, notes = ?, updated_at = ?
+            WHERE workspace_id = ? AND id = ?
+            """,
+            (title, body.meetingDate.isoformat(), body.notes, utc_now_iso(), ws_id, meeting_id),
+        )
+        db.commit()
+        return meeting_with_actions(ws_id, meeting_id, db)
+
+    @app.post("/api/workspaces/{ws_id}/meetings/{meeting_id}/actions", status_code=201)
+    def create_meeting_action(
+        ws_id: str,
+        meeting_id: str,
+        body: CreateMeetingActionPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        meeting = db.execute(
+            "SELECT id, notes FROM meetings WHERE workspace_id = ? AND id = ?",
+            (ws_id, meeting_id),
+        ).fetchone()
+        if not meeting:
+            raise HTTPException(status_code=404, detail="Meeting not found in workspace")
+        actor = get_member_in_workspace(body.actorId, ws_id, db)
+        assignee = get_member_in_workspace(body.assigneeId, ws_id, db)
+        title = body.title.strip()
+        passage = body.sourcePassage.strip()
+        if not title or not passage:
+            raise HTTPException(status_code=422, detail="Action title and source passage cannot be blank")
+        if passage not in meeting["notes"]:
+            raise HTTPException(status_code=422, detail="Source passage must be present in the meeting notes")
+
+        now = utc_now_iso()
+        action_id = f"meeting_action_{uuid.uuid4().hex[:12]}"
+        db.execute(
+            """
+            INSERT INTO meeting_actions
+                (id, workspace_id, meeting_id, title, assignee_id, assignee_name,
+                 due_date, source_passage, status, created_at, updated_at, completed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, NULL)
+            """,
+            (
+                action_id,
+                ws_id,
+                meeting_id,
+                title,
+                assignee["id"],
+                assignee["name"],
+                body.dueDate.isoformat(),
+                passage,
+                now,
+                now,
+            ),
+        )
+        db.commit()
+        row = db.execute(
+            "SELECT * FROM meeting_actions WHERE workspace_id = ? AND id = ?",
+            (ws_id, action_id),
+        ).fetchone()
+        return meeting_action_from_row(row)
+
+    @app.get("/api/workspaces/{ws_id}/meeting-actions")
+    def list_member_meeting_actions(
+        ws_id: str,
+        assigneeId: str | None = Query(default=None),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict[str, Any]]:
+        ensure_workspace(ws_id, db)
+        if assigneeId:
+            get_member_in_workspace(assigneeId, ws_id, db)
+            rows = db.execute(
+                """
+                SELECT * FROM meeting_actions
+                WHERE workspace_id = ? AND assignee_id = ?
+                ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, due_date, created_at
+                """,
+                (ws_id, assigneeId),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                """
+                SELECT * FROM meeting_actions WHERE workspace_id = ?
+                ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, due_date, created_at
+                """,
+                (ws_id,),
+            ).fetchall()
+        return [meeting_action_from_row(row) for row in rows]
+
+    @app.patch("/api/workspaces/{ws_id}/meeting-actions/{action_id}")
+    def update_meeting_action(
+        ws_id: str,
+        action_id: str,
+        body: UpdateMeetingActionPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        action = db.execute(
+            "SELECT * FROM meeting_actions WHERE workspace_id = ? AND id = ?",
+            (ws_id, action_id),
+        ).fetchone()
+        if not action:
+            raise HTTPException(status_code=404, detail="Meeting action not found in workspace")
+        actor = get_member_in_workspace(body.actorId, ws_id, db)
+        if actor["id"] != action["assignee_id"]:
+            raise HTTPException(status_code=403, detail="Only the assignee can update this action")
+
+        now = utc_now_iso()
+        completed_at = action["completed_at"]
+        if body.status == "completed" and completed_at is None:
+            completed_at = now
+        elif body.status == "open":
+            completed_at = None
+        db.execute(
+            """
+            UPDATE meeting_actions
+            SET status = ?, updated_at = ?, completed_at = ?
+            WHERE workspace_id = ? AND id = ?
+            """,
+            (body.status, now, completed_at, ws_id, action_id),
+        )
+        db.commit()
+        row = db.execute(
+            "SELECT * FROM meeting_actions WHERE workspace_id = ? AND id = ?",
+            (ws_id, action_id),
+        ).fetchone()
+        return meeting_action_from_row(row)
+
+    @app.get("/api/workspaces/{ws_id}/meetings/{meeting_id}/export.md")
+    def export_meeting_markdown(
+        ws_id: str,
+        meeting_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> Response:
+        ensure_workspace(ws_id, db)
+        meeting = meeting_with_actions(ws_id, meeting_id, db)
+        open_actions = [action for action in meeting["actions"] if action["status"] == "open"]
+        completed_actions = [action for action in meeting["actions"] if action["status"] == "completed"]
+        lines = [
+            f"# {meeting['title']}",
+            "",
+            f"Date: {meeting['meetingDate']}",
+            "",
+            "## Meeting notes",
+            "",
+            meeting["notes"],
+            "",
+            "## Outstanding actions",
+            "",
+        ]
+        if open_actions:
+            for action in open_actions:
+                lines.extend(
+                    [
+                        f"- [ ] {action['title']} — {action['assigneeName']} (due {action['dueDate']})",
+                        f"  - From notes: {action['sourcePassage']}",
+                    ]
+                )
+        else:
+            lines.append("None")
+        lines.extend(["", "## Completed actions", ""])
+        if completed_actions:
+            for action in completed_actions:
+                lines.extend(
+                    [
+                        f"- [x] {action['title']} — {action['assigneeName']} (due {action['dueDate']})",
+                        f"  - Completed: {action['completedAt']}",
+                        f"  - From notes: {action['sourcePassage']}",
+                    ]
+                )
+        else:
+            lines.append("None")
+        return Response(
+            "\n".join(lines) + "\n",
+            media_type="text/markdown",
+            headers={"Content-Disposition": f'attachment; filename="meeting-{meeting_id}.md"'},
+        )
+
     @app.post("/api/workspaces/{ws_id}/docs", status_code=201)
     def create_doc_card(
         ws_id: str,
@@ -544,4 +888,4 @@ def create_app(db_path: str | None = None) -> FastAPI:
     return app
 
 
-app = create_app()
+app = create_app(os.environ.get("ORGFLOW_DB_PATH"))
