@@ -62,6 +62,9 @@ export const App: React.FC = () => {
   const exportLeaveAvailability = useCallback((startDate: string, endDate: string) =>
     defaultGateway.exportLeaveAvailabilityCsv(currentWorkspaceId, startDate, endDate), [currentWorkspaceId]);
 
+  const exportLeaveCalendar = useCallback((startDate: string, endDate: string, departmentId?: string) =>
+    defaultGateway.exportLeaveCalendar(currentWorkspaceId, startDate, endDate, departmentId), [currentWorkspaceId]);
+
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -354,6 +357,7 @@ export const App: React.FC = () => {
             }}
             onLoadAvailability={loadLeaveAvailability}
             onExportAvailability={exportLeaveAvailability}
+            onExportCalendar={exportLeaveCalendar}
           />
         )}
       </main>

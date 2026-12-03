@@ -125,6 +125,7 @@ export function createDefaultSeedBundle(): SeedBundle {
       title: '研发总监',
       email: 'zhou.muye@nebula.example',
       roleIds: ['role_nb_approver'],
+      managerId: 'mem_lin',
     },
     {
       id: 'mem_chen',
@@ -134,6 +135,7 @@ export function createDefaultSeedBundle(): SeedBundle {
       title: '供应链合规专家',
       email: 'chen.yuan@nebula.example',
       roleIds: ['role_nb_approver'],
+      managerId: 'mem_lin',
     },
     {
       id: 'mem_su',
@@ -143,6 +145,7 @@ export function createDefaultSeedBundle(): SeedBundle {
       title: '财务风控总监 (CFO)',
       email: 'su.jinyan@nebula.example',
       roleIds: ['role_nb_approver'],
+      managerId: 'mem_lin',
     },
     {
       id: 'mem_xu',
@@ -152,6 +155,7 @@ export function createDefaultSeedBundle(): SeedBundle {
       title: '硬件系统工程师',
       email: 'xu.xinghe@nebula.example',
       roleIds: ['role_nb_staff'],
+      managerId: 'mem_zhou',
     },
     {
       id: 'mem_gu',
@@ -170,6 +174,7 @@ export function createDefaultSeedBundle(): SeedBundle {
       title: '质量合规评审员',
       email: 'tang.shubai@harbor.example',
       roleIds: ['role_hb_researcher'],
+      managerId: 'mem_gu',
     },
   ];
 

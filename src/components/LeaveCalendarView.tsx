@@ -9,7 +9,7 @@ import {
   Plus,
   X,
 } from 'lucide-react';
-import { DepartmentNode, LeaveAvailability, LeaveRequest, WorkspaceMember } from '../types/domain';
+import { DepartmentNode, LeaveAvailability, LeaveDayPart, LeaveRequest, WorkspaceMember } from '../types/domain';
 import './LeaveCalendarView.css';
 
 type LeaveDecision = 'approved' | 'declined';
@@ -19,6 +19,7 @@ interface LeaveRequestInput {
   employeeId: string;
   startDate: string;
   endDate: string;
+  dayPart?: LeaveDayPart;
   note: string;
 }
 
@@ -46,6 +47,7 @@ interface LeaveCalendarViewProps {
   onCancel?: (cancellation: LeaveCancellationInput) => Promise<void>;
   onLoadAvailability?: (startDate: string, endDate: string) => Promise<LeaveAvailability[]>;
   onExportAvailability?: (startDate: string, endDate: string) => Promise<string>;
+  onExportCalendar?: (startDate: string, endDate: string, departmentId?: string) => Promise<string>;
   onExport?: () => void;
 }
 
@@ -88,6 +90,20 @@ const addDays = (isoDate: string, count: number) => {
   return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
 };
 
+const monthEnd = (date: Date) => dateKey(new Date(date.getFullYear(), date.getMonth() + 1, 0, 12));
+
+const dayPartText = (dayPart?: LeaveDayPart) => {
+  if (dayPart === 'am') return '上午半天';
+  if (dayPart === 'pm') return '下午半天';
+  return '全天';
+};
+
+const requestDurationText = (request: LeaveRequest) => {
+  if (request.durationDays === 0.5 || (request.dayPart && request.dayPart !== 'full')) return '半天';
+  if (request.durationDays !== undefined) return `${request.durationDays} 天`;
+  return `${dayCount(request.startDate, request.endDate)} 个自然日`;
+};
+
 const statusText: Record<LeaveRequest['status'], string> = {
   pending: '待审批',
   approved: '已批准',
@@ -107,11 +123,13 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
   onCancel,
   onLoadAvailability,
   onExportAvailability,
+  onExportCalendar,
   onExport,
 }) => {
   const [tab, setTab] = useState<ViewTab>('request');
   const [startDate, setStartDate] = useState(isoToday());
   const [endDate, setEndDate] = useState(isoToday());
+  const [dayPart, setDayPart] = useState<LeaveDayPart>('full');
   const [note, setNote] = useState('');
   const [availabilityStartDate, setAvailabilityStartDate] = useState(isoToday());
   const [availabilityEndDate, setAvailabilityEndDate] = useState(() => addDays(isoToday(), 13));
@@ -122,6 +140,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [visibleMonth, setVisibleMonth] = useState(() => monthStart(new Date()));
+  const [calendarDepartmentId, setCalendarDepartmentId] = useState('all');
 
   const isManager = managers.includes(currentActor.id);
   const workspaceMembers = useMemo(
@@ -138,11 +157,10 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
       .sort((a, b) => b.startDate.localeCompare(a.startDate)),
     [workspaceRequests, currentActor.id],
   );
-  const pendingRequests = useMemo(
-    () => workspaceRequests
-      .filter((request) => request.status === 'pending')
-      .sort((a, b) => a.startDate.localeCompare(b.startDate)),
-    [workspaceRequests],
+  const calendarPendingRequests = useMemo(
+    () => workspaceRequests.filter((request) => request.status === 'pending' &&
+      (!request.assignedManagerId || request.assignedManagerId === currentActor.id || !isManager)),
+    [workspaceRequests, currentActor.id, isManager],
   );
   const approvedRequests = useMemo(
     () => workspaceRequests.filter((request) => request.status === 'approved'),
@@ -152,9 +170,23 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     () => new Map(workspaceMembers.map((member) => [member.id, member])),
     [workspaceMembers],
   );
+  const pendingRequests = useMemo(
+    () => workspaceRequests
+      .filter((request) => {
+        if (request.status !== 'pending') return false;
+        const assignedManagerId = request.assignedManagerId || memberById.get(request.employeeId)?.managerId;
+        return !assignedManagerId || assignedManagerId === currentActor.id;
+      })
+      .sort((a, b) => a.startDate.localeCompare(b.startDate)),
+    [workspaceRequests, memberById, currentActor.id],
+  );
   const departmentById = useMemo(
     () => new Map(departments.map((department) => [department.id, department.name])),
     [departments],
+  );
+  const workspaceDepartments = useMemo(
+    () => departments.filter((department) => department.workspaceId === workspaceId),
+    [departments, workspaceId],
   );
 
   const calendarDays = useMemo(() => {
@@ -169,10 +201,13 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
         key,
         date,
         inMonth: date.getMonth() === firstDay.getMonth(),
-        requests: approvedRequests.filter((request) => request.startDate <= key && request.endDate >= key),
+        requests: approvedRequests.filter((request) => request.startDate <= key && request.endDate >= key &&
+          (calendarDepartmentId === 'all' || request.departmentId === calendarDepartmentId)),
+        pending: calendarPendingRequests.filter((request) => request.startDate <= key && request.endDate >= key &&
+          (calendarDepartmentId === 'all' || request.departmentId === calendarDepartmentId)),
       };
     });
-  }, [approvedRequests, visibleMonth]);
+  }, [approvedRequests, calendarPendingRequests, calendarDepartmentId, visibleMonth]);
 
   useEffect(() => {
     if (tab !== 'availability') return undefined;
@@ -216,12 +251,17 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
         request.startDate <= day && request.endDate >= day,
       );
       const awayMemberIds = new Set(requestsForDay.map((request) => request.employeeId));
+      const fullDayMemberIds = new Set(requestsForDay
+        .filter((request) => !request.dayPart || request.dayPart === 'full' || request.startDate !== request.endDate)
+        .map((request) => request.employeeId));
+      const partialAway = requestsForDay.filter((request) =>
+        (request.dayPart === 'am' || request.dayPart === 'pm') && !fullDayMemberIds.has(request.employeeId),
+      );
       days.push({
         key: day,
-        awayMembers: [...awayMemberIds]
-          .map((memberId) => memberById.get(memberId))
-          .filter((member): member is WorkspaceMember => Boolean(member)),
-        availableCount: Math.max(workspaceMembers.length - awayMemberIds.size, 0),
+        awayRequests: requestsForDay,
+        fullDayAvailableCount: Math.max(workspaceMembers.length - awayMemberIds.size, 0),
+        partialAwayCount: new Set(partialAway.map((request) => request.employeeId)).size,
       });
     }
     return days;
@@ -233,6 +273,23 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     overlapStartDate: request.overlapStartDate || (request.startDate > availabilityStartDate ? request.startDate : availabilityStartDate),
     overlapEndDate: request.overlapEndDate || (request.endDate < availabilityEndDate ? request.endDate : availabilityEndDate),
   })), [availabilityRequests, availabilityStartDate, availabilityEndDate, memberById]);
+
+  const inboxRows = useMemo(() => pendingRequests.map((request) => {
+    const overlappingApproved = request.overlappingApproved ?? approvedRequests
+      .filter((approved) => {
+        const sameTeam = approved.departmentId === request.departmentId;
+        const dateOverlaps = approved.startDate <= request.endDate && approved.endDate >= request.startDate;
+        const bothHalfDay = request.dayPart && request.dayPart !== 'full' &&
+          approved.dayPart && approved.dayPart !== 'full';
+        return sameTeam && dateOverlaps && (!bothHalfDay || request.dayPart === approved.dayPart);
+      })
+      .map((approved) => ({
+        ...approved,
+        overlapStartDate: approved.startDate > request.startDate ? approved.startDate : request.startDate,
+        overlapEndDate: approved.endDate < request.endDate ? approved.endDate : request.endDate,
+      }));
+    return { request, overlappingApproved };
+  }), [pendingRequests, approvedRequests]);
 
   const changeTab = (nextTab: ViewTab) => {
     setTab(nextTab);
@@ -250,10 +307,17 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     }
     setBusyId('new-request');
     try {
-      await onSubmit({ employeeId: currentActor.id, startDate, endDate, note: note.trim() });
+      await onSubmit({
+        employeeId: currentActor.id,
+        startDate,
+        endDate: dayPart === 'full' ? endDate : startDate,
+        ...(dayPart === 'full' ? {} : { dayPart }),
+        note: note.trim(),
+      });
       setNote('');
       setStartDate(isoToday());
       setEndDate(isoToday());
+      setDayPart('full');
       setNotice('申请已提交。你可以在「我的申请」中查看进度。');
       setTab('mine');
     } catch (submitError) {
@@ -306,21 +370,56 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     { id: 'availability' as const, label: '日期可用情况', ariaLabel: 'Date range availability', count: undefined },
   ];
 
-  const exportCalendar = () => {
+  const exportCalendar = async () => {
+    const start = dateKey(monthStart(visibleMonth));
+    const end = monthEnd(visibleMonth);
+    setError('');
+    setNotice('');
+    setBusyId('calendar-export');
+    try {
+      const serverCalendar = onExportCalendar
+        ? await onExportCalendar(start, end, calendarDepartmentId === 'all' ? undefined : calendarDepartmentId)
+        : null;
+      if (serverCalendar !== null) {
+        downloadCalendar(serverCalendar);
+        setNotice('当前月份的已批准休假 iCalendar 已导出。');
+        onExport?.();
+        return;
+      }
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-    const events = approvedRequests.map((request) => {
+    const events = approvedRequests.filter((request) => request.startDate <= end && request.endDate >= start &&
+      (calendarDepartmentId === 'all' || request.departmentId === calendarDepartmentId)).map((request) => {
       const employeeName = request.employeeName || memberById.get(request.employeeId)?.name || '团队成员';
+      const startDay = request.startDate.replace(/-/g, '');
+      const endDay = addOneDay(request.endDate).replace(/-/g, '');
+      const partProperty = request.dayPart === 'am' ? 'X-ORGFlow-DAYPART:AM' :
+        request.dayPart === 'pm' ? 'X-ORGFlow-DAYPART:PM' : null;
+      const summary = request.dayPart && request.dayPart !== 'full'
+        ? `${employeeName} ${dayPartText(request.dayPart)}休假`
+        : `${employeeName} 休假`;
       return [
         'BEGIN:VEVENT',
         `UID:${request.id}@orgflow-studio`,
         `DTSTAMP:${stamp}`,
-        `DTSTART;VALUE=DATE:${request.startDate.replace(/-/g, '')}`,
-        `DTEND;VALUE=DATE:${addOneDay(request.endDate).replace(/-/g, '')}`,
-        `SUMMARY:${escapeICalendarText(`${employeeName} 休假`)}`,
+        `DTSTART;VALUE=DATE:${startDay}`,
+        `DTEND;VALUE=DATE:${endDay}`,
+        partProperty,
+        `SUMMARY:${escapeICalendarText(summary)}`,
         'END:VEVENT',
       ].filter(Boolean).join('\r\n');
     });
     const content = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//OrgFlow Studio//Team Leave//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].join('\r\n');
+    downloadCalendar(content);
+    setNotice('当前月份的已批准休假 iCalendar 已导出。');
+    onExport?.();
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : '无法导出 iCalendar，请重试。');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const downloadCalendar = (content: string) => {
     const file = new Blob([content], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(file);
     const link = document.createElement('a');
@@ -328,7 +427,6 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     link.download = 'team-leave.ics';
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    onExport?.();
   };
 
   const exportAvailability = async () => {
@@ -377,8 +475,8 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
           <h2>请假与团队日历</h2>
           <p className="leave-subtitle">提交休假申请、跟进审批，并查看团队已批准的休假安排。</p>
         </div>
-        <button className="btn btn-outline leave-export" type="button" aria-label="Export team calendar" onClick={exportCalendar}>
-          <Download size={15} /> 导出 iCalendar
+        <button className="btn btn-outline leave-export" type="button" aria-label="Export team calendar" disabled={busyId === 'calendar-export'} onClick={() => void exportCalendar()}>
+          <Download size={15} /> {busyId === 'calendar-export' ? '正在导出…' : '导出 iCalendar'}
         </button>
       </header>
 
@@ -412,26 +510,48 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
             </div>
             <div className="leave-fields">
               <label>
-                <span>开始日期</span>
+                <span>{dayPart === 'full' ? '开始日期' : '日期'}</span>
                 <input
                   aria-label="Start date"
                   type="date"
                   required
                   value={startDate}
-                  onChange={(event) => setStartDate(event.target.value)}
+                  onChange={(event) => {
+                    setStartDate(event.target.value);
+                    if (dayPart !== 'full') setEndDate(event.target.value);
+                    else if (event.target.value > endDate) setEndDate(event.target.value);
+                  }}
                 />
               </label>
               <label>
-                <span>结束日期</span>
-                <input
-                  aria-label="End date"
-                  type="date"
-                  required
-                  min={startDate}
-                  value={endDate}
-                  onChange={(event) => setEndDate(event.target.value)}
-                />
+                <span>休假时段</span>
+                <select
+                  aria-label="Leave duration"
+                  value={dayPart}
+                  onChange={(event) => {
+                    const nextDayPart = event.target.value as LeaveDayPart;
+                    setDayPart(nextDayPart);
+                    if (nextDayPart !== 'full') setEndDate(startDate);
+                  }}
+                >
+                  <option value="full">Full day</option>
+                  <option value="am">Morning half-day</option>
+                  <option value="pm">Afternoon half-day</option>
+                </select>
               </label>
+              {dayPart === 'full' && (
+                <label>
+                  <span>结束日期</span>
+                  <input
+                    aria-label="End date"
+                    type="date"
+                    required
+                    min={startDate}
+                    value={endDate}
+                    onChange={(event) => setEndDate(event.target.value)}
+                  />
+                </label>
+              )}
               <label className="leave-note-field">
                 <span>备注 <small>（选填）</small></span>
                 <textarea
@@ -444,7 +564,11 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                 />
               </label>
             </div>
-            <p className="leave-hint">共 {dayCount(startDate, endDate)} 个自然日，开始和结束日期均计入申请。</p>
+            <p className="leave-hint">
+              {dayPart === 'full'
+                ? `共 ${dayCount(startDate, endDate)} 个自然日，开始和结束日期均计入申请。`
+                : `${dayPartText(dayPart)}，申请日期为 ${formatDate(startDate)}。`}
+            </p>
             <div className="leave-form-actions">
               <button className="btn btn-primary" type="submit" disabled={busyId === 'new-request'}>
                 <CalendarDays size={15} /> {busyId === 'new-request' ? '正在提交…' : '提交申请'}
@@ -479,7 +603,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                   <div className="leave-request-date">
                     <strong>{formatDate(request.startDate)}</strong>
                     {request.endDate !== request.startDate && <span>至 {formatDate(request.endDate)}</span>}
-                    <small>{dayCount(request.startDate, request.endDate)} 个自然日</small>
+                    <small>{requestDurationText(request)} · {dayPartText(request.dayPart)}</small>
                   </div>
                   <div className="leave-request-detail">
                     {request.note && <p className="leave-request-note">{request.note}</p>}
@@ -521,7 +645,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
             <div className="leave-empty"><Check size={22} /><p>收件箱已清空，没有待处理申请。</p></div>
           ) : (
             <div className="leave-inbox-list">
-              {pendingRequests.map((request) => {
+              {inboxRows.map(({ request, overlappingApproved }) => {
                 const employee = memberById.get(request.employeeId);
                 const decisionNote = decisionNotes[request.id] ?? '';
                 const busy = busyId === request.id;
@@ -538,9 +662,28 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                       <CalendarDays size={15} />
                       <strong>{formatDate(request.startDate)}</strong>
                       {request.endDate !== request.startDate && <span>至 {formatDate(request.endDate)}</span>}
-                      <span className="muted">· {dayCount(request.startDate, request.endDate)} 天</span>
+                      <span className="muted">· {requestDurationText(request)} · {dayPartText(request.dayPart)}</span>
                     </div>
                     {request.note && <p className="leave-employee-note">“{request.note}”</p>}
+                    <div className="leave-overlap-preview" aria-label="Approved overlapping absences">
+                      <strong>同团队已批准的重叠休假</strong>
+                      {overlappingApproved.length === 0 ? (
+                        <p>所选日期内没有同团队已批准的重叠休假。</p>
+                      ) : (
+                        <ul>
+                          {overlappingApproved.map((overlap) => (
+                            <li key={overlap.id}>
+                              <span>{overlap.employeeName || memberById.get(overlap.employeeId)?.name || '团队成员'}</span>
+                              <span>
+                                {formatDate(overlap.overlapStartDate)}
+                                {overlap.overlapEndDate !== overlap.overlapStartDate && ` 至 ${formatDate(overlap.overlapEndDate)}`}
+                                {' · '}{dayPartText(overlap.dayPart)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                     <label className="leave-decision-field">
                       <span>给员工的决定说明 <small>（必填）</small></span>
                       <textarea
@@ -573,8 +716,21 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
           <div className="panel-header leave-calendar-header">
             <div>
               <h3 id="leave-calendar-heading">团队日历</h3>
-              <span className="muted">仅显示已批准申请；休假日期包含开始日和结束日。</span>
+              <span className="muted">已批准休假与待审批申请会分别标记；待审批申请不计入可用人数。</span>
             </div>
+            <label className="leave-calendar-filter">
+              <span>团队</span>
+              <select
+                aria-label="Filter team calendar"
+                value={calendarDepartmentId}
+                onChange={(event) => setCalendarDepartmentId(event.target.value)}
+              >
+                <option value="all">所有团队</option>
+                {workspaceDepartments.map((department) => (
+                  <option value={department.id} key={department.id}>{department.name}</option>
+                ))}
+              </select>
+            </label>
             <div className="leave-month-controls">
               <button type="button" className="leave-calendar-arrow" aria-label="上个月" onClick={() => setVisibleMonth((date) => new Date(date.getFullYear(), date.getMonth() - 1, 1, 12))}><ChevronLeft size={17} /></button>
               <strong>{new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long' }).format(visibleMonth)}</strong>
@@ -583,19 +739,29 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
           </div>
           <div className="leave-calendar-grid" role="grid" aria-labelledby="leave-calendar-heading">
             {['日', '一', '二', '三', '四', '五', '六'].map((label) => <div className="leave-weekday" role="columnheader" key={label}>{label}</div>)}
-            {calendarDays.map((day) => (
-              <div className={`leave-calendar-day ${day.inMonth ? '' : 'outside-month'} ${day.key === isoToday() ? 'today' : ''}`} role="gridcell" key={day.key} aria-label={`${formatDate(day.key)}，${day.requests.length} 条已批准休假`}>
-                <span className="leave-day-number">{day.date.getDate()}</span>
-                {day.requests.slice(0, 2).map((request) => (
-                  <span className="leave-calendar-event" key={request.id} title={`${request.employeeName || memberById.get(request.employeeId)?.name || '团队成员'} · ${request.startDate} 至 ${request.endDate}`}>
-                    {request.employeeName || memberById.get(request.employeeId)?.name || '团队成员'} · 已批准
-                  </span>
-                ))}
-                {day.requests.length > 2 && <span className="leave-calendar-more">+{day.requests.length - 2} 更多</span>}
-              </div>
-            ))}
+            {calendarDays.map((day) => {
+              const events = [
+                ...day.requests.map((request) => ({ request, status: 'approved' as const })),
+                ...day.pending.map((request) => ({ request, status: 'pending' as const })),
+              ];
+              return (
+                <div className={`leave-calendar-day ${day.inMonth ? '' : 'outside-month'} ${day.key === isoToday() ? 'today' : ''}`} role="gridcell" key={day.key} aria-label={`${formatDate(day.key)}，${day.requests.length} 条已批准休假，${day.pending.length} 条待审批申请`}>
+                  <span className="leave-day-number">{day.date.getDate()}</span>
+                  {events.slice(0, 2).map(({ request, status }) => (
+                    <span className={`leave-calendar-event ${status === 'pending' ? 'leave-calendar-event-pending' : ''}`} key={`${status}:${request.id}`} title={`${request.employeeName || memberById.get(request.employeeId)?.name || '团队成员'} · ${request.startDate} 至 ${request.endDate}`}>
+                      {request.employeeName || memberById.get(request.employeeId)?.name || '团队成员'} · {statusText[status]} · {request.dayPart === 'am' ? '上午半天' : request.dayPart === 'pm' ? '下午半天' : '全天'}
+                    </span>
+                  ))}
+                  {events.length > 2 && <span className="leave-calendar-more">+{events.length - 2} 更多</span>}
+                </div>
+              );
+            })}
           </div>
-          <div className="leave-calendar-legend"><span className="leave-calendar-dot" /> 已批准休假 <span className="muted">· 共 {approvedRequests.length} 条申请</span></div>
+          <div className="leave-calendar-legend">
+            <span className="leave-calendar-dot" /> 已批准休假
+            <span className="leave-calendar-dot leave-calendar-dot-pending" /> 待审批申请
+            <span className="muted">· 当前团队已批准 {approvedRequests.filter((request) => calendarDepartmentId === 'all' || request.departmentId === calendarDepartmentId).length} 条</span>
+          </div>
         </section>
       )}
 
@@ -648,11 +814,11 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                   <article className="leave-availability-day" key={day.key}>
                     <div className="leave-availability-date">
                       <strong>{formatDate(day.key)}</strong>
-                      <span>{day.availableCount} / {workspaceMembers.length} 人可用</span>
+                      <span>{day.fullDayAvailableCount} / {workspaceMembers.length} 人全天可用{day.partialAwayCount > 0 ? ` · ${day.partialAwayCount} 人半天休假` : ''}</span>
                     </div>
                     <p>
-                      {day.awayMembers.length > 0
-                        ? `已批准休假：${day.awayMembers.map((member) => member.name).join('、')}`
+                      {day.awayRequests.length > 0
+                        ? `已批准休假：${day.awayRequests.map((request) => `${request.employeeName || memberById.get(request.employeeId)?.name || '团队成员'}（${dayPartText(request.dayPart)}）`).join('、')}`
                         : '全部成员可用'}
                     </p>
                   </article>

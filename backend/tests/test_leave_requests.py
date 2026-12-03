@@ -217,3 +217,75 @@ def test_cancellation_requires_existing_submission_permission(tmp_path: Path) ->
         f"/api/workspaces/ws_nebula/leave-requests/{request['id']}?employeeId=mem_xu"
     )
     assert denied.status_code == 403
+
+
+def test_half_day_overlap_cancellation_and_ics_dates(tmp_path: Path) -> None:
+    client = TestClient(create_app(str(tmp_path / "leave.sqlite3")))
+    request_url = "/api/workspaces/ws_nebula/leave-requests"
+
+    def create(day_part: str, start: str, end: str) -> dict[str, str]:
+        response = client.post(
+            request_url,
+            json={
+                "employeeId": "mem_xu",
+                "startDate": start,
+                "endDate": end,
+                "dayPart": day_part,
+                "note": "Focused leave check",
+            },
+        )
+        assert response.status_code == 201
+        return response.json()
+
+    def approve(request: dict[str, str]) -> None:
+        response = client.post(
+            f"{request_url}/{request['id']}/decision",
+            json={"managerId": "mem_zhou", "decision": "approved", "decisionNote": "Approved"},
+        )
+        assert response.status_code == 200
+
+    morning = create("am", "2026-12-24", "2026-12-24")
+    assert morning["durationDays"] == 0.5
+    approve(morning)
+    afternoon_pending = create("pm", "2026-12-24", "2026-12-24")
+    morning_pending = create("am", "2026-12-24", "2026-12-24")
+
+    other_manager_requests = client.get(f"{request_url}?managerId=mem_chen")
+    assert other_manager_requests.status_code == 200
+    assert other_manager_requests.json() == []
+    wrong_manager_decision = client.post(
+        f"{request_url}/{afternoon_pending['id']}/decision",
+        json={"managerId": "mem_chen", "decision": "approved", "decisionNote": "Should not decide"},
+    )
+    assert wrong_manager_decision.status_code == 403
+
+    manager_inbox = client.get(f"{request_url}?managerId=mem_zhou").json()
+    requests_by_id = {request["id"]: request for request in manager_inbox}
+    assert requests_by_id[afternoon_pending["id"]]["overlappingApproved"] == []
+    assert [request["id"] for request in requests_by_id[morning_pending["id"]]["overlappingApproved"]] == [morning["id"]]
+
+    full_day = create("full", "2026-12-25", "2026-12-26")
+    approve(full_day)
+    ics = client.get(
+        "/api/workspaces/ws_nebula/leave-availability.ics?startDate=2026-12-24&endDate=2026-12-26"
+    )
+    assert ics.status_code == 200
+    assert f"UID:{morning['id']}@orgflow-studio" in ics.text
+    assert "SUMMARY:许星河 - Morning Half-Day" in ics.text
+    assert "X-ORGFlow-DAYPART:AM" in ics.text
+    assert "DTSTART;VALUE=DATE:20261224" in ics.text
+    assert "DTEND;VALUE=DATE:20261225" in ics.text
+    assert "DTSTART;VALUE=DATE:20261225" in ics.text
+    assert "DTEND;VALUE=DATE:20261227" in ics.text
+    assert afternoon_pending["id"] not in ics.text
+    assert morning_pending["id"] not in ics.text
+
+    cancelled = client.delete(f"{request_url}/{morning['id']}?employeeId=mem_xu")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+    employee_history = client.get(f"{request_url}?employeeId=mem_xu").json()
+    assert next(request for request in employee_history if request["id"] == morning["id"])["status"] == "cancelled"
+    updated_ics = client.get(
+        "/api/workspaces/ws_nebula/leave-availability.ics?startDate=2026-12-24&endDate=2026-12-26"
+    )
+    assert f"UID:{morning['id']}@orgflow-studio" not in updated_ics.text

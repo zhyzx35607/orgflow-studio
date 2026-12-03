@@ -24,6 +24,22 @@ def connect_db(db_path: str | Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+def seed_member_managers(conn: sqlite3.Connection) -> None:
+    """Fill reporting lines for the existing demo roster without replacing edits."""
+    reporting_lines = (
+        ("mem_lin", "mem_zhou"),
+        ("mem_lin", "mem_chen"),
+        ("mem_lin", "mem_su"),
+        ("mem_zhou", "mem_xu"),
+        ("mem_gu", "mem_tang"),
+    )
+    for manager_id, employee_id in reporting_lines:
+        conn.execute(
+            "UPDATE members SET manager_id = ? WHERE id = ? AND manager_id IS NULL",
+            (manager_id, employee_id),
+        )
+
+
 def init_schema_and_seed(conn: sqlite3.Connection) -> None:
     conn.executescript(
         """
@@ -58,7 +74,8 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             name TEXT NOT NULL,
             title TEXT NOT NULL,
             email TEXT NOT NULL,
-            role_ids_json TEXT NOT NULL
+            role_ids_json TEXT NOT NULL,
+            manager_id TEXT
         );
 
         CREATE TABLE IF NOT EXISTS form_schemas (
@@ -160,8 +177,14 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
         """
     )
 
+    member_columns = {row["name"] for row in conn.execute("PRAGMA table_info(members)").fetchall()}
+    if "manager_id" not in member_columns:
+        conn.execute("ALTER TABLE members ADD COLUMN manager_id TEXT")
+        seed_member_managers(conn)
+
     existing = conn.execute("SELECT COUNT(*) AS cnt FROM workspaces").fetchone()["cnt"]
     if existing > 0:
+        seed_member_managers(conn)
         seed_meeting_actions(conn)
         conn.commit()
         return
@@ -265,6 +288,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             "title": "首席平台架构师",
             "email": "lin.zhixia@nebula.example",
             "roleIds": ["role_nb_admin"],
+            "managerId": None,
         },
         {
             "id": "mem_zhou",
@@ -274,6 +298,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             "title": "研发总监",
             "email": "zhou.muye@nebula.example",
             "roleIds": ["role_nb_approver"],
+            "managerId": "mem_lin",
         },
         {
             "id": "mem_chen",
@@ -283,6 +308,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             "title": "供应链合规专家",
             "email": "chen.yuan@nebula.example",
             "roleIds": ["role_nb_approver"],
+            "managerId": "mem_lin",
         },
         {
             "id": "mem_su",
@@ -292,6 +318,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             "title": "财务风控总监 (CFO)",
             "email": "su.jinyan@nebula.example",
             "roleIds": ["role_nb_approver"],
+            "managerId": "mem_lin",
         },
         {
             "id": "mem_xu",
@@ -301,6 +328,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             "title": "硬件系统工程师",
             "email": "xu.xinghe@nebula.example",
             "roleIds": ["role_nb_staff"],
+            "managerId": "mem_zhou",
         },
         {
             "id": "mem_gu",
@@ -310,6 +338,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             "title": "实验室主任",
             "email": "gu.qinghe@harbor.example",
             "roleIds": ["role_hb_admin"],
+            "managerId": None,
         },
         {
             "id": "mem_tang",
@@ -319,11 +348,12 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             "title": "质量合规评审员",
             "email": "tang.shubai@harbor.example",
             "roleIds": ["role_hb_researcher"],
+            "managerId": "mem_gu",
         },
     ]
     for m in members:
         conn.execute(
-            "INSERT INTO members VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO members (id, workspace_id, department_id, name, title, email, role_ids_json, manager_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 m["id"],
                 m["workspaceId"],
@@ -332,6 +362,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
                 m["title"],
                 m["email"],
                 json.dumps(m["roleIds"]),
+                m["managerId"],
             ),
         )
 

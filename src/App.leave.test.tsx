@@ -53,6 +53,7 @@ it('runs the seeded employee-to-manager flow through the app and downloads the a
   vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() });
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
   fireEvent.click(screen.getByRole('button', { name: 'Export team calendar' }));
+  await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
   const blob = createObjectURL.mock.calls[0][0] as Blob;
   const calendar = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

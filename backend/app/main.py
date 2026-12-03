@@ -28,6 +28,7 @@ from .expression_engine import (
     compile_form,
     evaluate_and_validate_form,
 )
+from .leave_calendar import render_ics, requests_overlap
 from .nl_compiler import compile_policy, openai_policy_adapter
 from .studio_tools import audit_snapshot, schema_diff
 from .workflow_service import (
@@ -100,6 +101,7 @@ class CreateLeaveRequestPayload(BaseModel):
     employeeId: str
     startDate: date
     endDate: date
+    dayPart: Literal["full", "am", "pm"] = "full"
     note: str = ""
 
 
@@ -184,6 +186,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             "title": row["title"],
             "email": row["email"],
             "roleIds": json.loads(row["role_ids_json"]),
+            "managerId": row["manager_id"],
         }
 
     def verify_permission(
@@ -253,6 +256,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 "title": r["title"],
                 "email": r["email"],
                 "roleIds": json.loads(r["role_ids_json"]),
+                "managerId": r["manager_id"],
             }
             for r in db.execute("SELECT * FROM members WHERE workspace_id = ?", (ws_id,)).fetchall()
         ]
@@ -912,10 +916,54 @@ def create_app(db_path: str | None = None) -> FastAPI:
             ).fetchall()
         elif manager_id:
             verify_permission(manager_id, ws_id, "ticket:approve", db)
+            manager = get_member_in_workspace(manager_id, ws_id, db)
+            role_rows = db.execute(
+                "SELECT id, permissions_json FROM roles WHERE workspace_id = ?",
+                (ws_id,),
+            ).fetchall()
+            permissions = {
+                permission
+                for role in role_rows
+                if role["id"] in manager["roleIds"]
+                for permission in json.loads(role["permissions_json"])
+            }
+            member_rows = db.execute(
+                "SELECT id, name, manager_id FROM members WHERE workspace_id = ?",
+                (ws_id,),
+            ).fetchall()
+            member_names = {row["id"]: row["name"] for row in member_rows}
+            member_managers = {row["id"]: row["manager_id"] for row in member_rows}
+            report_ids = (
+                set(member_names)
+                if "org:admin" in permissions
+                else {member_id for member_id, assigned in member_managers.items() if assigned == manager_id}
+            )
             rows = db.execute(
                 "SELECT payload_json FROM leave_requests WHERE workspace_id = ? ORDER BY created_at DESC",
                 (ws_id,),
             ).fetchall()
+            all_requests = [json.loads(row["payload_json"]) for row in rows]
+            approved = [request for request in all_requests if request["status"] == "approved"]
+            result = []
+            for request in all_requests:
+                if request["employeeId"] not in report_ids:
+                    continue
+                assigned_manager_id = request.get("assignedManagerId") or member_managers.get(request["employeeId"])
+                request["assignedManagerId"] = assigned_manager_id
+                request["assignedManagerName"] = member_names.get(assigned_manager_id, "")
+                if request["status"] == "pending":
+                    request["overlappingApproved"] = [
+                        {
+                            **other,
+                            "overlapStartDate": max(request["startDate"], other["startDate"]),
+                            "overlapEndDate": min(request["endDate"], other["endDate"]),
+                        }
+                        for other in approved
+                        if other["departmentId"] == request["departmentId"]
+                        and requests_overlap(request, other)
+                    ]
+                result.append(request)
+            return result
         else:
             rows = db.execute(
                 "SELECT payload_json FROM leave_requests WHERE workspace_id = ? AND json_extract(payload_json, '$.status') = 'approved' ORDER BY created_at DESC",
@@ -955,6 +1003,24 @@ def create_app(db_path: str | None = None) -> FastAPI:
     ) -> list[dict[str, Any]]:
         ensure_workspace(ws_id, db)
         return approved_leave_requests_for_range(ws_id, start_date, end_date, db)
+
+    @app.get("/api/workspaces/{ws_id}/leave-availability.ics")
+    def export_leave_availability_ics(
+        ws_id: str,
+        start_date: date = Query(alias="startDate"),
+        end_date: date = Query(alias="endDate"),
+        department_id: str | None = Query(default=None, alias="departmentId"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> Response:
+        ensure_workspace(ws_id, db)
+        requests = approved_leave_requests_for_range(ws_id, start_date, end_date, db)
+        if department_id:
+            requests = [request for request in requests if request["departmentId"] == department_id]
+        return Response(
+            render_ics(requests),
+            media_type="text/calendar; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="team-leave.ics"'},
+        )
 
     @app.get("/api/workspaces/{ws_id}/leave-availability.csv")
     def export_leave_availability(
@@ -1012,6 +1078,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ensure_workspace(ws_id, db)
         if body.startDate > body.endDate:
             raise HTTPException(422, detail="startDate must be on or before endDate")
+        if body.dayPart != "full" and body.startDate != body.endDate:
+            raise HTTPException(422, detail="Half-day leave must start and end on the same date")
         employee = get_member_in_workspace(body.employeeId, ws_id, db)
         verify_permission(body.employeeId, ws_id, "ticket:submit", db)
         now = utc_now_iso()
@@ -1021,15 +1089,25 @@ def create_app(db_path: str | None = None) -> FastAPI:
             "employeeId": employee["id"],
             "employeeName": employee["name"],
             "departmentId": employee["departmentId"],
+            "dayPart": body.dayPart,
             "startDate": body.startDate.isoformat(),
             "endDate": body.endDate.isoformat(),
             "inclusiveDays": (body.endDate - body.startDate).days + 1,
+            "durationDays": 0.5 if body.dayPart != "full" else (body.endDate - body.startDate).days + 1,
+            "assignedManagerId": employee["managerId"],
+            "assignedManagerName": "",
             "note": body.note.strip(),
             "status": "pending",
             "decisionNote": "",
             "createdAt": now,
             "updatedAt": now,
         }
+        if employee["managerId"]:
+            manager_row = db.execute(
+                "SELECT name FROM members WHERE id = ? AND workspace_id = ?",
+                (employee["managerId"], ws_id),
+            ).fetchone()
+            request["assignedManagerName"] = manager_row["name"] if manager_row else ""
         db.execute(
             "INSERT INTO leave_requests (id, workspace_id, employee_id, start_date, end_date, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
@@ -1095,6 +1173,26 @@ def create_app(db_path: str | None = None) -> FastAPI:
         if request["status"] != "pending":
             db.rollback()
             raise HTTPException(409, detail="Leave request has already been decided")
+        employee = db.execute(
+            "SELECT manager_id FROM members WHERE id = ? AND workspace_id = ?",
+            (request["employeeId"], ws_id),
+        ).fetchone()
+        assigned_manager_id = request.get("assignedManagerId")
+        if assigned_manager_id is None and employee:
+            assigned_manager_id = employee["manager_id"]
+        role_rows = db.execute(
+            "SELECT id, permissions_json FROM roles WHERE workspace_id = ?",
+            (ws_id,),
+        ).fetchall()
+        manager_permissions = {
+            permission
+            for role in role_rows
+            if role["id"] in manager["roleIds"]
+            for permission in json.loads(role["permissions_json"])
+        }
+        if assigned_manager_id != body.managerId and "org:admin" not in manager_permissions:
+            db.rollback()
+            raise HTTPException(403, detail="Only the employee's manager can decide this request")
         if not body.decisionNote.strip():
             db.rollback()
             raise HTTPException(422, detail="decisionNote is required")
@@ -1102,6 +1200,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             status=body.decision,
             managerId=manager["id"],
             managerName=manager["name"],
+            assignedManagerId=assigned_manager_id,
             decisionNote=body.decisionNote.strip(),
             updatedAt=utc_now_iso(),
         )

@@ -147,6 +147,7 @@
 }
 
 .leave-fields input,
+.leave-fields select,
 .leave-fields textarea,
 .leave-decision-field textarea {
   width: 100%;
@@ -161,6 +162,11 @@
 }
 
 .leave-fields input {
+  min-height: 39px;
+  padding: 0 10px;
+}
+
+.leave-fields select {
   min-height: 39px;
   padding: 0 10px;
 }
@@ -286,6 +292,45 @@
   font-size: 13px;
   line-height: 1.5;
   white-space: pre-wrap;
+}
+
+.leave-overlap-preview {
+  margin-top: 12px;
+  padding: 11px 12px;
+  border: 1px solid #e3eaf2;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #4c5f77;
+  font-size: 12px;
+}
+
+.leave-overlap-preview > strong {
+  color: #34445b;
+  font-size: 12px;
+}
+
+.leave-overlap-preview p {
+  margin: 6px 0 0;
+  color: var(--leave-muted);
+}
+
+.leave-overlap-preview ul {
+  display: grid;
+  gap: 5px;
+  margin: 7px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leave-overlap-preview li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px 12px;
+}
+
+.leave-overlap-preview li span:last-child {
+  color: #65768c;
 }
 
 .leave-decision-note {
@@ -526,6 +571,11 @@
   white-space: nowrap;
 }
 
+.leave-calendar-event-pending {
+  background: #fff2ce;
+  color: #8c630b;
+}
+
 .leave-calendar-more {
   padding-left: 5px;
   color: #6f8197;
@@ -539,6 +589,32 @@
   margin-top: 12px;
   color: #4b5f77;
   font-size: 12px;
+}
+
+.leave-calendar-dot-pending {
+  margin-left: 10px;
+  background: #e6b74f;
+}
+
+.leave-calendar-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #52647a;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.leave-calendar-filter select {
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid #d6e0eb;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--leave-ink);
+  font: inherit;
+  font-weight: 400;
 }
 
 .leave-availability-header {

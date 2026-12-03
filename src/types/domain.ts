@@ -222,6 +222,7 @@ export interface WorkspaceMember {
   id: string;
   workspaceId: string;
   departmentId: string;
+  managerId?: string;
   name: string;
   title: string;
   email: string;
@@ -229,6 +230,7 @@ export interface WorkspaceMember {
 }
 
 export type LeaveRequestStatus = 'pending' | 'approved' | 'declined' | 'cancelled';
+export type LeaveDayPart = 'full' | 'am' | 'pm';
 
 export interface LeaveRequest {
   id: string;
@@ -238,11 +240,17 @@ export interface LeaveRequest {
   departmentId: string;
   startDate: string;
   endDate: string;
+  dayPart?: LeaveDayPart;
+  inclusiveDays?: number;
+  durationDays?: number;
   note: string;
   status: LeaveRequestStatus;
   managerId?: string;
   managerName?: string;
+  assignedManagerId?: string;
+  assignedManagerName?: string;
   decisionNote?: string;
+  overlappingApproved?: LeaveAvailability[];
   createdAt: string;
   updatedAt: string;
 }

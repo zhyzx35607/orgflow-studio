@@ -10,6 +10,7 @@ import {
   FormSchema,
   FormValues,
   LeaveAvailability,
+  LeaveRequest,
   KnowledgeDocCard,
   Meeting,
   MeetingAction,
@@ -24,6 +25,14 @@ export type GatewayMode = 'local' | 'fastapi';
 const HISTORY_KEY = 'orgflow_studio_schema_history_v2';
 const STORAGE_KEY = 'orgflow_studio_state_v1';
 const MEETING_STORAGE_KEY = 'orgflow_studio_meeting_actions_v1';
+const LEAVE_STORAGE_KEY = 'orgflow_studio_leave_requests_v1';
+
+function validateLeaveDates(startDate: string, endDate: string): void {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    throw new Error('Enter valid leave dates.');
+  }
+  if (startDate > endDate) throw new Error('End date must be on or after start date.');
+}
 
 interface MeetingStore {
   meetings: Meeting[];
@@ -147,6 +156,7 @@ export class OrgFlowGateway {
 
   public resetLocalDemoData(): SeedBundle {
     localStorage.removeItem(HISTORY_KEY);
+    localStorage.removeItem(LEAVE_STORAGE_KEY);
     saveMeetingStore(createDefaultMeetingStore());
     const fresh = createDefaultSeedBundle();
     saveLocalBundle(fresh);
@@ -635,8 +645,17 @@ export class OrgFlowGateway {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     }
     const requests = JSON.parse(localStorage.getItem(LEAVE_STORAGE_KEY) ?? '[]') as LeaveRequest[];
-    return requests.filter((request) => request.workspaceId === workspaceId &&
-      (managerId || request.status === 'approved' || request.employeeId === employeeId))
+    const bundle = loadLocalBundle();
+    const employeeById = new Map(bundle.members.map((member) => [member.id, member]));
+    return requests.filter((request) => request.workspaceId === workspaceId && (
+      request.status === 'approved' || request.employeeId === employeeId || Boolean(
+        managerId && (
+          request.assignedManagerId === managerId ||
+          request.managerId === managerId ||
+          (!request.assignedManagerId && employeeById.get(request.employeeId)?.managerId === managerId)
+        ),
+      )
+    ))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
@@ -645,9 +664,14 @@ export class OrgFlowGateway {
     employeeId: string;
     startDate: string;
     endDate: string;
+    dayPart?: 'full' | 'am' | 'pm';
     note: string;
   }): Promise<LeaveRequest> {
     validateLeaveDates(params.startDate, params.endDate);
+    const dayPart = params.dayPart ?? 'full';
+    if (dayPart !== 'full' && params.startDate !== params.endDate) {
+      throw new Error('Half-day leave must be requested for a single date.');
+    }
     if (this.mode === 'fastapi') {
       const res = await fetch(`${this.apiBaseUrl}/workspaces/${params.workspaceId}/leave-requests`, {
         method: 'POST',
@@ -675,6 +699,9 @@ export class OrgFlowGateway {
       id: `leave_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
       employeeName: employee.name,
       departmentId: employee.departmentId,
+      dayPart,
+      assignedManagerId: employee.managerId,
+      assignedManagerName: bundle.members.find((member) => member.id === employee.managerId)?.name,
       status: 'pending',
       createdAt: now,
       updatedAt: now,
@@ -768,6 +795,53 @@ export class OrgFlowGateway {
     return ['employee_name,department_id,start_date,end_date,overlap_start_date,overlap_end_date,status', ...rows].join('\r\n');
   }
 
+  public async exportLeaveCalendar(
+    workspaceId: string,
+    startDate: string,
+    endDate: string,
+    departmentId?: string,
+  ): Promise<string> {
+    validateLeaveDates(startDate, endDate);
+    if (this.mode === 'fastapi') {
+      const query = new URLSearchParams({ startDate, endDate });
+      if (departmentId) query.set('departmentId', departmentId);
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/leave-availability.ics?${query}`);
+      if (!res.ok) throw new Error(await res.text());
+      return await res.text();
+    }
+
+    const requests = (await this.getLeaveRequests(workspaceId)).filter((request) =>
+      request.status === 'approved' && request.startDate <= endDate && request.endDate >= startDate &&
+      (!departmentId || request.departmentId === departmentId),
+    );
+    const escapeText = (value: string) => value
+      .replace(/\\/g, '\\\\')
+      .replace(/\r?\n/g, '\\n')
+      .replace(/,/g, '\\,')
+      .replace(/;/g, '\\;');
+    const addOneDay = (value: string) => {
+      const [year, month, day] = value.split('-').map(Number);
+      const date = new Date(Date.UTC(year, month - 1, day + 1));
+      return `${date.getUTCFullYear()}${String(date.getUTCMonth() + 1).padStart(2, '0')}${String(date.getUTCDate()).padStart(2, '0')}`;
+    };
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const events = requests.map((request) => {
+      const dayPart = request.dayPart ?? 'full';
+      const partLabel = dayPart === 'am' ? '上午半天休假' : dayPart === 'pm' ? '下午半天休假' : '休假';
+      return [
+        'BEGIN:VEVENT',
+        `UID:${request.id}@orgflow-studio`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART;VALUE=DATE:${request.startDate.replace(/-/g, '')}`,
+        `DTEND;VALUE=DATE:${addOneDay(request.endDate)}`,
+        `SUMMARY:${escapeText(`${request.employeeName} ${partLabel}`)}`,
+        ...(dayPart === 'full' ? [] : [`X-ORGFlow-DAYPART:${dayPart.toUpperCase()}`]),
+        'END:VEVENT',
+      ].join('\r\n');
+    });
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//OrgFlow Studio//Team Leave//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].join('\r\n');
+  }
+
   public async decideLeaveRequest(params: {
     workspaceId: string;
     requestId: string;
@@ -804,6 +878,12 @@ export class OrgFlowGateway {
       item.id === params.requestId && item.workspaceId === params.workspaceId,
     );
     if (!request || request.status !== 'pending') throw new Error('Pending leave request not found.');
+    const assignedManagerId = request.assignedManagerId ?? bundle.members.find(
+      (member) => member.id === request.employeeId,
+    )?.managerId;
+    if (assignedManagerId && assignedManagerId !== manager.id && !permissions.has('org:admin')) {
+      throw new Error('Only the assigned manager can decide this leave request.');
+    }
     const updated: LeaveRequest = {
       ...request,
       status: params.decision,
