@@ -125,6 +125,23 @@ python examples/team_time_off/smoke.py
 
 Smoke 脚本启动使用临时 SQLite 数据库的 FastAPI 服务和 Vite，分别以现有员工与经理身份完成申请、审批、月历查看、CSV 下载与检查、员工取消，并在退出时清理临时数据库和服务进程。
 
+### 团队目录与组织架构
+
+在 Orgflow Studio 中打开 **Team Directory**，搜索 `TypeScript` 可找到林知夏。员工资料展示职位、团队、地点、技能、联系偏好和经理关系。资料卡中的组织架构支持打开经理、同级成员和直接下属，团队链接可分享并还原团队筛选。
+
+安装 Playwright 依赖与 Chromium 后，可在真实浏览器中运行搜索、打开资料、导航至经理和直接下属、打开团队分享链接的流程。
+
+```bash
+mkdir -p .tmp
+export TMPDIR="$PWD/.tmp"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+PIP_CACHE_DIR="$TMPDIR/pip-cache" python -m pip install -r examples/team_time_off/requirements.txt
+npm_config_cache="$TMPDIR/npm-cache" npm ci
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright install chromium
+python -m orgflow_studio.team_directory.smoke
+```
+
 ### 方式三：启动完整前后端（FastAPI + SQLite 持久化）
 
 ```bash
