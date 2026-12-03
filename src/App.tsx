@@ -16,11 +16,12 @@ import { FormStudioView } from './components/FormStudioView';
 import { WorkflowCenterView } from './components/WorkflowCenterView';
 import { WorkspaceDocsView } from './components/WorkspaceDocsView';
 import { MeetingActionsView } from './components/MeetingActionsView';
+import { LeaveCalendarView } from './components/LeaveCalendarView';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
 import { FormSchema, FormValues, LeaveRequest, WorkflowDefinition, Workspace } from './types/domain';
 
-type ActiveTab = 'form-studio' | 'workflow-center' | 'meeting-actions' | 'workspace-docs' | 'nl-compiler';
+type ActiveTab = 'form-studio' | 'workflow-center' | 'meeting-actions' | 'workspace-docs' | 'nl-compiler' | 'leave-calendar';
 
 export const App: React.FC = () => {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -54,6 +55,12 @@ export const App: React.FC = () => {
       isManager ? selectedActorId : undefined,
     ));
   }, [activeActorId]);
+
+  const loadLeaveAvailability = useCallback((startDate: string, endDate: string) =>
+    defaultGateway.getLeaveAvailability(currentWorkspaceId, startDate, endDate), [currentWorkspaceId]);
+
+  const exportLeaveAvailability = useCallback((startDate: string, endDate: string) =>
+    defaultGateway.exportLeaveAvailabilityCsv(currentWorkspaceId, startDate, endDate), [currentWorkspaceId]);
 
   useEffect(() => {
     let mounted = true;
@@ -322,6 +329,31 @@ export const App: React.FC = () => {
             workspaceId={currentWorkspaceId}
             members={snapshot.members}
             currentActor={currentActor}
+          />
+        )}
+        {activeTab === 'leave-calendar' && currentActor && (
+          <LeaveCalendarView
+            key={`${currentWorkspaceId}:${currentActor.id}`}
+            workspaceId={currentWorkspaceId}
+            members={snapshot.members}
+            departments={snapshot.departments}
+            currentActor={currentActor}
+            requests={leaveRequests}
+            managers={currentActorIsManager ? [currentActor.id] : []}
+            onSubmit={async (request) => {
+              await defaultGateway.submitLeaveRequest({ workspaceId: currentWorkspaceId, ...request });
+              await refreshWorkspace(currentWorkspaceId);
+            }}
+            onDecide={async (decision) => {
+              await defaultGateway.decideLeaveRequest({ workspaceId: currentWorkspaceId, ...decision });
+              await refreshWorkspace(currentWorkspaceId);
+            }}
+            onCancel={async (cancellation) => {
+              await defaultGateway.cancelLeaveRequest({ workspaceId: currentWorkspaceId, ...cancellation });
+              await refreshWorkspace(currentWorkspaceId);
+            }}
+            onLoadAvailability={loadLeaveAvailability}
+            onExportAvailability={exportLeaveAvailability}
           />
         )}
       </main>

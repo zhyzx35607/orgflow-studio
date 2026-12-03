@@ -6,6 +6,8 @@ AST-validated ticket submission, multi-sign/conditional workflow execution, and 
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import sqlite3
@@ -92,6 +94,19 @@ class CreateMeetingActionPayload(BaseModel):
 class UpdateMeetingActionPayload(BaseModel):
     actorId: str
     status: Literal["open", "completed"]
+
+
+class CreateLeaveRequestPayload(BaseModel):
+    employeeId: str
+    startDate: date
+    endDate: date
+    note: str = ""
+
+
+class LeaveDecisionPayload(BaseModel):
+    managerId: str
+    decision: Literal["approved", "declined"]
+    decisionNote: str
 
 
 def meeting_from_row(row: sqlite3.Row) -> dict[str, Any]:
@@ -908,6 +923,86 @@ def create_app(db_path: str | None = None) -> FastAPI:
             ).fetchall()
         return [json.loads(row["payload_json"]) for row in rows]
 
+    def approved_leave_requests_for_range(
+        ws_id: str,
+        start_date: date,
+        end_date: date,
+        db: sqlite3.Connection,
+    ) -> list[dict[str, Any]]:
+        if start_date > end_date:
+            raise HTTPException(status_code=422, detail="startDate must be on or before endDate")
+        rows = db.execute(
+            """
+            SELECT payload_json FROM leave_requests
+            WHERE workspace_id = ? AND start_date <= ? AND end_date >= ?
+                AND json_extract(payload_json, '$.status') = 'approved'
+            ORDER BY start_date, employee_id
+            """,
+            (ws_id, end_date.isoformat(), start_date.isoformat()),
+        ).fetchall()
+        requests = [json.loads(row["payload_json"]) for row in rows]
+        for request in requests:
+            request["overlapStartDate"] = max(request["startDate"], start_date.isoformat())
+            request["overlapEndDate"] = min(request["endDate"], end_date.isoformat())
+        return requests
+
+    @app.get("/api/workspaces/{ws_id}/leave-availability")
+    def list_leave_availability(
+        ws_id: str,
+        start_date: date = Query(alias="startDate"),
+        end_date: date = Query(alias="endDate"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict[str, Any]]:
+        ensure_workspace(ws_id, db)
+        return approved_leave_requests_for_range(ws_id, start_date, end_date, db)
+
+    @app.get("/api/workspaces/{ws_id}/leave-availability.csv")
+    def export_leave_availability(
+        ws_id: str,
+        start_date: date = Query(alias="startDate"),
+        end_date: date = Query(alias="endDate"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> Response:
+        ensure_workspace(ws_id, db)
+        requests = approved_leave_requests_for_range(ws_id, start_date, end_date, db)
+        department_rows = db.execute(
+            "SELECT id, name FROM departments WHERE workspace_id = ?",
+            (ws_id,),
+        ).fetchall()
+        department_names = {row["id"]: row["name"] for row in department_rows}
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(
+            [
+                "employee",
+                "department",
+                "startDate",
+                "endDate",
+                "inclusiveDays",
+                "overlapStartDate",
+                "overlapEndDate",
+                "status",
+            ]
+        )
+        writer.writerows(
+            [
+                request["employeeName"],
+                department_names.get(request["departmentId"], ""),
+                request["startDate"],
+                request["endDate"],
+                request["inclusiveDays"],
+                request["overlapStartDate"],
+                request["overlapEndDate"],
+                request["status"],
+            ]
+            for request in requests
+        )
+        return Response(
+            output.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="team-availability.csv"'},
+        )
+
     @app.post("/api/workspaces/{ws_id}/leave-requests", status_code=201)
     def create_leave_request(
         ws_id: str,
@@ -917,8 +1012,6 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ensure_workspace(ws_id, db)
         if body.startDate > body.endDate:
             raise HTTPException(422, detail="startDate must be on or before endDate")
-        if not body.note.strip():
-            raise HTTPException(422, detail="note is required")
         employee = get_member_in_workspace(body.employeeId, ws_id, db)
         verify_permission(body.employeeId, ws_id, "ticket:submit", db)
         now = utc_now_iso()
@@ -943,6 +1036,39 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 request["id"], ws_id, employee["id"], request["startDate"],
                 request["endDate"], json.dumps(request, ensure_ascii=False), now, now,
             ),
+        )
+        db.commit()
+        return request
+
+    @app.delete("/api/workspaces/{ws_id}/leave-requests/{request_id}")
+    def cancel_leave_request(
+        ws_id: str,
+        request_id: str,
+        employee_id: str = Query(alias="employeeId"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(employee_id, ws_id, db)
+        verify_permission(employee_id, ws_id, "ticket:submit", db)
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT payload_json FROM leave_requests WHERE id = ? AND workspace_id = ?",
+            (request_id, ws_id),
+        ).fetchone()
+        if not row:
+            db.rollback()
+            raise HTTPException(status_code=404, detail="Leave request not found in workspace")
+        request = json.loads(row["payload_json"])
+        if request["employeeId"] != employee_id:
+            db.rollback()
+            raise HTTPException(status_code=403, detail="Only the employee can cancel this request")
+        if request["status"] not in ("pending", "approved"):
+            db.rollback()
+            raise HTTPException(status_code=409, detail="This leave request can no longer be cancelled")
+        request.update(status="cancelled", updatedAt=utc_now_iso())
+        db.execute(
+            "UPDATE leave_requests SET payload_json = ?, updated_at = ? WHERE id = ? AND workspace_id = ?",
+            (json.dumps(request, ensure_ascii=False), request["updatedAt"], request_id, ws_id),
         )
         db.commit()
         return request

@@ -228,7 +228,7 @@ export interface WorkspaceMember {
   roleIds: string[];
 }
 
-export type LeaveRequestStatus = 'pending' | 'approved' | 'declined';
+export type LeaveRequestStatus = 'pending' | 'approved' | 'declined' | 'cancelled';
 
 export interface LeaveRequest {
   id: string;
@@ -245,6 +245,11 @@ export interface LeaveRequest {
   decisionNote?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface LeaveAvailability extends LeaveRequest {
+  overlapStartDate: string;
+  overlapEndDate: string;
 }
 
 export interface Workspace {

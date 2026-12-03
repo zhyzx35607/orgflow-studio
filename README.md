@@ -103,9 +103,27 @@ npm run dev
 ```
 打开浏览器访问 `http://localhost:5173`，即可在右上角切换**组织空间**与**成员身份**，体验 Form Studio 实时公式计算、动态显隐联动、并行会签与条件路由。
 
-### 团队休假流程演示
+### 团队休假与可用情况
 
-在 `ws_nebula` 选择「休假与团队日历」即可使用 LocalStorage 离线演示。演示身份复用已有团队成员：员工 **许星河 (`mem_xu`)** 与经理 **周牧野 (`mem_zhou`)** 都属于平台研发中心。将右上角成员切换为许星河，填写开始/结束日期和备注后提交；再切换为周牧野，在经理收件箱输入员工可见的决定说明并批准或拒绝；切回许星河，在「我的申请」查看状态和经理说明。最后打开「团队日历」查看已批准的日期，并选择「导出 iCalendar」下载 `team-leave.ics`，可导入常用日历应用。结束日期按包含当天计算；iCalendar 使用标准的次日排他结束日期。团队日历与导出只显示已批准休假和员工姓名，不包含申请备注。
+在 `ws_nebula` 选择「休假与团队日历」。演示身份复用同属平台研发中心的员工 **许星河 (`mem_xu`)** 和经理 **周牧野 (`mem_zhou`)**。员工可填写包含当天计算的日期范围和选填备注，在「我的申请」跟进待审批、已批准、已拒绝或已取消状态，并取消待处理或已批准的申请。经理需要现有 `ticket:approve` 权限才能批准或拒绝。已批准安排会显示在可翻阅的团队月历中，取消后会从共享日历和可用情况中移除。
+
+「日期可用情况」按所选日期范围显示每天可用的团队成员和重叠的已批准安排，可导出带员工、部门、申请日期、重叠日期和当前状态的 CSV。CSV 与共享日历均不包含申请备注。员工身份和审批权限沿用工作空间成员与角色。
+
+要通过浏览器验证持久化工作流，在仓库根目录运行：
+
+```bash
+mkdir -p .tmp
+export TMPDIR="$PWD/.tmp"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+python -m pip install -r backend/requirements.txt
+python -m pip install -r examples/team_time_off/requirements.txt
+npm ci
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright install chromium
+python examples/team_time_off/smoke.py
+```
+
+Smoke 脚本启动使用临时 SQLite 数据库的 FastAPI 服务和 Vite，分别以现有员工与经理身份完成申请、审批、月历查看、CSV 下载与检查、员工取消，并在退出时清理临时数据库和服务进程。
 
 ### 方式三：启动完整前后端（FastAPI + SQLite 持久化）
 
@@ -136,6 +154,8 @@ npm run build
 
 # 后端 API 集成测试 (Pytest: 多租户隔离、Schema 版本化、会签/路由/退回/转交/审计 版本、租户隔离与会签集成测试)
 pytest backend/tests -v
+ruff check backend --ignore B008,B023,TRY004,F841
+ruff check orgflow_studio/team_time_off examples/team_time_off
 python -m backend.benchmarks.workflow_sim
 
 # Meeting Actions, using a temporary SQLite application database
@@ -183,6 +203,8 @@ orgflow-studio/
 │   │   └── main.py                  # FastAPI 应用与 REST 接口
 │   └── tests/test_orgflow_api.py    # 20 项 Pytest API 集成测试
 ├── orgflow_studio/meeting_actions/  # Meeting Actions route smoke command
+├── orgflow_studio/team_time_off/    # Shared time-off demo identities
+├── examples/team_time_off/          # Browser smoke and Playwright dependency
 ├── tests/test_meeting_actions.py   # Meeting Actions persistence and export checks
 └── .github/workflows/ci.yml         # GitHub Actions 前后端持续集成流水线
 ```

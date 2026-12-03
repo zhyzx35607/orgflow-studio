@@ -140,10 +140,23 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             completed_at TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS leave_requests (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            employee_id TEXT NOT NULL,
+            start_date TEXT NOT NULL,
+            end_date TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS meeting_actions_workspace_assignee
             ON meeting_actions (workspace_id, assignee_id, status, due_date);
         CREATE INDEX IF NOT EXISTS meeting_actions_workspace_meeting
             ON meeting_actions (workspace_id, meeting_id, status, due_date);
+        CREATE INDEX IF NOT EXISTS leave_requests_workspace_dates
+            ON leave_requests (workspace_id, start_date, end_date);
         """
     )
 

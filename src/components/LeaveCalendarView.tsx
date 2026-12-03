@@ -1,4 +1,4 @@
-import React, { FormEvent, useMemo, useState } from 'react';
+import React, { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -9,11 +9,11 @@ import {
   Plus,
   X,
 } from 'lucide-react';
-import { DepartmentNode, LeaveRequest, WorkspaceMember } from '../types/domain';
+import { DepartmentNode, LeaveAvailability, LeaveRequest, WorkspaceMember } from '../types/domain';
 import './LeaveCalendarView.css';
 
 type LeaveDecision = 'approved' | 'declined';
-type ViewTab = 'request' | 'mine' | 'inbox' | 'calendar';
+type ViewTab = 'request' | 'mine' | 'inbox' | 'calendar' | 'availability';
 
 interface LeaveRequestInput {
   employeeId: string;
@@ -29,6 +29,11 @@ interface LeaveDecisionInput {
   decisionNote: string;
 }
 
+interface LeaveCancellationInput {
+  requestId: string;
+  employeeId: string;
+}
+
 interface LeaveCalendarViewProps {
   workspaceId: string;
   members: WorkspaceMember[];
@@ -38,6 +43,9 @@ interface LeaveCalendarViewProps {
   managers?: string[];
   onSubmit: (request: LeaveRequestInput) => Promise<void>;
   onDecide: (decision: LeaveDecisionInput) => Promise<void>;
+  onCancel?: (cancellation: LeaveCancellationInput) => Promise<void>;
+  onLoadAvailability?: (startDate: string, endDate: string) => Promise<LeaveAvailability[]>;
+  onExportAvailability?: (startDate: string, endDate: string) => Promise<string>;
   onExport?: () => void;
 }
 
@@ -74,10 +82,17 @@ const addOneDay = (isoDate: string) => {
   return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
 };
 
+const addDays = (isoDate: string, count: number) => {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + count));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
+};
+
 const statusText: Record<LeaveRequest['status'], string> = {
   pending: '待审批',
   approved: '已批准',
   declined: '已拒绝',
+  cancelled: '已取消',
 };
 
 export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
@@ -89,12 +104,19 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
   managers = [],
   onSubmit,
   onDecide,
+  onCancel,
+  onLoadAvailability,
+  onExportAvailability,
   onExport,
 }) => {
   const [tab, setTab] = useState<ViewTab>('request');
   const [startDate, setStartDate] = useState(isoToday());
   const [endDate, setEndDate] = useState(isoToday());
   const [note, setNote] = useState('');
+  const [availabilityStartDate, setAvailabilityStartDate] = useState(isoToday());
+  const [availabilityEndDate, setAvailabilityEndDate] = useState(() => addDays(isoToday(), 13));
+  const [availabilityRequests, setAvailabilityRequests] = useState<LeaveAvailability[]>([]);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -152,6 +174,66 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     });
   }, [approvedRequests, visibleMonth]);
 
+  useEffect(() => {
+    if (tab !== 'availability') return undefined;
+    if (availabilityEndDate < availabilityStartDate) {
+      setAvailabilityRequests([]);
+      setAvailabilityLoading(false);
+      return undefined;
+    }
+    let current = true;
+    setAvailabilityLoading(true);
+    const loadAvailability = onLoadAvailability
+      ? onLoadAvailability(availabilityStartDate, availabilityEndDate)
+      : Promise.resolve(workspaceRequests
+        .filter((request) => request.status === 'approved' &&
+          request.startDate <= availabilityEndDate && request.endDate >= availabilityStartDate)
+        .map((request) => ({
+          ...request,
+          overlapStartDate: request.startDate > availabilityStartDate ? request.startDate : availabilityStartDate,
+          overlapEndDate: request.endDate < availabilityEndDate ? request.endDate : availabilityEndDate,
+        })));
+    loadAvailability
+      .then((loadedRequests) => {
+        if (current) setAvailabilityRequests(loadedRequests);
+      })
+      .catch((loadError) => {
+        if (current) setError(loadError instanceof Error ? loadError.message : '无法加载团队可用情况。');
+      })
+      .finally(() => {
+        if (current) setAvailabilityLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [tab, availabilityStartDate, availabilityEndDate, onLoadAvailability, workspaceRequests]);
+
+  const availabilityDays = useMemo(() => {
+    if (availabilityEndDate < availabilityStartDate) return [];
+    const days = [];
+    for (let day = availabilityStartDate; day <= availabilityEndDate; day = addOneDay(day)) {
+      const requestsForDay = availabilityRequests.filter((request) =>
+        request.startDate <= day && request.endDate >= day,
+      );
+      const awayMemberIds = new Set(requestsForDay.map((request) => request.employeeId));
+      days.push({
+        key: day,
+        awayMembers: [...awayMemberIds]
+          .map((memberId) => memberById.get(memberId))
+          .filter((member): member is WorkspaceMember => Boolean(member)),
+        availableCount: Math.max(workspaceMembers.length - awayMemberIds.size, 0),
+      });
+    }
+    return days;
+  }, [availabilityRequests, availabilityStartDate, availabilityEndDate, memberById, workspaceMembers.length]);
+
+  const availabilityRows = useMemo(() => availabilityRequests.map((request) => ({
+    request,
+    employeeName: request.employeeName || memberById.get(request.employeeId)?.name || '团队成员',
+    overlapStartDate: request.overlapStartDate || (request.startDate > availabilityStartDate ? request.startDate : availabilityStartDate),
+    overlapEndDate: request.overlapEndDate || (request.endDate < availabilityEndDate ? request.endDate : availabilityEndDate),
+  })), [availabilityRequests, availabilityStartDate, availabilityEndDate, memberById]);
+
   const changeTab = (nextTab: ViewTab) => {
     setTab(nextTab);
     setError('');
@@ -176,6 +258,21 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
       setTab('mine');
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : '提交申请失败，请重试。');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const cancelRequest = async (request: LeaveRequest) => {
+    setError('');
+    setNotice('');
+    setBusyId(request.id);
+    try {
+      if (!onCancel) return;
+      await onCancel({ requestId: request.id, employeeId: currentActor.id });
+      setNotice('申请已取消。');
+    } catch (cancelError) {
+      setError(cancelError instanceof Error ? cancelError.message : '无法取消申请，请重试。');
     } finally {
       setBusyId(null);
     }
@@ -206,6 +303,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     { id: 'mine' as const, label: '我的申请', ariaLabel: 'My requests', count: myRequests.length },
     ...(isManager ? [{ id: 'inbox' as const, label: '经理收件箱', ariaLabel: 'Manager inbox', count: pendingRequests.length }] : []),
     { id: 'calendar' as const, label: '团队日历', ariaLabel: 'Team calendar', count: undefined },
+    { id: 'availability' as const, label: '日期可用情况', ariaLabel: 'Date range availability', count: undefined },
   ];
 
   const exportCalendar = () => {
@@ -231,6 +329,44 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     onExport?.();
+  };
+
+  const exportAvailability = async () => {
+    if (availabilityEndDate < availabilityStartDate) {
+      setError('结束日期不能早于开始日期。');
+      return;
+    }
+    setError('');
+    setNotice('');
+    setBusyId('availability-export');
+    try {
+      const csv = onExportAvailability
+        ? await onExportAvailability(availabilityStartDate, availabilityEndDate)
+        : [
+          'employee_name,department_id,start_date,end_date,overlap_start_date,overlap_end_date,status',
+          ...availabilityRows.map(({ request, overlapStartDate, overlapEndDate }) => [
+            request.employeeName,
+            request.departmentId,
+            request.startDate,
+            request.endDate,
+            overlapStartDate,
+            overlapEndDate,
+            request.status,
+          ].map((value) => `"${value.replace(/"/g, '""')}"`).join(',')),
+        ].join('\r\n');
+      const file = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `team-availability-${availabilityStartDate}-${availabilityEndDate}.csv`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice('团队可用情况 CSV 已导出。');
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : '无法导出 CSV，请重试。');
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -297,12 +433,11 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                 />
               </label>
               <label className="leave-note-field">
-                <span>备注 <small>（必填）</small></span>
+                <span>备注 <small>（选填）</small></span>
                 <textarea
                   aria-label="Note"
                   rows={4}
                   maxLength={500}
-                  required
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
                   placeholder="简单说明休假安排，便于经理协调工作"
@@ -353,7 +488,19 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                       <p className="leave-decision-note"><strong>经理说明：</strong>{request.decisionNote}</p>
                     )}
                   </div>
-                  <span className={`leave-status leave-status-${request.status}`}>{statusText[request.status]}</span>
+                  <div className="leave-request-actions">
+                    <span className={`leave-status leave-status-${request.status}`}>{statusText[request.status]}</span>
+                    {onCancel && (request.status === 'pending' || request.status === 'approved') && (
+                      <button
+                        type="button"
+                        className="btn btn-outline leave-cancel-button"
+                        disabled={busyId === request.id}
+                        onClick={() => void cancelRequest(request)}
+                      >
+                        {busyId === request.id ? '处理中…' : request.status === 'approved' ? '取消休假' : '撤回申请'}
+                      </button>
+                    )}
+                  </div>
                 </article>
               ))}
             </div>
@@ -440,8 +587,8 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
               <div className={`leave-calendar-day ${day.inMonth ? '' : 'outside-month'} ${day.key === isoToday() ? 'today' : ''}`} role="gridcell" key={day.key} aria-label={`${formatDate(day.key)}，${day.requests.length} 条已批准休假`}>
                 <span className="leave-day-number">{day.date.getDate()}</span>
                 {day.requests.slice(0, 2).map((request) => (
-                  <span className="leave-calendar-event" key={request.id} title={`${request.employeeName} · ${request.startDate} 至 ${request.endDate}`}>
-                    {request.employeeName || memberById.get(request.employeeId)?.name || '团队成员'}
+                  <span className="leave-calendar-event" key={request.id} title={`${request.employeeName || memberById.get(request.employeeId)?.name || '团队成员'} · ${request.startDate} 至 ${request.endDate}`}>
+                    {request.employeeName || memberById.get(request.employeeId)?.name || '团队成员'} · 已批准
                   </span>
                 ))}
                 {day.requests.length > 2 && <span className="leave-calendar-more">+{day.requests.length - 2} 更多</span>}
@@ -449,6 +596,99 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
             ))}
           </div>
           <div className="leave-calendar-legend"><span className="leave-calendar-dot" /> 已批准休假 <span className="muted">· 共 {approvedRequests.length} 条申请</span></div>
+        </section>
+      )}
+
+      {tab === 'availability' && (
+        <section className="panel leave-list-panel" aria-labelledby="leave-availability-heading">
+          <div className="panel-header leave-availability-header">
+            <div>
+              <h3 id="leave-availability-heading">团队日期可用情况</h3>
+              <span className="muted">按所选日期查看团队成员及已批准的休假安排。</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-outline leave-export"
+              aria-label="Export availability CSV"
+              disabled={busyId === 'availability-export' || availabilityEndDate < availabilityStartDate}
+              onClick={() => void exportAvailability()}
+            >
+              <Download size={15} /> {busyId === 'availability-export' ? '正在导出…' : '导出可用情况 CSV'}
+            </button>
+          </div>
+          <div className="leave-availability-controls">
+            <label>
+              <span>Availability start date</span>
+              <input
+                aria-label="Availability start date"
+                type="date"
+                required
+                value={availabilityStartDate}
+                onChange={(event) => setAvailabilityStartDate(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>Availability end date</span>
+              <input
+                aria-label="Availability end date"
+                type="date"
+                required
+                min={availabilityStartDate}
+                value={availabilityEndDate}
+                onChange={(event) => setAvailabilityEndDate(event.target.value)}
+              />
+            </label>
+          </div>
+          {availabilityLoading ? (
+            <p className="leave-hint">正在加载团队安排…</p>
+          ) : (
+            <>
+              <div className="leave-availability-days" aria-live="polite">
+                {availabilityDays.map((day) => (
+                  <article className="leave-availability-day" key={day.key}>
+                    <div className="leave-availability-date">
+                      <strong>{formatDate(day.key)}</strong>
+                      <span>{day.availableCount} / {workspaceMembers.length} 人可用</span>
+                    </div>
+                    <p>
+                      {day.awayMembers.length > 0
+                        ? `已批准休假：${day.awayMembers.map((member) => member.name).join('、')}`
+                        : '全部成员可用'}
+                    </p>
+                  </article>
+                ))}
+              </div>
+              <div className="leave-availability-overlaps">
+                <h4>所选期间内的已批准休假</h4>
+                {availabilityRows.length === 0 ? (
+                  <p className="leave-hint">所选日期内没有已批准的休假安排。</p>
+                ) : (
+                  <div className="leave-availability-table-wrap">
+                    <table className="leave-availability-table">
+                      <thead>
+                        <tr>
+                          <th>成员</th>
+                          <th>申请日期</th>
+                          <th>与所选期间重叠</th>
+                          <th>状态</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {availabilityRows.map(({ request, employeeName, overlapStartDate, overlapEndDate }) => (
+                          <tr key={request.id}>
+                            <td>{employeeName}</td>
+                            <td>{formatDate(request.startDate)} 至 {formatDate(request.endDate)}</td>
+                            <td>{formatDate(overlapStartDate)} 至 {formatDate(overlapEndDate)}</td>
+                            <td><span className="leave-status leave-status-approved">已批准</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </section>
       )}
     </section>

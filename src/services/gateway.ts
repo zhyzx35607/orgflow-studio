@@ -9,6 +9,7 @@ import {
 import {
   FormSchema,
   FormValues,
+  LeaveAvailability,
   KnowledgeDocCard,
   Meeting,
   MeetingAction,
@@ -647,7 +648,6 @@ export class OrgFlowGateway {
     note: string;
   }): Promise<LeaveRequest> {
     validateLeaveDates(params.startDate, params.endDate);
-    if (!params.note.trim()) throw new Error('Add a note for your manager.');
     if (this.mode === 'fastapi') {
       const res = await fetch(`${this.apiBaseUrl}/workspaces/${params.workspaceId}/leave-requests`, {
         method: 'POST',
@@ -681,6 +681,91 @@ export class OrgFlowGateway {
     };
     localStorage.setItem(LEAVE_STORAGE_KEY, JSON.stringify([created, ...requests]));
     return created;
+  }
+
+  public async cancelLeaveRequest(params: {
+    workspaceId: string;
+    requestId: string;
+    employeeId: string;
+  }): Promise<LeaveRequest> {
+    if (this.mode === 'fastapi') {
+      const query = new URLSearchParams({ employeeId: params.employeeId });
+      const res = await fetch(
+        `${this.apiBaseUrl}/workspaces/${params.workspaceId}/leave-requests/${params.requestId}?${query}`,
+        { method: 'DELETE' },
+      );
+      if (!res.ok) throw new Error(await res.text());
+      return (await res.json()) as LeaveRequest;
+    }
+
+    const requests = JSON.parse(localStorage.getItem(LEAVE_STORAGE_KEY) ?? '[]') as LeaveRequest[];
+    const request = requests.find((item) =>
+      item.id === params.requestId && item.workspaceId === params.workspaceId,
+    );
+    if (!request || request.employeeId !== params.employeeId) {
+      throw new Error('Leave request not found for this employee.');
+    }
+    if (request.status !== 'pending' && request.status !== 'approved') {
+      throw new Error('Only pending or approved leave requests can be cancelled.');
+    }
+    const updated: LeaveRequest = {
+      ...request,
+      status: 'cancelled',
+      updatedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(LEAVE_STORAGE_KEY, JSON.stringify(
+      requests.map((item) => item.id === updated.id ? updated : item),
+    ));
+    return updated;
+  }
+
+  public async getLeaveAvailability(
+    workspaceId: string,
+    startDate: string,
+    endDate: string,
+  ): Promise<LeaveAvailability[]> {
+    validateLeaveDates(startDate, endDate);
+    if (this.mode === 'fastapi') {
+      const query = new URLSearchParams({ startDate, endDate });
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/leave-availability?${query}`);
+      if (!res.ok) throw new Error(await res.text());
+      return (await res.json()) as LeaveAvailability[];
+    }
+    return (await this.getLeaveRequests(workspaceId))
+      .filter((request) => request.status === 'approved' &&
+        request.startDate <= endDate && request.endDate >= startDate)
+      .map((request) => ({
+        ...request,
+        overlapStartDate: request.startDate > startDate ? request.startDate : startDate,
+        overlapEndDate: request.endDate < endDate ? request.endDate : endDate,
+      }));
+  }
+
+  public async exportLeaveAvailabilityCsv(
+    workspaceId: string,
+    startDate: string,
+    endDate: string,
+  ): Promise<string> {
+    validateLeaveDates(startDate, endDate);
+    if (this.mode === 'fastapi') {
+      const query = new URLSearchParams({ startDate, endDate });
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/leave-availability.csv?${query}`);
+      if (!res.ok) throw new Error(await res.text());
+      return await res.text();
+    }
+
+    const requests = await this.getLeaveAvailability(workspaceId, startDate, endDate);
+    const escapeCsv = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const rows = requests.map((request) => [
+      request.employeeName,
+      request.departmentId,
+      request.startDate,
+      request.endDate,
+      request.overlapStartDate,
+      request.overlapEndDate,
+      request.status,
+    ].map(escapeCsv).join(','));
+    return ['employee_name,department_id,start_date,end_date,overlap_start_date,overlap_end_date,status', ...rows].join('\r\n');
   }
 
   public async decideLeaveRequest(params: {

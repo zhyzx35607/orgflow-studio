@@ -327,6 +327,25 @@
   color: #b4463d;
 }
 
+.leave-status-cancelled {
+  background: #eef1f5;
+  color: #68778d;
+}
+
+.leave-request-actions {
+  display: flex;
+  min-width: 106px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.leave-cancel-button {
+  min-height: 29px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
 .leave-empty {
   display: flex;
   min-height: 175px;
@@ -522,6 +541,111 @@
   font-size: 12px;
 }
 
+.leave-availability-header {
+  flex-wrap: wrap;
+}
+
+.leave-availability-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(180px, 1fr));
+  gap: 14px;
+  max-width: 620px;
+  margin-bottom: 18px;
+}
+
+.leave-availability-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #34445b;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.leave-availability-controls input {
+  min-height: 39px;
+  padding: 0 10px;
+  border: 1px solid #d6e0eb;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--leave-ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+.leave-availability-days {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.leave-availability-day {
+  min-width: 0;
+  padding: 12px 13px;
+  border: 1px solid var(--leave-border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.leave-availability-date {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #354760;
+  font-size: 12px;
+}
+
+.leave-availability-date span {
+  color: var(--leave-muted);
+  white-space: nowrap;
+}
+
+.leave-availability-day p {
+  margin: 7px 0 0;
+  color: #5b6d83;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.leave-availability-overlaps {
+  margin-top: 22px;
+}
+
+.leave-availability-overlaps h4 {
+  margin: 0 0 10px;
+  color: #354760;
+  font-size: 14px;
+}
+
+.leave-availability-table-wrap {
+  overflow-x: auto;
+}
+
+.leave-availability-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  text-align: left;
+}
+
+.leave-availability-table th,
+.leave-availability-table td {
+  padding: 10px 9px;
+  border-bottom: 1px solid #edf1f5;
+  white-space: nowrap;
+}
+
+.leave-availability-table th {
+  background: #f6f8fb;
+  color: #6c7d93;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.leave-availability-table td {
+  color: #45566c;
+}
+
 .leave-calendar-dot {
   width: 9px;
   height: 9px;
@@ -574,6 +698,11 @@
     grid-row: 1;
   }
 
+  .leave-request-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
   .leave-calendar-day {
     min-height: 68px;
     padding: 4px;
@@ -605,5 +734,10 @@
 
   .leave-month-controls {
     gap: 7px;
+  }
+
+  .leave-availability-controls,
+  .leave-availability-days {
+    grid-template-columns: 1fr;
   }
 }
