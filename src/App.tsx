@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Database,
+  CalendarDays,
   FileSpreadsheet,
   GitPullRequest,
   Layers,
@@ -13,16 +14,18 @@ import { SchemaVersions } from './components/SchemaVersions';
 import { FormStudioView } from './components/FormStudioView';
 import { WorkflowCenterView } from './components/WorkflowCenterView';
 import { WorkspaceDocsView } from './components/WorkspaceDocsView';
+import { LeaveCalendarView } from './components/LeaveCalendarView';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
-import { FormSchema, FormValues, WorkflowDefinition, Workspace } from './types/domain';
+import { FormSchema, FormValues, LeaveRequest, WorkflowDefinition, Workspace } from './types/domain';
 
-type ActiveTab = 'form-studio' | 'workflow-center' | 'workspace-docs' | 'nl-compiler';
+type ActiveTab = 'form-studio' | 'workflow-center' | 'workspace-docs' | 'nl-compiler' | 'leave-calendar';
 
 export const App: React.FC = () => {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [currentWorkspaceId, setCurrentWorkspaceId] = useState<string>('ws_nebula');
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [activeActorId, setActiveActorId] = useState<string>('mem_lin');
   const [activeTab, setActiveTab] = useState<ActiveTab>('form-studio');
   const [gatewayMode, setGatewayMode] = useState<GatewayMode>('local');
@@ -35,10 +38,21 @@ export const App: React.FC = () => {
     setWorkspaces(wsList);
     const snap = await defaultGateway.getWorkspaceSnapshot(wsId);
     setSnapshot(snap);
-    setActiveActorId((prev) =>
-      snap.members.some((m) => m.id === prev) ? prev : (snap.members[0]?.id ?? ''),
+    const selectedActorId = snap.members.some((member) => member.id === activeActorId)
+      ? activeActorId
+      : (snap.members[0]?.id ?? '');
+    setActiveActorId(selectedActorId);
+    const actorRoles = snap.roles.filter((role) =>
+      snap.members.find((member) => member.id === selectedActorId)?.roleIds.includes(role.id),
     );
-  }, []);
+    const isManager = actorRoles.some((role) => role.permissions.includes('ticket:approve') ||
+      role.permissions.includes('org:admin'));
+    setLeaveRequests(await defaultGateway.getLeaveRequests(
+      wsId,
+      selectedActorId || undefined,
+      isManager ? selectedActorId : undefined,
+    ));
+  }, [activeActorId]);
 
   useEffect(() => {
     let mounted = true;
@@ -80,6 +94,10 @@ export const App: React.FC = () => {
 
   const currentActor =
     snapshot.members.find((m) => m.id === activeActorId) ?? snapshot.members[0];
+  const currentActorRoles = snapshot.roles.filter((role) => currentActor?.roleIds.includes(role.id));
+  const currentActorIsManager = currentActorRoles.some((role) =>
+    role.permissions.includes('ticket:approve') || role.permissions.includes('org:admin'),
+  );
   const activeSchema = snapshot.schemas[0];
   const activeWorkflow = snapshot.workflows[0];
 
@@ -149,6 +167,15 @@ export const App: React.FC = () => {
           >
             <Network size={16} /> 组织权限与知识卡片
           </button>
+          <button
+            type="button"
+            className={activeTab === 'leave-calendar' ? 'active' : ''}
+            onClick={() => setActiveTab('leave-calendar')}
+          >
+            <CalendarDays size={16} /> 休假与团队日历
+            {currentActorIsManager && leaveRequests.filter((request) => request.status === 'pending').length > 0 &&
+              <span className="nav-count">{leaveRequests.filter((request) => request.status === 'pending').length}</span>}
+          </button>
         </nav>
 
         <div className="context-controls">
@@ -169,6 +196,7 @@ export const App: React.FC = () => {
           <label className="ctx-select" title="切换当前登录成员角色视角">
             <UserCheck size={14} />
             <select
+              aria-label="当前成员"
               value={currentActor?.id ?? ''}
               onChange={(e) => setActiveActorId(e.target.value)}
             >
@@ -277,6 +305,36 @@ export const App: React.FC = () => {
             onCreateDoc={async (card) => {
               await defaultGateway.createDocCard(currentWorkspaceId, card);
               await refreshWorkspace(currentWorkspaceId);
+            }}
+          />
+        )}
+        {activeTab === 'leave-calendar' && currentActor && (
+          <LeaveCalendarView
+            workspaceId={currentWorkspaceId}
+            members={snapshot.members}
+            departments={snapshot.departments}
+            currentActor={currentActor}
+            requests={leaveRequests}
+            managers={snapshot.members.filter((member) => {
+              const memberRoles = snapshot.roles.filter((role) => member.roleIds.includes(role.id));
+              return memberRoles.some((role) => role.permissions.includes('ticket:approve') ||
+                role.permissions.includes('org:admin'));
+            }).map((member) => member.id)}
+            onSubmit={async (params) => {
+              await defaultGateway.submitLeaveRequest({ workspaceId: currentWorkspaceId, ...params });
+              setLeaveRequests(await defaultGateway.getLeaveRequests(
+                currentWorkspaceId,
+                currentActor?.id,
+                currentActorIsManager ? currentActor?.id : undefined,
+              ));
+            }}
+            onDecide={async (params) => {
+              await defaultGateway.decideLeaveRequest({ workspaceId: currentWorkspaceId, ...params });
+              setLeaveRequests(await defaultGateway.getLeaveRequests(
+                currentWorkspaceId,
+                currentActor?.id,
+                currentActorIsManager ? currentActor?.id : undefined,
+              ));
             }}
           />
         )}

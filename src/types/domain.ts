@@ -228,6 +228,25 @@ export interface WorkspaceMember {
   roleIds: string[];
 }
 
+export type LeaveRequestStatus = 'pending' | 'approved' | 'declined';
+
+export interface LeaveRequest {
+  id: string;
+  workspaceId: string;
+  employeeId: string;
+  employeeName: string;
+  departmentId: string;
+  startDate: string;
+  endDate: string;
+  note: string;
+  status: LeaveRequestStatus;
+  managerId?: string;
+  managerName?: string;
+  decisionNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Workspace {
   id: string;
   code: string;
