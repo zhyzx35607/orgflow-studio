@@ -65,6 +65,7 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceI
   const [filters, setFilters] = useState<DirectoryFilters>({ workspaceId, query: '' });
   const [selectedId, setSelectedId] = useState('');
   const [copied, setCopied] = useState(false);
+  const [shareMessage, setShareMessage] = useState('');
 
   useEffect(() => {
     setFilters({ workspaceId, query: '' });
@@ -103,7 +104,7 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceI
     ? workspaceProfiles.find((profile) => profile.id === selectedProfile.managerId)
     : undefined;
   const siblings = selectedProfile
-    ? workspaceProfiles.filter((profile) =>
+    ? workspaceProfiles.filter((profile) => selectedProfile.managerId &&
       profile.id !== selectedProfile.id && profile.managerId === selectedProfile.managerId,
     )
     : [];
@@ -114,6 +115,7 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceI
   const updateFilter = (key: 'query' | 'team' | 'location' | 'skill', value: string) => {
     setFilters((current) => ({ ...current, [key]: value }));
     setCopied(false);
+    setShareMessage('');
     if (key === 'team' && value) {
       window.location.hash = makeTeamHref(workspaceId, value).slice(1);
     } else if (key === 'team' && !value) {
@@ -124,6 +126,7 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceI
   const openProfile = (profile: TeamDirectoryProfile) => {
     setSelectedId(profile.id);
     setCopied(false);
+    setShareMessage('');
     window.location.hash = makeProfileHref(workspaceId, profile.id).slice(1);
   };
 
@@ -132,10 +135,15 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceI
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      setShareMessage('Link copied');
     } catch {
       window.location.hash = href.slice(1);
+      setShareMessage('Copy is unavailable. Share the URL in your address bar.');
     }
+    window.setTimeout(() => {
+      setCopied(false);
+      setShareMessage('');
+    }, 1800);
   };
 
   const teamShareHref = selectedProfile
@@ -260,10 +268,10 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceI
                   <button className="directory-contact-button" type="button" onClick={() => window.location.href = `mailto:${selectedProfile.email}`}>
                     <Mail size={16} /> Contact teammate
                   </button>
-                  <a className="directory-team-link" href={teamShareHref} onClick={() => { setFilters((current) => ({ ...current, team: selectedProfile.team })); setSelectedId(''); }}>
+                  <a className="directory-team-link" href={teamShareHref} onClick={() => { setFilters({ workspaceId, query: '', team: selectedProfile.team }); setSelectedId(''); }}>
                     <Share2 size={15} /> Share {selectedProfile.team}
                   </a>
-                  {copied && <span className="directory-copy-status" role="status">Link copied</span>}
+                  {shareMessage && <span className="directory-copy-status" role="status">{shareMessage}</span>}
                 </div>
               </section>
 

@@ -61,33 +61,82 @@ async def run_browser_flow(frontend_url: str) -> None:
                 f"{browser_path}: python -m playwright install chromium"
             ) from exc
 
-        page = await browser.new_page()
+        context = await browser.new_context(permissions=["clipboard-read", "clipboard-write"])
+        page = await context.new_page()
+        page.set_default_navigation_timeout(60_000)
         try:
             await page.goto(frontend_url, wait_until="domcontentloaded")
             await page.get_by_role("button", name="Team Directory").click()
             results = page.get_by_role("complementary", name="Search directory")
+
+            await page.get_by_label("Filter by team").select_option("平台研发中心")
+            for name in ("林知夏", "周牧野", "许星河"):
+                await results.get_by_role("button", name=re.compile(name)).wait_for()
+            await page.get_by_label("Filter by location").select_option("苏州")
+            await results.get_by_role("button", name=re.compile("许星河")).wait_for()
+            if await results.get_by_role("button", name=re.compile("林知夏|周牧野")).count():
+                raise RuntimeError("The location filter left non-Suzhou teammates in the results")
+            await page.get_by_label("Filter by skill").select_option("C++")
+            await results.get_by_role("button", name=re.compile("许星河")).wait_for()
+
+            await page.get_by_label("Filter by location").select_option("")
+            await page.get_by_label("Filter by skill").select_option("")
             await page.get_by_role("textbox", name="Search teammates").fill("TypeScript")
             await results.get_by_role("button", name=re.compile("林知夏")).click()
-            await page.get_by_role("region", name="林知夏 profile").wait_for()
-            profile_url = page.url
+            profile = page.get_by_role("region", name="林知夏 profile")
+            await profile.wait_for()
 
-            team_link = page.get_by_role("link", name=re.compile("Share 平台研发中心"))
+            await profile.get_by_role("button", name="Copy profile link").click()
+            share_status = page.get_by_role("status")
+            await share_status.wait_for()
+            if await share_status.inner_text() == "Link copied":
+                profile_url = await page.evaluate("navigator.clipboard.readText()")
+            else:
+                profile_url = page.url
+            if "#directory/ws_nebula/profile/mem_lin" not in profile_url:
+                raise RuntimeError("The copied profile link does not identify the selected profile")
+            await page.goto(profile_url, wait_until="domcontentloaded")
+            await page.get_by_role("region", name="林知夏 profile").wait_for()
+
+            chart = page.get_by_role("region", name="Organization chart")
+            team_link = page.get_by_role("region", name="林知夏 profile").get_by_role(
+                "link", name=re.compile("Share 平台研发中心")
+            )
             if "#directory/ws_nebula/team/" not in (await team_link.get_attribute("href") or ""):
                 raise RuntimeError("The profile does not expose a workspace-scoped team link")
 
-            await page.get_by_role("button", name=re.compile("周牧野")).click()
+            await chart.get_by_role("button", name=re.compile("周牧野")).click()
             await page.get_by_role("heading", name="周牧野", level=3).wait_for()
-            await results.get_by_role("button", name=re.compile("林知夏")).click()
-            await page.get_by_role("button", name=re.compile("韩雨辰")).click()
-            await page.get_by_role("heading", name="韩雨辰", level=3).wait_for()
+            chart = page.get_by_role("region", name="Organization chart")
+            await chart.get_by_role("button", name=re.compile("林知夏")).click()
+            await page.get_by_role("heading", name="林知夏", level=3).wait_for()
+            chart = page.get_by_role("region", name="Organization chart")
+            await chart.get_by_role("button", name=re.compile("许星河")).click()
+            await page.get_by_role("heading", name="许星河", level=3).wait_for()
+            chart = page.get_by_role("region", name="Organization chart")
+            await chart.get_by_role("button", name=re.compile("周牧野")).click()
+            await page.get_by_role("heading", name="周牧野", level=3).wait_for()
 
-            await page.get_by_role("link", name=re.compile("Share 平台研发中心")).click()
-            await page.get_by_label("Filter by team").select_option("平台研发中心")
-            await results.get_by_role("button", name=re.compile("林知夏")).wait_for()
+            chart = page.get_by_role("region", name="Organization chart")
+            await chart.get_by_role("button", name=re.compile("林知夏")).click()
+            await page.get_by_role("heading", name="林知夏", level=3).wait_for()
+            await page.get_by_role("region", name="林知夏 profile").get_by_role(
+                "link", name=re.compile("Share 平台研发中心")
+            ).click()
+            team_url = page.url
+            if "#directory/ws_nebula/team/" not in team_url:
+                raise RuntimeError("Opening the shared team link did not update the directory URL")
+            for name in ("林知夏", "周牧野", "许星河"):
+                await results.get_by_role("button", name=re.compile(name)).wait_for()
+            await page.goto(frontend_url, wait_until="domcontentloaded")
+            await page.goto(team_url, wait_until="domcontentloaded")
+            for name in ("林知夏", "周牧野", "许星河"):
+                await results.get_by_role("button", name=re.compile(name)).wait_for()
             await page.goto(profile_url, wait_until="domcontentloaded")
             await page.get_by_role("region", name="林知夏 profile").wait_for()
         finally:
             await page.close()
+            await context.close()
             await browser.close()
 
 
@@ -127,7 +176,7 @@ def main() -> int:
         web_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(web_url, web_process, web_log)
         asyncio.run(run_browser_flow(web_url))
-        print("Verified TypeScript search, profile, manager, direct-report, and team-link navigation.")
+        print("Verified team/location/skill filters, copied profile/team URLs, and manager/peer/report navigation.")
         return 0
     except Exception as exc:  # noqa: BLE001 - report browser and startup failures as a smoke-test result
         print(f"Team directory browser smoke failed: {exc}", file=sys.stderr)

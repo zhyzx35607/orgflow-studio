@@ -323,11 +323,12 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     const content = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//OrgFlow Studio//Team Leave//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].join('\r\n');
     const file = new Blob([content], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(file);
+    const revokeObjectURL = URL.revokeObjectURL?.bind(URL);
     const link = document.createElement('a');
     link.href = url;
     link.download = 'team-leave.ics';
     link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (revokeObjectURL) window.setTimeout(() => revokeObjectURL(url), 1000);
     onExport?.();
   };
 

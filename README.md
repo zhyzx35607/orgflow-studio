@@ -172,7 +172,7 @@ npm run build
 # 后端 API 集成测试 (Pytest: 多租户隔离、Schema 版本化、会签/路由/退回/转交/审计 版本、租户隔离与会签集成测试)
 pytest backend/tests -v
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/team_time_off examples/team_time_off
+ruff check orgflow_studio/team_time_off orgflow_studio/team_directory examples/team_time_off
 python -m backend.benchmarks.workflow_sim
 
 # Meeting Actions, using a temporary SQLite application database

@@ -19,7 +19,7 @@ import { WorkspaceDocsView } from './components/WorkspaceDocsView';
 import { MeetingActionsView } from './components/MeetingActionsView';
 import { LeaveCalendarView } from './components/LeaveCalendarView';
 import { TeamDirectoryView } from './components/TeamDirectoryView';
-import { teamDirectoryProfiles } from './data/teamDirectory';
+import { createTeamDirectoryProfiles } from './data/teamDirectory';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
 import { FormSchema, FormValues, LeaveRequest, WorkflowDefinition, Workspace } from './types/domain';
@@ -136,6 +136,7 @@ export const App: React.FC = () => {
   const currentActorIsManager = currentActorRoles.some((role) =>
     role.permissions.includes('ticket:approve') || role.permissions.includes('org:admin'),
   );
+  const directoryProfiles = createTeamDirectoryProfiles(snapshot.members, snapshot.departments);
   const activeSchema = snapshot.schemas[0];
   const activeWorkflow = snapshot.workflows[0];
 
@@ -396,7 +397,7 @@ export const App: React.FC = () => {
         {activeTab === 'team-directory' && (
           <TeamDirectoryView
             workspaceId={currentWorkspaceId}
-            profiles={teamDirectoryProfiles}
+            profiles={directoryProfiles}
           />
         )}
       </main>
