@@ -63,4 +63,28 @@ it('runs the seeded employee-to-manager flow through the app and downloads the a
   expect(calendar).toContain(`DTSTART;VALUE=DATE:${start.replace(/-/g, '')}`);
   expect(calendar).toContain(`DTEND;VALUE=DATE:${tomorrow(end).replace(/-/g, '')}`);
   expect(calendar).toContain('SUMMARY:许星河 休假');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Date range availability' }));
+  fireEvent.change(screen.getByLabelText('Availability start date'), { target: { value: start } });
+  fireEvent.change(screen.getByLabelText('Availability end date'), { target: { value: end } });
+  await screen.findByRole('row', { name: /许星河/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Export availability CSV' }));
+  await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(2));
+  const csvBlob = createObjectURL.mock.calls[1][0] as Blob;
+  const csv = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(csvBlob);
+  });
+  expect(csv).toContain('employee,department,startDate,endDate,inclusiveDays');
+  expect(csv).toContain('许星河');
+  expect(csv).not.toContain('Team demo');
+
+  fireEvent.click(screen.getByRole('button', { name: 'My requests' }));
+  fireEvent.click(await screen.findByRole('button', { name: '取消休假' }));
+  await screen.findByText('申请已取消。');
+  expect(screen.getByText('已取消')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Team calendar' }));
+  expect(screen.queryByTitle(`许星河 · ${start} 至 ${end}`)).toBeNull();
 }, 20000);

@@ -74,7 +74,7 @@ async def select_member(page: Any, member_id: str) -> None:
 
 
 async def connect_as(page: Any, member_id: str) -> None:
-    if page.locator(".gateway-switch select").input_value() != "fastapi":
+    if await page.locator(".gateway-switch select").input_value() != "fastapi":
         async with page.expect_response("**/api/workspaces/ws_nebula/snapshot"):
             await page.locator(".gateway-switch select").select_option("fastapi")
     await select_member(page, member_id)
@@ -137,7 +137,11 @@ async def run_browser_flow(frontend_url: str) -> tuple[str, dict[str, str]]:
                 if row["startDate"] == start_date.isoformat() and row["endDate"] == end_date.isoformat()
             )
             assert request["status"] == "pending", request
-            await employee_page.get_by_text("待审批", exact=True).wait_for()
+            try:
+                await employee_page.get_by_text("待审批", exact=True).wait_for(timeout=10_000)
+            except Exception as exc:
+                body_text = await employee_page.locator("body").inner_text()
+                raise RuntimeError(f"Pending request is persisted but missing from employee view: {body_text[:1200]}") from exc
 
             await select_member(manager_page, DEMO_EMPLOYEE_ID)
             await select_member(manager_page, DEMO_MANAGER_ID)
@@ -159,7 +163,7 @@ async def run_browser_flow(frontend_url: str) -> tuple[str, dict[str, str]]:
             await employee_page.get_by_role("button", name="My requests").click()
             await employee_page.get_by_text("已批准", exact=True).wait_for()
 
-            await manager_page.get_by_role("button", name="Team calendar").click()
+            await manager_page.get_by_role("button", name="Team calendar", exact=True).click()
             await manager_page.get_by_role("button", name="下个月").click()
             await manager_page.locator(".leave-calendar-event").filter(has_text="许星河").first.wait_for()
 
@@ -198,7 +202,7 @@ async def run_browser_flow(frontend_url: str) -> tuple[str, dict[str, str]]:
 
             await select_member(manager_page, DEMO_EMPLOYEE_ID)
             await select_member(manager_page, DEMO_MANAGER_ID)
-            await manager_page.get_by_role("button", name="Team calendar").click()
+            await manager_page.get_by_role("button", name="Team calendar", exact=True).click()
             if await manager_page.locator(".leave-calendar-event").filter(has_text="许星河").count():
                 raise RuntimeError("Cancelled time off remains visible on the shared team calendar")
 

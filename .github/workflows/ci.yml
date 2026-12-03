@@ -35,6 +35,7 @@ jobs:
           pip install -r backend/requirements.txt
           pip install ruff
       - run: ruff check backend --ignore B008,B023,TRY004,F841
+      - run: ruff check orgflow_studio/team_time_off examples/team_time_off
       - name: Run pytest
         run: pytest backend/tests -v
       - name: Run Meeting Actions persistence and export tests
@@ -92,10 +93,36 @@ jobs:
       - name: Run workflow simulation
         run: python -m backend.benchmarks.workflow_sim
 
+  time-off:
+    name: Time Off Browser Smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install application and browser dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+          npm ci
+      - name: Install Chromium for the browser smoke
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
+        run: python -m playwright install --with-deps chromium
+      - name: Exercise employee and manager time-off flows
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
+        run: python examples/team_time_off/smoke.py
+
   pages:
     name: Deploy GitHub Pages demo
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [frontend, backend]
+    needs: [frontend, backend, time-off]
     permissions:
       contents: read
       pages: write
