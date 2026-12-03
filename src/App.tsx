@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Sparkles,
   UserCheck,
+  UsersRound,
 } from 'lucide-react';
 import { SchemaVersions } from './components/SchemaVersions';
 import { FormStudioView } from './components/FormStudioView';
@@ -17,19 +18,37 @@ import { WorkflowCenterView } from './components/WorkflowCenterView';
 import { WorkspaceDocsView } from './components/WorkspaceDocsView';
 import { MeetingActionsView } from './components/MeetingActionsView';
 import { LeaveCalendarView } from './components/LeaveCalendarView';
+import { TeamDirectoryView } from './components/TeamDirectoryView';
+import { createTeamDirectoryProfiles } from './data/teamDirectory';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
 import { FormSchema, FormValues, LeaveRequest, WorkflowDefinition, Workspace } from './types/domain';
 
-type ActiveTab = 'form-studio' | 'workflow-center' | 'meeting-actions' | 'workspace-docs' | 'nl-compiler' | 'leave-calendar';
+type ActiveTab =
+  | 'form-studio'
+  | 'workflow-center'
+  | 'meeting-actions'
+  | 'workspace-docs'
+  | 'nl-compiler'
+  | 'leave-calendar'
+  | 'team-directory';
+
+const directoryWorkspaceFromHash = () => {
+  const match = window.location.hash.match(/^#directory\/([^/]+)/);
+  return match?.[1] ?? null;
+};
 
 export const App: React.FC = () => {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [currentWorkspaceId, setCurrentWorkspaceId] = useState<string>('ws_nebula');
+  const [currentWorkspaceId, setCurrentWorkspaceId] = useState<string>(() =>
+    directoryWorkspaceFromHash() ?? 'ws_nebula',
+  );
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [activeActorId, setActiveActorId] = useState<string>('mem_lin');
-  const [activeTab, setActiveTab] = useState<ActiveTab>('form-studio');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
+  );
   const [gatewayMode, setGatewayMode] = useState<GatewayMode>('local');
   const [backendAvailable, setBackendAvailable] = useState<boolean>(false);
   const [compilerDraft, setCompilerDraft] = useState<any>(null);
@@ -78,6 +97,17 @@ export const App: React.FC = () => {
     };
   }, [currentWorkspaceId, refreshWorkspace]);
 
+  useEffect(() => {
+    const openDirectoryFromHash = () => {
+      if (window.location.hash.startsWith('#directory/')) {
+        setCurrentWorkspaceId(directoryWorkspaceFromHash() ?? 'ws_nebula');
+        setActiveTab('team-directory');
+      }
+    };
+    window.addEventListener('hashchange', openDirectoryFromHash);
+    return () => window.removeEventListener('hashchange', openDirectoryFromHash);
+  }, []);
+
   const handleToggleGateway = async (nextMode: GatewayMode) => {
     if (nextMode === 'fastapi') {
       const ok = await defaultGateway.probeBackend();
@@ -109,6 +139,7 @@ export const App: React.FC = () => {
   const currentActorIsManager = currentActorRoles.some((role) =>
     role.permissions.includes('ticket:approve') || role.permissions.includes('org:admin'),
   );
+  const directoryProfiles = createTeamDirectoryProfiles(snapshot.members, snapshot.departments);
   const activeSchema = snapshot.schemas[0];
   const activeWorkflow = snapshot.workflows[0];
 
@@ -193,6 +224,13 @@ export const App: React.FC = () => {
             <CalendarDays size={16} /> 休假与团队日历
             {currentActorIsManager && leaveRequests.filter((request) => request.status === 'pending').length > 0 &&
               <span className="nav-count">{leaveRequests.filter((request) => request.status === 'pending').length}</span>}
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'team-directory' ? 'active' : ''}
+            onClick={() => setActiveTab('team-directory')}
+          >
+            <UsersRound size={16} /> Team Directory
           </button>
         </nav>
 
@@ -358,6 +396,12 @@ export const App: React.FC = () => {
             onLoadAvailability={loadLeaveAvailability}
             onExportAvailability={exportLeaveAvailability}
             onExportCalendar={exportLeaveCalendar}
+          />
+        )}
+        {activeTab === 'team-directory' && (
+          <TeamDirectoryView
+            workspaceId={currentWorkspaceId}
+            profiles={directoryProfiles}
           />
         )}
       </main>

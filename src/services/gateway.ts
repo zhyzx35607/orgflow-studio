@@ -732,6 +732,16 @@ export class OrgFlowGateway {
     if (!request || request.employeeId !== params.employeeId) {
       throw new Error('Leave request not found for this employee.');
     }
+    const bundle = loadLocalBundle();
+    const employee = bundle.members.find((member) =>
+      member.id === params.employeeId && member.workspaceId === params.workspaceId,
+    );
+    const permissions = new Set(bundle.roles
+      .filter((role) => role.workspaceId === params.workspaceId && employee?.roleIds.includes(role.id))
+      .flatMap((role) => role.permissions));
+    if (!employee || (!permissions.has('ticket:submit') && !permissions.has('org:admin'))) {
+      throw new Error('Employee cannot cancel leave requests in this workspace.');
+    }
     if (request.status !== 'pending' && request.status !== 'approved') {
       throw new Error('Only pending or approved leave requests can be cancelled.');
     }
@@ -782,17 +792,24 @@ export class OrgFlowGateway {
     }
 
     const requests = await this.getLeaveAvailability(workspaceId, startDate, endDate);
-    const escapeCsv = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const bundle = loadLocalBundle();
+    const departmentNames = new Map(
+      bundle.departments
+        .filter((department) => department.workspaceId === workspaceId)
+        .map((department) => [department.id, department.name]),
+    );
+    const escapeCsv = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
     const rows = requests.map((request) => [
       request.employeeName,
-      request.departmentId,
+      departmentNames.get(request.departmentId) ?? '',
       request.startDate,
       request.endDate,
+      Math.round((Date.parse(`${request.endDate}T00:00:00Z`) - Date.parse(`${request.startDate}T00:00:00Z`)) / 86400000) + 1,
       request.overlapStartDate,
       request.overlapEndDate,
       request.status,
     ].map(escapeCsv).join(','));
-    return ['employee_name,department_id,start_date,end_date,overlap_start_date,overlap_end_date,status', ...rows].join('\r\n');
+    return ['employee,department,startDate,endDate,inclusiveDays,overlapStartDate,overlapEndDate,status', ...rows].join('\r\n');
   }
 
   public async exportLeaveCalendar(

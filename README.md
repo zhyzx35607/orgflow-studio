@@ -125,6 +125,23 @@ python examples/team_time_off/smoke.py
 
 Smoke 脚本启动使用临时 SQLite 数据库的 FastAPI 服务和 Vite，分别以现有员工与经理身份提交半天申请、完成审批、重新打开团队日历并下载核对匹配的 ICS 事件，随后验证员工取消记录。退出时会清理临时数据库和服务进程。
 
+### 团队目录与组织架构
+
+在 Orgflow Studio 中打开 **Team Directory**，搜索 `TypeScript` 可找到林知夏。员工资料展示职位、团队、地点、技能、联系偏好和经理关系。资料卡中的组织架构支持打开经理、同级成员和直接下属，团队链接可分享并还原团队筛选。
+
+安装 Playwright 依赖与 Chromium 后，可在真实浏览器中运行搜索、打开资料、导航至经理和直接下属、打开团队分享链接的流程。
+
+```bash
+mkdir -p .tmp
+export TMPDIR="$PWD/.tmp"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+PIP_CACHE_DIR="$TMPDIR/pip-cache" python -m pip install -r examples/team_time_off/requirements.txt
+npm_config_cache="$TMPDIR/npm-cache" npm ci
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright install chromium
+python -m orgflow_studio.team_directory.smoke
+```
+
 ### 方式三：启动完整前后端（FastAPI + SQLite 持久化）
 
 ```bash
@@ -155,7 +172,7 @@ npm run build
 # 后端 API 集成测试 (Pytest: 多租户隔离、Schema 版本化、会签/路由/退回/转交/审计 版本、租户隔离与会签集成测试)
 pytest backend/tests -v
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/team_time_off examples/team_time_off
+ruff check orgflow_studio/team_time_off orgflow_studio/team_directory examples/team_time_off
 python -m backend.benchmarks.workflow_sim
 
 # Meeting Actions, using a temporary SQLite application database

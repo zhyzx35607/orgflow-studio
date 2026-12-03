@@ -1,11 +1,13 @@
 # Dependencies
 node_modules/
 .pnpm-store/
+.npm-cache/
 
 # Build output
 dist/
 dist-ssr/
 coverage/
+.tmp/
 
 # Python backend
 backend/.venv/
@@ -14,6 +16,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
+.ruff_cache/
 *.sqlite3
 *.db
 backend/data/

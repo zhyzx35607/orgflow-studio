@@ -422,6 +422,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
   const downloadCalendar = (content: string) => {
     const file = new Blob([content], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(file);
+    const revokeObjectURL = URL.revokeObjectURL?.bind(URL);
     const link = document.createElement('a');
     link.href = url;
     link.download = 'team-leave.ics';
