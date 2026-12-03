@@ -881,6 +881,111 @@ def create_app(db_path: str | None = None) -> FastAPI:
         db.commit()
         return doc
 
+    @app.get("/api/workspaces/{ws_id}/leave-requests")
+    def list_leave_requests(
+        ws_id: str,
+        employee_id: str | None = Query(default=None, alias="employeeId"),
+        manager_id: str | None = Query(default=None, alias="managerId"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict[str, Any]]:
+        ensure_workspace(ws_id, db)
+        if employee_id:
+            get_member_in_workspace(employee_id, ws_id, db)
+            rows = db.execute(
+                "SELECT payload_json FROM leave_requests WHERE workspace_id = ? AND employee_id = ? ORDER BY created_at DESC",
+                (ws_id, employee_id),
+            ).fetchall()
+        elif manager_id:
+            verify_permission(manager_id, ws_id, "ticket:approve", db)
+            rows = db.execute(
+                "SELECT payload_json FROM leave_requests WHERE workspace_id = ? ORDER BY created_at DESC",
+                (ws_id,),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT payload_json FROM leave_requests WHERE workspace_id = ? AND json_extract(payload_json, '$.status') = 'approved' ORDER BY created_at DESC",
+                (ws_id,),
+            ).fetchall()
+        return [json.loads(row["payload_json"]) for row in rows]
+
+    @app.post("/api/workspaces/{ws_id}/leave-requests", status_code=201)
+    def create_leave_request(
+        ws_id: str,
+        body: CreateLeaveRequestPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        if body.startDate > body.endDate:
+            raise HTTPException(422, detail="startDate must be on or before endDate")
+        if not body.note.strip():
+            raise HTTPException(422, detail="note is required")
+        employee = get_member_in_workspace(body.employeeId, ws_id, db)
+        verify_permission(body.employeeId, ws_id, "ticket:submit", db)
+        now = utc_now_iso()
+        request = {
+            "id": f"leave_{uuid.uuid4().hex[:10]}",
+            "workspaceId": ws_id,
+            "employeeId": employee["id"],
+            "employeeName": employee["name"],
+            "departmentId": employee["departmentId"],
+            "startDate": body.startDate.isoformat(),
+            "endDate": body.endDate.isoformat(),
+            "inclusiveDays": (body.endDate - body.startDate).days + 1,
+            "note": body.note.strip(),
+            "status": "pending",
+            "decisionNote": "",
+            "createdAt": now,
+            "updatedAt": now,
+        }
+        db.execute(
+            "INSERT INTO leave_requests (id, workspace_id, employee_id, start_date, end_date, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                request["id"], ws_id, employee["id"], request["startDate"],
+                request["endDate"], json.dumps(request, ensure_ascii=False), now, now,
+            ),
+        )
+        db.commit()
+        return request
+
+    @app.post("/api/workspaces/{ws_id}/leave-requests/{request_id}/decision")
+    def decide_leave_request(
+        ws_id: str,
+        request_id: str,
+        body: LeaveDecisionPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        manager = get_member_in_workspace(body.managerId, ws_id, db)
+        verify_permission(body.managerId, ws_id, "ticket:approve", db)
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT payload_json FROM leave_requests WHERE id = ? AND workspace_id = ?",
+            (request_id, ws_id),
+        ).fetchone()
+        if not row:
+            db.rollback()
+            raise HTTPException(404, detail="Leave request not found in workspace")
+        request = json.loads(row["payload_json"])
+        if request["status"] != "pending":
+            db.rollback()
+            raise HTTPException(409, detail="Leave request has already been decided")
+        if not body.decisionNote.strip():
+            db.rollback()
+            raise HTTPException(422, detail="decisionNote is required")
+        request.update(
+            status=body.decision,
+            managerId=manager["id"],
+            managerName=manager["name"],
+            decisionNote=body.decisionNote.strip(),
+            updatedAt=utc_now_iso(),
+        )
+        db.execute(
+            "UPDATE leave_requests SET payload_json = ?, updated_at = ? WHERE id = ? AND workspace_id = ?",
+            (json.dumps(request, ensure_ascii=False), request["updatedAt"], request_id, ws_id),
+        )
+        db.commit()
+        return request
+
     frontend = Path(__file__).resolve().parents[2] / "frontend"
     if frontend.is_dir():
         app.mount("/", StaticFiles(directory=frontend, html=True), name="studio")

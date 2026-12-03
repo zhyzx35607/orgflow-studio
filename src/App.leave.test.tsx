@@ -1,0 +1,66 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { App } from './App';
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const today = () => {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
+
+const tomorrow = (value: string) => {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(year, month - 1, day + 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
+
+it('runs the seeded employee-to-manager flow through the app and downloads the approved event', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline demo')));
+  render(<App />);
+  await screen.findByRole('button', { name: /休假与团队日历/ });
+  fireEvent.click(screen.getByRole('button', { name: /休假与团队日历/ }));
+
+  const start = today();
+  const end = tomorrow(start);
+  fireEvent.change(screen.getByLabelText('当前成员'), { target: { value: 'mem_xu' } });
+  fireEvent.change(screen.getByLabelText('Start date'), { target: { value: start } });
+  fireEvent.change(screen.getByLabelText('End date'), { target: { value: end } });
+  fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Team demo' } });
+  fireEvent.click(screen.getByRole('button', { name: '提交申请' }));
+  await screen.findByText(/申请已提交/);
+
+  fireEvent.change(screen.getByLabelText('当前成员'), { target: { value: 'mem_zhou' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Manager inbox' }));
+  await screen.findByText('许星河');
+  fireEvent.change(screen.getByLabelText('Decision note'), { target: { value: 'Coverage confirmed.' } });
+  fireEvent.click(screen.getByRole('button', { name: '批准' }));
+  await screen.findByText('申请已批准。');
+
+  fireEvent.change(screen.getByLabelText('当前成员'), { target: { value: 'mem_xu' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'My requests' }));
+  await waitFor(() => expect(screen.getByText('已批准')).toBeTruthy());
+  expect(screen.getByText('Coverage confirmed.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Team calendar' }));
+  expect(screen.getAllByTitle(`许星河 · ${start} 至 ${end}`)).toHaveLength(2);
+
+  const createObjectURL = vi.fn((_blob: Blob) => 'blob:team-leave');
+  vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() });
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  fireEvent.click(screen.getByRole('button', { name: 'Export team calendar' }));
+  const blob = createObjectURL.mock.calls[0][0] as Blob;
+  const calendar = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+  expect(calendar).toContain(`DTSTART;VALUE=DATE:${start.replace(/-/g, '')}`);
+  expect(calendar).toContain(`DTEND;VALUE=DATE:${tomorrow(end).replace(/-/g, '')}`);
+  expect(calendar).toContain('SUMMARY:许星河 休假');
+}, 20000);

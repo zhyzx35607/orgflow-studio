@@ -614,6 +614,125 @@ export class OrgFlowGateway {
     return updated;
   }
 
+  public async getLeaveRequests(
+    workspaceId: string,
+    employeeId?: string,
+    managerId?: string,
+  ): Promise<LeaveRequest[]> {
+    if (this.mode === 'fastapi') {
+      const urls = [
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/leave-requests`,
+        ...(employeeId ? [`${this.apiBaseUrl}/workspaces/${workspaceId}/leave-requests?employeeId=${encodeURIComponent(employeeId)}`] : []),
+        ...(managerId ? [`${this.apiBaseUrl}/workspaces/${workspaceId}/leave-requests?managerId=${encodeURIComponent(managerId)}`] : []),
+      ];
+      const results = await Promise.all(urls.map(async (url) => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('Failed to load leave requests');
+        return await res.json() as LeaveRequest[];
+      }));
+      return [...new Map(results.flat().map((request) => [request.id, request])).values()]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    }
+    const requests = JSON.parse(localStorage.getItem(LEAVE_STORAGE_KEY) ?? '[]') as LeaveRequest[];
+    return requests.filter((request) => request.workspaceId === workspaceId &&
+      (managerId || request.status === 'approved' || request.employeeId === employeeId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public async submitLeaveRequest(params: {
+    workspaceId: string;
+    employeeId: string;
+    startDate: string;
+    endDate: string;
+    note: string;
+  }): Promise<LeaveRequest> {
+    validateLeaveDates(params.startDate, params.endDate);
+    if (!params.note.trim()) throw new Error('Add a note for your manager.');
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${params.workspaceId}/leave-requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return (await res.json()) as LeaveRequest;
+    }
+
+    const bundle = loadLocalBundle();
+    const employee = bundle.members.find((member) =>
+      member.id === params.employeeId && member.workspaceId === params.workspaceId,
+    );
+    const roles = bundle.roles.filter((role) => role.workspaceId === params.workspaceId);
+    const permissions = new Set(roles.filter((role) => employee?.roleIds.includes(role.id))
+      .flatMap((role) => role.permissions));
+    if (!employee || (!permissions.has('ticket:submit') && !permissions.has('org:admin'))) {
+      throw new Error('Employee cannot submit leave requests in this workspace.');
+    }
+    const requests = JSON.parse(localStorage.getItem(LEAVE_STORAGE_KEY) ?? '[]') as LeaveRequest[];
+    const now = new Date().toISOString();
+    const created: LeaveRequest = {
+      ...params,
+      id: `leave_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      employeeName: employee.name,
+      departmentId: employee.departmentId,
+      status: 'pending',
+      createdAt: now,
+      updatedAt: now,
+    };
+    localStorage.setItem(LEAVE_STORAGE_KEY, JSON.stringify([created, ...requests]));
+    return created;
+  }
+
+  public async decideLeaveRequest(params: {
+    workspaceId: string;
+    requestId: string;
+    managerId: string;
+    decision: 'approved' | 'declined';
+    decisionNote: string;
+  }): Promise<LeaveRequest> {
+    if (!params.decisionNote.trim()) throw new Error('Add a decision note for the employee.');
+    if (this.mode === 'fastapi') {
+      const res = await fetch(
+        `${this.apiBaseUrl}/workspaces/${params.workspaceId}/leave-requests/${params.requestId}/decision`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(params),
+        },
+      );
+      if (!res.ok) throw new Error(await res.text());
+      return (await res.json()) as LeaveRequest;
+    }
+
+    const bundle = loadLocalBundle();
+    const manager = bundle.members.find((member) =>
+      member.id === params.managerId && member.workspaceId === params.workspaceId,
+    );
+    const roles = bundle.roles.filter((role) => role.workspaceId === params.workspaceId);
+    const permissions = new Set(roles.filter((role) => manager?.roleIds.includes(role.id))
+      .flatMap((role) => role.permissions));
+    if (!manager || (!permissions.has('ticket:approve') && !permissions.has('org:admin'))) {
+      throw new Error('Only a manager can decide leave requests.');
+    }
+    const requests = JSON.parse(localStorage.getItem(LEAVE_STORAGE_KEY) ?? '[]') as LeaveRequest[];
+    const request = requests.find((item) =>
+      item.id === params.requestId && item.workspaceId === params.workspaceId,
+    );
+    if (!request || request.status !== 'pending') throw new Error('Pending leave request not found.');
+    const updated: LeaveRequest = {
+      ...request,
+      status: params.decision,
+      managerId: manager.id,
+      managerName: manager.name,
+      decisionNote: params.decisionNote.trim(),
+      updatedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(LEAVE_STORAGE_KEY, JSON.stringify(
+      requests.map((item) => item.id === updated.id ? updated : item),
+    ));
+    return updated;
+  }
+
   public async createDocCard(
     workspaceId: string,
     card: Omit<KnowledgeDocCard, 'id' | 'workspaceId' | 'updatedAt'>,
