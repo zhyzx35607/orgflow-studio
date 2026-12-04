@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultSeedBundle } from './seedData';
-import { createTeamDirectoryProfiles, filterDirectoryProfiles, getDirectoryOptions } from './teamDirectory';
+import {
+  createTeamDirectoryProfiles,
+  filterDirectoryProfiles,
+  getDirectoryOptions,
+  saveSchedulingPreferences,
+} from './teamDirectory';
 
 const seed = createDefaultSeedBundle();
 const profiles = createTeamDirectoryProfiles(seed.members, seed.departments);
@@ -36,5 +41,24 @@ describe('team directory filtering', () => {
     expect(options.locations).toEqual(['上海']);
     expect(options.skills).toContain('Genomics');
     expect(options.skills).not.toContain('Kubernetes');
+  });
+
+  it('defaults to a weekday schedule and reloads saved timezone preferences', () => {
+    const lin = profiles.find((profile) => profile.id === 'mem_lin');
+    expect(lin?.timezone).toBe('Asia/Shanghai');
+    expect(lin?.workingHours.filter((hours) => hours.enabled).map((hours) => hours.dayOfWeek))
+      .toEqual([1, 2, 3, 4, 5]);
+
+    saveSchedulingPreferences('ws_nebula', 'mem_lin', {
+      timezone: 'Europe/London',
+      workingHours: [{ dayOfWeek: 1, startTime: '22:00', endTime: '02:00', enabled: true }],
+    });
+    const saved = createTeamDirectoryProfiles(seed.members, seed.departments)
+      .find((profile) => profile.id === 'mem_lin');
+    expect(saved).toMatchObject({ timezone: 'Europe/London' });
+    expect(saved?.workingHours[0]).toEqual({
+      dayOfWeek: 1, startTime: '22:00', endTime: '02:00', enabled: true,
+    });
+    localStorage.removeItem('orgflow.directory.scheduling-preferences');
   });
 });

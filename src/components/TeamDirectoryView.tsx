@@ -5,6 +5,7 @@ import {
   BriefcaseBusiness,
   Building2,
   Check,
+  Clock3,
   Mail,
   MapPin,
   Network,
@@ -16,7 +17,9 @@ import {
   DirectoryFilters,
   filterDirectoryProfiles,
   getDirectoryOptions,
+  saveSchedulingPreferences,
   TeamDirectoryProfile,
+  WeeklyWorkingHour,
 } from '../data/teamDirectory';
 import './TeamDirectoryView.css';
 
@@ -56,6 +59,17 @@ function initials(name: string): string {
   return Array.from(name).slice(0, 2).join('');
 }
 
+const weekdayLabels = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function defaultWeeklyHours(): WeeklyWorkingHour[] {
+  return weekdayLabels.map((_, dayOfWeek) => ({
+    dayOfWeek,
+    startTime: '09:00',
+    endTime: '17:00',
+    enabled: dayOfWeek >= 1 && dayOfWeek <= 5,
+  }));
+}
+
 export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceId, profiles }) => {
   const workspaceProfiles = useMemo(
     () => profiles.filter((profile) => profile.workspaceId === workspaceId),
@@ -66,6 +80,9 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceI
   const [selectedId, setSelectedId] = useState('');
   const [copied, setCopied] = useState(false);
   const [shareMessage, setShareMessage] = useState('');
+  const [timezone, setTimezone] = useState('Asia/Shanghai');
+  const [workingHours, setWorkingHours] = useState<WeeklyWorkingHour[]>(defaultWeeklyHours);
+  const [preferenceMessage, setPreferenceMessage] = useState('');
 
   useEffect(() => {
     setFilters({ workspaceId, query: '' });
@@ -100,6 +117,36 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceI
     [workspaceProfiles, filters, workspaceId],
   );
   const selectedProfile = workspaceProfiles.find((profile) => profile.id === selectedId);
+
+  useEffect(() => {
+    if (!selectedProfile) return;
+    setTimezone(selectedProfile.timezone);
+    setWorkingHours(selectedProfile.workingHours.map((hours) => ({ ...hours })));
+    setPreferenceMessage('');
+  }, [selectedProfile?.id, selectedProfile?.timezone, selectedProfile?.workingHours]);
+
+  const updateWorkingHours = (dayOfWeek: number, changes: Partial<WeeklyWorkingHour>) => {
+    setWorkingHours((current) => current.map((hours) => hours.dayOfWeek === dayOfWeek
+      ? { ...hours, ...changes }
+      : hours));
+    setPreferenceMessage('');
+  };
+
+  const saveProfileScheduling = () => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: timezone }).format();
+    } catch {
+      setPreferenceMessage('Enter a valid IANA timezone, such as Europe/London.');
+      return;
+    }
+    if (!selectedProfile) return;
+    if (workingHours.some((hours) => hours.enabled && (!hours.startTime || !hours.endTime))) {
+      setPreferenceMessage('Set both hours or mark the day as off.');
+      return;
+    }
+    saveSchedulingPreferences(workspaceId, selectedProfile.id, { timezone, workingHours });
+    setPreferenceMessage('Scheduling preferences saved.');
+  };
   const manager = selectedProfile?.managerId
     ? workspaceProfiles.find((profile) => profile.id === selectedProfile.managerId)
     : undefined;
@@ -263,6 +310,61 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceI
                 <div className="directory-profile-section directory-contact-preferences">
                   <h4>Contact preferences</h4>
                   <p>{selectedProfile.contactPreferences.join(' · ')}</p>
+                </div>
+                <div className="directory-profile-section directory-scheduling-preferences">
+                  <div className="directory-scheduling-heading">
+                    <div><Clock3 size={16} /><h4>Scheduling preferences</h4></div>
+                    <span>Used to suggest working-hour matches</span>
+                  </div>
+                  <label className="directory-timezone-field">
+                    <span>Timezone</span>
+                    <input
+                      aria-label="Timezone"
+                      value={timezone}
+                      onChange={(event) => { setTimezone(event.target.value); setPreferenceMessage(''); }}
+                      placeholder="Asia/Shanghai"
+                    />
+                  </label>
+                  <div className="directory-working-hours" aria-label="Weekly working hours">
+                    {weekdayLabels.map((day, dayOfWeek) => {
+                      const hours = workingHours.find((entry) => entry.dayOfWeek === dayOfWeek)
+                        ?? { dayOfWeek, startTime: '09:00', endTime: '17:00', enabled: false };
+                      return (
+                        <div className="directory-working-day" key={day}>
+                          <label className="directory-working-day-name">
+                            <input
+                              aria-label={`${day} working day`}
+                              type="checkbox"
+                              checked={hours.enabled}
+                              onChange={(event) => updateWorkingHours(dayOfWeek, { enabled: event.target.checked })}
+                            />
+                            <span>{day}</span>
+                          </label>
+                          <input
+                            aria-label={`${day} workday start`}
+                            type="time"
+                            value={hours.startTime}
+                            disabled={!hours.enabled}
+                            onChange={(event) => updateWorkingHours(dayOfWeek, { startTime: event.target.value })}
+                          />
+                          <span className="directory-hours-separator">to</span>
+                          <input
+                            aria-label={`${day} workday end`}
+                            type="time"
+                            value={hours.endTime}
+                            disabled={!hours.enabled}
+                            onChange={(event) => updateWorkingHours(dayOfWeek, { endTime: event.target.value })}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="directory-scheduling-actions">
+                    <button type="button" className="directory-save-scheduling" onClick={saveProfileScheduling}>
+                      Save scheduling preferences
+                    </button>
+                    {preferenceMessage && <span className="directory-scheduling-status" role="status">{preferenceMessage}</span>}
+                  </div>
                 </div>
                 <div className="directory-profile-actions">
                   <button className="directory-contact-button" type="button" onClick={() => window.location.href = `mailto:${selectedProfile.email}`}>

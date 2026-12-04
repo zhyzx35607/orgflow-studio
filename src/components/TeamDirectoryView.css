@@ -361,6 +361,134 @@
   font-size: 12px;
 }
 
+.directory-scheduling-preferences {
+  margin-top: 18px;
+  padding-top: 15px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.directory-scheduling-heading,
+.directory-scheduling-heading > div {
+  display: flex;
+  align-items: center;
+}
+
+.directory-scheduling-heading {
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.directory-scheduling-heading > div {
+  gap: 7px;
+  color: #0e7490;
+}
+
+.directory-scheduling-heading h4 {
+  margin: 0;
+  color: #334155;
+  font-size: 12px;
+}
+
+.directory-scheduling-heading > span {
+  color: #94a3b8;
+  font-size: 10px;
+  text-align: right;
+}
+
+.directory-timezone-field {
+  display: flex;
+  max-width: 310px;
+  flex-direction: column;
+  gap: 5px;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.directory-timezone-field input,
+.directory-working-day input[type='time'] {
+  min-height: 34px;
+  padding: 0 8px;
+  color: #1e293b;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.directory-working-hours {
+  display: grid;
+  max-width: 470px;
+  gap: 5px;
+  margin-top: 12px;
+}
+
+.directory-working-day {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(90px, 105px) 20px minmax(90px, 105px);
+  align-items: center;
+  gap: 7px;
+}
+
+.directory-working-day-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #475569;
+  font-size: 11px;
+}
+
+.directory-working-day-name input {
+  accent-color: #0e7490;
+}
+
+.directory-working-day input[type='time'] {
+  width: 100%;
+}
+
+.directory-working-day input[type='time']:disabled {
+  color: #94a3b8;
+  background: #f8fafc;
+}
+
+.directory-hours-separator {
+  color: #94a3b8;
+  font-size: 10px;
+  text-align: center;
+}
+
+.directory-scheduling-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 11px;
+}
+
+.directory-save-scheduling {
+  min-height: 33px;
+  padding: 0 10px;
+  color: #0e7490;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.directory-save-scheduling:hover {
+  background: #e0f2fe;
+}
+
+.directory-scheduling-status {
+  color: #0f766e;
+  font-size: 11px;
+}
+
 .directory-profile-actions {
   display: flex;
   align-items: center;
@@ -653,6 +781,20 @@ button.directory-chart-node:hover {
 
   .directory-chart-heading {
     flex-direction: column;
+  }
+
+  .directory-scheduling-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .directory-scheduling-heading > span {
+    text-align: left;
+  }
+
+  .directory-working-day {
+    grid-template-columns: minmax(72px, 1fr) minmax(75px, 1fr) 14px minmax(75px, 1fr);
+    gap: 4px;
   }
 
   .directory-current-marker {

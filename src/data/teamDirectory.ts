@@ -11,6 +11,20 @@ export interface TeamDirectoryProfile {
   contactPreferences: string[];
   email: string;
   managerId: string | null;
+  timezone: string;
+  workingHours: WeeklyWorkingHour[];
+}
+
+export interface WeeklyWorkingHour {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  enabled: boolean;
+}
+
+export interface SchedulingPreferences {
+  timezone: string;
+  workingHours: WeeklyWorkingHour[];
 }
 
 export interface DirectoryFilters {
@@ -22,6 +36,35 @@ export interface DirectoryFilters {
 }
 
 type DirectoryEnrichment = Pick<TeamDirectoryProfile, 'location' | 'skills' | 'contactPreferences' | 'managerId'>;
+
+const schedulingPreferencesStorageKey = 'orgflow.directory.scheduling-preferences';
+
+function defaultWorkingHours(): WeeklyWorkingHour[] {
+  return Array.from({ length: 7 }, (_, dayOfWeek) => ({
+    dayOfWeek,
+    startTime: '09:00',
+    endTime: '17:00',
+    enabled: dayOfWeek >= 1 && dayOfWeek <= 5,
+  }));
+}
+
+function readSchedulingPreferences(): Record<string, SchedulingPreferences> {
+  try {
+    return JSON.parse(localStorage.getItem(schedulingPreferencesStorageKey) ?? '{}') as Record<string, SchedulingPreferences>;
+  } catch {
+    return {};
+  }
+}
+
+export function saveSchedulingPreferences(
+  workspaceId: string,
+  profileId: string,
+  preferences: SchedulingPreferences,
+): void {
+  const saved = readSchedulingPreferences();
+  saved[`${workspaceId}:${profileId}`] = preferences;
+  localStorage.setItem(schedulingPreferencesStorageKey, JSON.stringify(saved));
+}
 
 const directoryEnrichmentByMemberId: Record<string, DirectoryEnrichment> = {
   mem_lin: {
@@ -59,11 +102,14 @@ export function createTeamDirectoryProfiles(
   members: WorkspaceMember[],
   departments: DepartmentNode[],
 ): TeamDirectoryProfile[] {
+  const schedulingPreferences = readSchedulingPreferences();
+
   return members.map((member) => {
     const enrichment = directoryEnrichmentByMemberId[member.id];
     const department = departments.find((candidate) =>
       candidate.id === member.departmentId && candidate.workspaceId === member.workspaceId,
     );
+    const scheduling = schedulingPreferences[`${member.workspaceId}:${member.id}`];
 
     return {
       id: member.id,
@@ -76,6 +122,8 @@ export function createTeamDirectoryProfiles(
       contactPreferences: enrichment?.contactPreferences ?? [],
       email: member.email,
       managerId: enrichment?.managerId ?? null,
+      timezone: scheduling?.timezone ?? 'Asia/Shanghai',
+      workingHours: scheduling?.workingHours ?? defaultWorkingHours(),
     };
   });
 }

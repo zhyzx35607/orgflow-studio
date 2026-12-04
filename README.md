@@ -86,6 +86,11 @@ flowchart TB
 - Meeting notes and action state persist in the FastAPI SQLite database. Export a meeting's notes and outstanding/completed follow-ups as Markdown.
 - A seeded platform launch meeting is available in the Nebula workspace. Select **Meeting Actions** in the app and choose another demo member from the identity selector to complete an assigned action.
 
+### 6. Meeting Finder across time zones
+- Set each teammate's IANA timezone and weekly working hours in their **Team Directory** profile. Preferences persist in the browser for the workspace and teammate.
+- Open **Meeting Finder**, select attendees, set a duration and date range, and review ranked suggestions with each attendee's local date and time. Suggestions reflect profile working hours and do not verify calendar availability. Exclusions apply only to the current search, and a no-overlap result is called out.
+- Download the selected proposal as an `.ics` invitation or copy a message with everyone's local time. Neither action requires a connected calendar account.
+
 ---
 
 ## 3 分钟快速体验指南
@@ -220,8 +225,11 @@ orgflow-studio/
 │   │   └── main.py                  # FastAPI 应用与 REST 接口
 │   └── tests/test_orgflow_api.py    # 20 项 Pytest API 集成测试
 ├── orgflow_studio/meeting_actions/  # Meeting Actions route smoke command
+├── orgflow_studio/meeting_finder/   # Meeting Finder browser verification fixtures
 ├── orgflow_studio/team_time_off/    # Shared time-off demo identities
 ├── examples/team_time_off/          # Browser smoke and Playwright dependency
+├── examples/meeting_finder/         # Meeting Finder Playwright dependency
+├── scripts/smoke-meeting-finder.py  # Three-timezone browser smoke and ICS export
 ├── tests/test_meeting_actions.py   # Meeting Actions persistence and export checks
 └── .github/workflows/ci.yml         # GitHub Actions 前后端持续集成流水线
 ```

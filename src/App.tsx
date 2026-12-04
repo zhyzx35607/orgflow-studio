@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Database,
   CalendarDays,
+  CalendarClock,
   FileSpreadsheet,
   GitPullRequest,
   Layers,
@@ -17,6 +18,7 @@ import { FormStudioView } from './components/FormStudioView';
 import { WorkflowCenterView } from './components/WorkflowCenterView';
 import { WorkspaceDocsView } from './components/WorkspaceDocsView';
 import { MeetingActionsView } from './components/MeetingActionsView';
+import { MeetingFinderView } from './components/MeetingFinderView';
 import { LeaveCalendarView } from './components/LeaveCalendarView';
 import { TeamDirectoryView } from './components/TeamDirectoryView';
 import { createTeamDirectoryProfiles } from './data/teamDirectory';
@@ -28,6 +30,7 @@ type ActiveTab =
   | 'form-studio'
   | 'workflow-center'
   | 'meeting-actions'
+  | 'meeting-finder'
   | 'workspace-docs'
   | 'nl-compiler'
   | 'leave-calendar'
@@ -211,6 +214,13 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
+            className={activeTab === 'meeting-finder' ? 'active' : ''}
+            onClick={() => setActiveTab('meeting-finder')}
+          >
+            <CalendarClock size={16} /> Meeting Finder
+          </button>
+          <button
+            type="button"
             className={activeTab === 'workspace-docs' ? 'active' : ''}
             onClick={() => setActiveTab('workspace-docs')}
           >
@@ -370,6 +380,14 @@ export const App: React.FC = () => {
             workspaceId={currentWorkspaceId}
             members={snapshot.members}
             currentActor={currentActor}
+          />
+        )}
+        {activeTab === 'meeting-finder' && currentActor && (
+          <MeetingFinderView
+            key={currentWorkspaceId}
+            workspaceId={currentWorkspaceId}
+            profiles={directoryProfiles}
+            organizer={currentActor}
           />
         )}
         {activeTab === 'leave-calendar' && currentActor && (
