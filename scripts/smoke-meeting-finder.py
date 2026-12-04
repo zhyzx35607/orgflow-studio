@@ -60,6 +60,17 @@ async def set_profile_timezone(page: object, frontend_url: str, member_id: str, 
     await profile.get_by_role("button", name="Save scheduling preferences").click()
     await profile.get_by_role("status").wait_for()
 
+    await page.reload(wait_until="domcontentloaded")
+    profile = page.get_by_role("region", name=f"{name} profile")
+    await profile.wait_for()
+    saved_timezone = await profile.get_by_label("Timezone").input_value()
+    saved_weekend_days = [
+        await profile.get_by_label("Saturday working day").is_checked(),
+        await profile.get_by_label("Sunday working day").is_checked(),
+    ]
+    if saved_timezone != timezone or saved_weekend_days != [True, True]:
+        raise RuntimeError(f"{name}'s scheduling preferences did not persist after reload")
+
 
 async def fill_duration(page: object, minutes: int) -> None:
     duration = page.get_by_label("Meeting duration")
