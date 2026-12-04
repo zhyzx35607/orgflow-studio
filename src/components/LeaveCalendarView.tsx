@@ -427,7 +427,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     link.href = url;
     link.download = 'team-leave.ics';
     link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (revokeObjectURL) window.setTimeout(() => revokeObjectURL(url), 1000);
   };
 
   const exportAvailability = async () => {
@@ -455,11 +455,12 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
         ].join('\r\n');
       const file = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(file);
+      const revokeObjectURL = URL.revokeObjectURL?.bind(URL);
       const link = document.createElement('a');
       link.href = url;
       link.download = `team-availability-${availabilityStartDate}-${availabilityEndDate}.csv`;
       link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (revokeObjectURL) window.setTimeout(() => revokeObjectURL(url), 1000);
       setNotice('团队可用情况 CSV 已导出。');
     } catch (exportError) {
       setError(exportError instanceof Error ? exportError.message : '无法导出 CSV，请重试。');

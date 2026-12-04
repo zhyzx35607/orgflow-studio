@@ -123,7 +123,7 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright in
 python examples/team_time_off/smoke.py
 ```
 
-Smoke 脚本启动使用临时 SQLite 数据库的 FastAPI 服务和 Vite，分别以现有员工与经理身份提交半天申请、完成审批、重新打开团队日历并下载核对匹配的 ICS 事件，随后验证员工取消记录。退出时会清理临时数据库和服务进程。
+Smoke 脚本启动使用临时 SQLite 数据库的 FastAPI 服务和 Vite，通过员工资料与经理关系导航后，以现有员工和经理身份提交上午及下午半天申请、查看重叠安排、完成批准与拒绝、取消已批准申请，并重新打开筛选后的团队日历。它会下载并检查只含已批准安排的 ICS 事件、确认 ICS 与 CSV 不包含申请备注，并在重启 FastAPI 后验证员工历史和审批说明仍然保留。退出时会清理临时数据库和服务进程。
 
 ### 团队目录与组织架构
 

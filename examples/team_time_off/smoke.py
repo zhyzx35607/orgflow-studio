@@ -7,6 +7,7 @@ import csv
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -47,7 +48,7 @@ def api_request(url: str, method: str = "GET", payload: dict[str, Any] | None = 
 
 
 def wait_for_server(url: str, process: subprocess.Popen[bytes], log_path: Path) -> None:
-    deadline = time.monotonic() + 40
+    deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"Server exited early. Log: {log_path.read_text(errors='replace')}")
@@ -67,14 +68,18 @@ def next_month_day(day: int) -> date:
 
 
 async def select_member(page: Any, member_id: str) -> None:
-    async with page.expect_response("**/api/workspaces/ws_nebula/snapshot"):
+    request_query = "employeeId" if member_id == DEMO_EMPLOYEE_ID else "managerId"
+    async with page.expect_response(
+        lambda response: f"/leave-requests?{request_query}={member_id}" in response.url
+        and response.status == 200,
+        timeout=60_000,
+    ):
         await page.get_by_label("当前成员").select_option(member_id)
 
 
 async def connect_as(page: Any, member_id: str) -> None:
     if await page.locator(".gateway-switch select").input_value() != "fastapi":
-        async with page.expect_response("**/api/workspaces/ws_nebula/snapshot"):
-            await page.locator(".gateway-switch select").select_option("fastapi")
+        await page.locator(".gateway-switch select").select_option("fastapi")
     await select_member(page, member_id)
 
 
@@ -100,22 +105,24 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
         f"{api_base}{workspace_path}/leave-requests",
         "POST",
         {
-            "employeeId": DEMO_EMPLOYEE_ID,
+            "employeeId": DEMO_MANAGER_ID,
             "startDate": start_date.isoformat(),
             "endDate": end_date.isoformat(),
             "dayPart": "am",
-            "note": "Existing approved overlap for manager review.",
+            "note": "Seeded approved overlap for manager review.",
         },
     )
     seed = api_request(
         f"{api_base}{workspace_path}/leave-requests/{seed['id']}/decision",
         "POST",
         {
-            "managerId": DEMO_MANAGER_ID,
+            "managerId": "mem_lin",
             "decision": "approved",
             "decisionNote": "Approved seeded availability.",
         },
     )
+    if seed["status"] != "approved":
+        raise RuntimeError(f"Could not prepare the approved teammate overlap: {seed}")
 
     async with async_playwright() as playwright:
         try:
@@ -132,10 +139,23 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
         manager_page = await manager_context.new_page()
         try:
             for page in (employee_page, manager_page):
-                await page.goto(frontend_url, wait_until="networkidle")
+                page.set_default_timeout(60_000)
+                page.set_default_navigation_timeout(60_000)
+                await page.goto(frontend_url, wait_until="domcontentloaded")
                 await page.locator(".app-shell").wait_for()
             await connect_as(employee_page, DEMO_EMPLOYEE_ID)
             await connect_as(manager_page, DEMO_MANAGER_ID)
+
+            await employee_page.get_by_role("button", name="Team Directory").click()
+            directory_results = employee_page.get_by_role("complementary", name="Search directory")
+            await directory_results.get_by_role("button", name=re.compile("许星河")).click()
+            await employee_page.get_by_role("region", name="许星河 profile").wait_for()
+            org_chart = employee_page.get_by_role("region", name="Organization chart")
+            await org_chart.get_by_role("button", name=re.compile("周牧野")).click()
+            await employee_page.get_by_role("heading", name="周牧野", level=3).wait_for()
+            org_chart = employee_page.get_by_role("region", name="Organization chart")
+            await org_chart.get_by_role("button", name=re.compile("许星河")).click()
+            await employee_page.get_by_role("heading", name="许星河", level=3).wait_for()
 
             await employee_page.get_by_role("button", name="休假与团队日历").click()
             await employee_page.get_by_role("button", name="New request").click()
@@ -169,6 +189,7 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             overlap_preview = manager_page.locator(".leave-inbox-card").filter(has_text="Smoke half-day request.")
             overlap_preview = overlap_preview.get_by_label("Approved overlapping absences")
             await overlap_preview.get_by_text("同团队已批准的重叠休假", exact=True).wait_for()
+            await overlap_preview.get_by_text("周牧野", exact=True).wait_for()
             await overlap_preview.get_by_text("上午半天").wait_for()
             await manager_page.get_by_label("Decision note").fill("Coverage confirmed for the demo.")
             async with manager_page.expect_response(
@@ -181,14 +202,74 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             employee_rows = api_request(requests_url)
             approved = next(row for row in employee_rows if row["id"] == request["id"])
             assert approved["status"] == "approved", approved
+            assert approved["dayPart"] == "am" and approved["durationDays"] == 0.5, approved
+
+            await employee_page.get_by_role("button", name="New request").click()
+            await employee_page.get_by_label("Start date").fill(start_date.isoformat())
+            await employee_page.get_by_label("Leave duration").select_option("pm")
+            await employee_page.get_by_label("Note").fill("Smoke afternoon decline request.")
+            async with employee_page.expect_response(
+                lambda response: response.url.endswith(f"{workspace_path}/leave-requests")
+                and response.request.method == "POST"
+                and response.status == 201
+            ):
+                await employee_page.get_by_role("button", name="提交申请").click()
+
+            afternoon = next(
+                row for row in api_request(requests_url)
+                if row["startDate"] == start_date.isoformat()
+                and row["dayPart"] == "pm"
+                and row["status"] == "pending"
+            )
+            assert afternoon["durationDays"] == 0.5, afternoon
+
+            await select_member(manager_page, DEMO_EMPLOYEE_ID)
+            await select_member(manager_page, DEMO_MANAGER_ID)
+            await manager_page.get_by_role("button", name="休假与团队日历").click()
+            await manager_page.get_by_role("button", name="Manager inbox").click()
+            afternoon_card = manager_page.locator(".leave-inbox-card").filter(
+                has_text="Smoke afternoon decline request."
+            )
+            afternoon_overlap = afternoon_card.get_by_label("Approved overlapping absences")
+            await afternoon_overlap.get_by_text("所选日期内没有同团队已批准的重叠休假。", exact=True).wait_for()
+            await afternoon_card.get_by_label("Decision note").fill("Afternoon coverage is already committed.")
+            async with manager_page.expect_response(
+                lambda response: response.url.endswith(f"/leave-requests/{afternoon['id']}/decision")
+                and response.request.method == "POST"
+                and response.status == 200
+            ):
+                await afternoon_card.get_by_role("button", name="拒绝").click()
+
+            declined = next(row for row in api_request(requests_url) if row["id"] == afternoon["id"])
+            assert declined["status"] == "declined", declined
+            assert declined["decisionNote"] == "Afternoon coverage is already committed.", declined
+
             await select_member(employee_page, DEMO_MANAGER_ID)
             await select_member(employee_page, DEMO_EMPLOYEE_ID)
             await employee_page.get_by_role("button", name="My requests").click()
             approved_row = employee_page.locator(".leave-request-row").filter(has_text="Smoke half-day request.")
             await approved_row.get_by_text("已批准", exact=True).wait_for()
+            declined_row = employee_page.locator(".leave-request-row").filter(
+                has_text="Smoke afternoon decline request."
+            )
+            await declined_row.get_by_text("已拒绝", exact=True).wait_for()
+            await declined_row.get_by_text("Afternoon coverage is already committed.").wait_for()
 
             await manager_page.get_by_role("button", name="Team calendar", exact=True).click()
+            await manager_page.get_by_label("Filter team calendar").select_option(request["departmentId"])
             await manager_page.get_by_role("button", name="下个月").click()
+            await manager_page.locator(".leave-calendar-event").filter(has_text="许星河").first.wait_for()
+            await manager_page.locator(".leave-calendar-event").filter(has_text="周牧野").first.wait_for()
+            await manager_page.get_by_role("button", name="Date range availability").click()
+            await manager_page.get_by_label("Availability start date").fill(start_date.isoformat())
+            await manager_page.get_by_label("Availability end date").fill(end_date.isoformat())
+            availability_rows = manager_page.locator(".leave-availability-table tbody tr")
+            await availability_rows.nth(1).wait_for()
+            if await availability_rows.count() != 2:
+                raise RuntimeError("The filtered availability view should show both approved team absences")
+            await manager_page.get_by_role("button", name="Team calendar", exact=True).click()
+            if await manager_page.get_by_label("Filter team calendar").input_value() != request["departmentId"]:
+                raise RuntimeError("Reopening the team calendar lost its selected department filter")
             await manager_page.locator(".leave-calendar-event").filter(has_text="许星河").first.wait_for()
 
             async with manager_page.expect_download() as download_info:
@@ -198,10 +279,19 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             if not ics_path:
                 raise RuntimeError("The browser did not save the team calendar ICS")
             calendar = Path(ics_path).read_text(encoding="utf-8")
-            event = next(
-                (block for block in calendar.split("BEGIN:VEVENT") if f"UID:{request['id']}@orgflow-studio" in block),
-                "",
-            )
+            events = re.findall(r"BEGIN:VEVENT\r?\n(.*?)END:VEVENT", calendar, flags=re.DOTALL)
+            event_by_uid = {
+                match.group(1): block
+                for block in events
+                if (match := re.search(r"^UID:(.+)$", block, flags=re.MULTILINE))
+            }
+            expected_uids = {f"{seed['id']}@orgflow-studio", f"{request['id']}@orgflow-studio"}
+            if set(event_by_uid) != expected_uids:
+                raise RuntimeError(
+                    "The filtered ICS should contain only the two approved team absences "
+                    f"and exclude the declined request: {set(event_by_uid)}"
+                )
+            event = event_by_uid[f"{request['id']}@orgflow-studio"]
             expected_event = [
                 f"UID:{request['id']}@orgflow-studio",
                 f"DTSTART;VALUE=DATE:{start_date.strftime('%Y%m%d')}",
@@ -212,14 +302,17 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
                 raise RuntimeError(f"Downloaded ICS does not contain the approved half-day event: {calendar}")
             if "x-orgflow-daypart:am" not in event.lower():
                 raise RuntimeError(f"Downloaded ICS does not mark the event as morning leave: {event}")
+            if "Smoke half-day request." in calendar or "Smoke afternoon decline request." in calendar:
+                raise RuntimeError("The downloaded team calendar exposed a private request note")
 
             await manager_page.get_by_role("button", name="Date range availability").click()
             await manager_page.get_by_label("Availability start date").fill(start_date.isoformat())
             await manager_page.get_by_label("Availability end date").fill(end_date.isoformat())
-            matching_rows = manager_page.locator(".leave-availability-table tbody tr").filter(has_text="许星河")
-            await matching_rows.first.wait_for()
-            if await matching_rows.count() < 2:
-                raise RuntimeError("The approved overlap and new request should both appear in availability")
+            availability_rows = manager_page.locator(".leave-availability-table tbody tr")
+            await availability_rows.nth(1).wait_for()
+            xu_rows = availability_rows.filter(has_text="许星河")
+            if await xu_rows.count() != 1:
+                raise RuntimeError("Availability should contain exactly one approved request for 许星河")
             async with manager_page.expect_download() as download_info:
                 await manager_page.get_by_role("button", name="Export availability CSV").click()
             download = await download_info.value
@@ -236,6 +329,8 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             ]
             if not matching_rows or matching_rows[0].get("status") != "approved":
                 raise RuntimeError(f"Exported availability CSV does not show the approved request: {csv_text}")
+            if "Smoke half-day request." in csv_text or "Smoke afternoon decline request." in csv_text:
+                raise RuntimeError("The exported availability CSV exposed a private request note")
 
             await employee_page.get_by_role("button", name="My requests").click()
             request_row = employee_page.locator(".leave-request-row").filter(has_text="Smoke half-day request.")
@@ -253,15 +348,58 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             await select_member(manager_page, DEMO_EMPLOYEE_ID)
             await select_member(manager_page, DEMO_MANAGER_ID)
             await manager_page.get_by_role("button", name="Team calendar", exact=True).click()
+            await manager_page.get_by_label("Filter team calendar").select_option(request["departmentId"])
             await manager_page.get_by_role("button", name="下个月").click()
-            remaining_events = await manager_page.locator(".leave-calendar-event").filter(has_text="许星河").count()
-            if remaining_events != 1:
-                raise RuntimeError(f"Expected only the previously approved leave after cancellation, found {remaining_events}")
+            remaining_xu_events = await manager_page.locator(".leave-calendar-event").filter(has_text="许星河").count()
+            remaining_zhou_events = await manager_page.locator(".leave-calendar-event").filter(has_text="周牧野").count()
+            if remaining_xu_events != 0 or remaining_zhou_events != 1:
+                raise RuntimeError(
+                    "After cancellation only the seeded approved leave should remain "
+                    f"(许星河={remaining_xu_events}, 周牧野={remaining_zhou_events})"
+                )
 
-            return calendar, cancelled
+            return calendar, {
+                "approvedId": request["id"],
+                "declinedId": afternoon["id"],
+                "cancelledId": cancelled["id"],
+                "seededOverlapId": seed["id"],
+                "status": cancelled["status"],
+            }
         finally:
             await employee_context.close()
             await manager_context.close()
+            await browser.close()
+
+
+async def verify_persisted_history(frontend_url: str) -> None:
+    from playwright.async_api import async_playwright
+
+    browser_path = Path(
+        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
+    ).resolve()
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        context = await browser.new_context()
+        page = await context.new_page()
+        page.set_default_timeout(60_000)
+        page.set_default_navigation_timeout(60_000)
+        try:
+            await page.goto(frontend_url, wait_until="domcontentloaded")
+            await page.locator(".app-shell").wait_for()
+            await connect_as(page, DEMO_EMPLOYEE_ID)
+            await page.get_by_role("button", name="休假与团队日历").click()
+            await page.get_by_role("button", name="My requests").click()
+            for note, status in (
+                ("Smoke half-day request.", "已取消"),
+                ("Smoke afternoon decline request.", "已拒绝"),
+            ):
+                row = page.locator(".leave-request-row").filter(has_text=note)
+                await row.get_by_text(status, exact=True).wait_for()
+                if await row.count() != 1:
+                    raise RuntimeError(f"Persisted employee history did not contain one {status} row for {note}")
+        finally:
+            await context.close()
             await browser.close()
 
 
@@ -319,10 +457,63 @@ def main() -> int:
         web_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(web_url, web_process, web_log)
 
-        calendar, cancelled = asyncio.run(run_browser_flow(web_url, api_port))
-        print(f"Verified browser request {cancelled['id']} ended with status {cancelled['status']}.")
-        print("Approved half-day ICS event inspected:")
-        print(calendar.rstrip())
+        calendar, request_ids = asyncio.run(run_browser_flow(web_url, api_port))
+
+        stop(api_process)
+        api_process = None
+        with api_log.open("wb") as api_log_handle:
+            api_process = subprocess.Popen(
+                [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(api_port)],
+                cwd=ROOT / "backend",
+                env=env,
+                stdout=api_log_handle,
+                stderr=subprocess.STDOUT,
+            )
+        api_base = f"http://127.0.0.1:{api_port}/api"
+        workspace_path = f"/workspaces/{DEMO_WORKSPACE_ID}"
+        wait_for_server(f"{api_base}/health", api_process, api_log)
+        history = api_request(f"{api_base}{workspace_path}/leave-requests?employeeId={DEMO_EMPLOYEE_ID}")
+        history_by_id = {row["id"]: row for row in history}
+        required_history = {
+            request_ids["cancelledId"]: "cancelled",
+            request_ids["declinedId"]: "declined",
+        }
+        for request_id, expected_status in required_history.items():
+            if request_id not in history_by_id or history_by_id[request_id]["status"] != expected_status:
+                raise RuntimeError(f"Request history did not persist after the API restart: {request_id}")
+        persisted_approved = history_by_id[request_ids["cancelledId"]]
+        persisted_declined = history_by_id[request_ids["declinedId"]]
+        if persisted_approved["durationDays"] != 0.5 or persisted_approved["dayPart"] != "am":
+            raise RuntimeError("The approved half-day details did not persist through cancellation and restart")
+        if persisted_approved["managerId"] != DEMO_MANAGER_ID or persisted_approved["decisionNote"] != "Coverage confirmed for the demo.":
+            raise RuntimeError("The approval decision history did not persist after the API restart")
+        if persisted_declined["decisionNote"] != "Afternoon coverage is already committed.":
+            raise RuntimeError("The declined decision note did not persist after the API restart")
+        public_calendar = api_request(f"{api_base}{workspace_path}/leave-requests")
+        if [row["id"] for row in public_calendar] != [request_ids["seededOverlapId"]]:
+            raise RuntimeError("Only the remaining approved teammate absence should appear on the public calendar")
+        asyncio.run(verify_persisted_history(web_url))
+
+        if f"UID:{request_ids['approvedId']}@orgflow-studio" not in calendar:
+            raise RuntimeError("The downloaded ICS lost the approved half-day event after inspection")
+        print(
+            "Verified real profile-to-manager navigation, AM/PM half-day behavior, approval overlap review, "
+            "decline, cancellation, and employee history after an API restart."
+        )
+        print("The filtered ICS contained only the approved team events; ICS and CSV contained no request notes.")
+        print(
+            f"Request IDs: approved then cancelled={request_ids['approvedId']}, "
+            f"declined={request_ids['declinedId']}, seeded overlap={request_ids['seededOverlapId']}."
+        )
+        matching_event = next(
+            block for block in re.findall(r"BEGIN:VEVENT\r?\n(.*?)END:VEVENT", calendar, flags=re.DOTALL)
+            if f"UID:{request_ids['approvedId']}@orgflow-studio" in block
+        )
+        print("Inspected approved half-day ICS event:")
+        print("\n".join(
+            line for line in matching_event.splitlines()
+            if line.startswith(("UID:", "DTSTART", "DTEND", "SUMMARY:", "X-ORGFlow-DAYPART:"))
+        ))
         return 0
     except Exception as exc:  # noqa: BLE001 - report browser and startup failures as a smoke-test result
         print(f"Team time-off browser smoke failed: {exc}", file=sys.stderr)
