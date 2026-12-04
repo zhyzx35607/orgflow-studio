@@ -32,6 +32,27 @@ function escapeIcs(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
 }
 
+function foldIcsLine(line: string): string {
+  const encoder = new TextEncoder();
+  const folded: string[] = [];
+  let current = '';
+  let byteLength = 0;
+
+  for (const character of line) {
+    const characterBytes = encoder.encode(character).length;
+    if (byteLength + characterBytes > 75 && current) {
+      folded.push(current);
+      current = ' ';
+      byteLength = 1;
+    }
+    current += character;
+    byteLength += characterBytes;
+  }
+
+  folded.push(current);
+  return folded.join('\r\n');
+}
+
 function localRange(slot: MeetingSlot, attendeeId: string): string {
   const attendeeTime = slot.attendeeTimes.find((item) => item.attendeeId === attendeeId);
   if (!attendeeTime) return '';
@@ -134,7 +155,7 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
       'END:VEVENT',
       'END:VCALENDAR',
       '',
-    ].join('\r\n');
+    ].map(foldIcsLine).join('\r\n');
     const url = URL.createObjectURL(new Blob([invitation], { type: 'text/calendar;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;

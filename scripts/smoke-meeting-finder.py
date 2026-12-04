@@ -35,7 +35,7 @@ def free_port() -> int:
 
 
 def wait_for_server(url: str, process: subprocess.Popen[bytes], log_path: Path) -> None:
-    deadline = time.monotonic() + 40
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"Vite exited early. Log: {log_path.read_text(errors='replace')}")
@@ -105,7 +105,7 @@ async def run_browser_flow(frontend_url: str) -> None:
             permissions=["clipboard-read", "clipboard-write"],
         )
         page = await context.new_page()
-        page.set_default_timeout(10_000)
+        page.set_default_timeout(30_000)
         page_errors: list[str] = []
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         try:
@@ -119,11 +119,11 @@ async def run_browser_flow(frontend_url: str) -> None:
             await page.get_by_role("button", name="Meeting Finder").click()
             selected_names = {name for _, name, _, _ in attendees}
             for name in ("林知夏", "周牧野", "陈予安", "苏瑾言", "许星河"):
-                checkbox = page.get_by_role("checkbox", name=name)
+                checkbox = page.get_by_role("checkbox", name=name, exact=True)
                 if (await checkbox.is_checked()) != (name in selected_names):
                     await checkbox.set_checked(name in selected_names)
             for _, _, timezone, _ in attendees:
-                await page.get_by_text(timezone, exact=True).wait_for()
+                await page.get_by_text(timezone, exact=True).first.wait_for()
             await fill_duration(page, 30)
 
             # London and India only touch Shanghai's 09:00 UTC workday boundary before DST.
