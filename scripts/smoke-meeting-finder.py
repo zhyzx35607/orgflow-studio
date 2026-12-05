@@ -133,8 +133,9 @@ async def run_browser_flow(frontend_url: str) -> None:
                 checkbox = page.get_by_role("checkbox", name=name, exact=True)
                 if (await checkbox.is_checked()) != (name in selected_names):
                     await checkbox.set_checked(name in selected_names)
-            for _, _, timezone, _ in attendees:
-                await page.get_by_text(timezone, exact=True).first.wait_for()
+            for _, name, timezone, _ in attendees:
+                attendee = page.locator(".meeting-attendee").filter(has_text=name)
+                await attendee.get_by_text(timezone, exact=True).wait_for()
             await fill_duration(page, 30)
 
             # London and India only touch Shanghai's 09:00 UTC workday boundary before DST.

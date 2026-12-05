@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
 
@@ -24,11 +24,16 @@ it('runs the seeded employee-to-manager flow through the app and downloads the a
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline demo')));
   render(<App />);
   await screen.findByRole('button', { name: /休假与团队日历/ });
-  fireEvent.click(screen.getByRole('button', { name: /休假与团队日历/ }));
+  fireEvent.change(screen.getByLabelText('当前成员'), { target: { value: 'mem_xu' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Team Directory' }));
+  const directory = screen.getByRole('complementary', { name: 'Search directory' });
+  fireEvent.click(within(directory).getByRole('button', { name: /许星河/ }));
+  await screen.findByRole('region', { name: '许星河 profile' });
+  fireEvent.click(screen.getByRole('button', { name: 'Request time off' }));
+  await screen.findByLabelText('Start date');
 
   const start = today();
   const end = tomorrow(start);
-  fireEvent.change(screen.getByLabelText('当前成员'), { target: { value: 'mem_xu' } });
   fireEvent.change(screen.getByLabelText('Start date'), { target: { value: start } });
   fireEvent.change(screen.getByLabelText('End date'), { target: { value: end } });
   fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Team demo' } });

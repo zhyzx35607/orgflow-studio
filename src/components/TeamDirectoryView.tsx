@@ -26,6 +26,8 @@ import './TeamDirectoryView.css';
 interface TeamDirectoryViewProps {
   workspaceId: string;
   profiles: TeamDirectoryProfile[];
+  currentActorId?: string;
+  onRequestLeave?: () => void;
 }
 
 type DirectoryRoute =
@@ -70,7 +72,12 @@ function defaultWeeklyHours(): WeeklyWorkingHour[] {
   }));
 }
 
-export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceId, profiles }) => {
+export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({
+  workspaceId,
+  profiles,
+  currentActorId,
+  onRequestLeave,
+}) => {
   const workspaceProfiles = useMemo(
     () => profiles.filter((profile) => profile.workspaceId === workspaceId),
     [profiles, workspaceId],
@@ -370,6 +377,11 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({ workspaceI
                   <button className="directory-contact-button" type="button" onClick={() => window.location.href = `mailto:${selectedProfile.email}`}>
                     <Mail size={16} /> Contact teammate
                   </button>
+                  {selectedProfile.id === currentActorId && onRequestLeave && (
+                    <button className="directory-team-link" type="button" onClick={onRequestLeave}>
+                      Request time off
+                    </button>
+                  )}
                   <a className="directory-team-link" href={teamShareHref} onClick={() => { setFilters({ workspaceId, query: '', team: selectedProfile.team }); setSelectedId(''); }}>
                     <Share2 size={15} /> Share {selectedProfile.team}
                   </a>

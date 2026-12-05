@@ -11,6 +11,7 @@ import io
 import json
 import os
 import sqlite3
+import threading
 import uuid
 from datetime import date
 from pathlib import Path
@@ -142,8 +143,24 @@ def meeting_action_from_row(row: sqlite3.Row) -> dict[str, Any]:
 
 
 def create_app(db_path: str | None = None) -> FastAPI:
-    conn = connect_db(db_path)
-    init_schema_and_seed(conn)
+    bootstrap_conn = connect_db(db_path)
+    init_schema_and_seed(bootstrap_conn)
+    if db_path == ":memory:":
+        memory_conn = bootstrap_conn
+        memory_lock = threading.Lock()
+
+        def get_conn():
+            with memory_lock:
+                yield memory_conn
+    else:
+        bootstrap_conn.close()
+
+        def get_conn():
+            request_conn = connect_db(db_path)
+            try:
+                yield request_conn
+            finally:
+                request_conn.close()
 
     app = FastAPI(
         title="OrgFlow Studio API",
@@ -158,9 +175,6 @@ def create_app(db_path: str | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-
-    def get_conn() -> sqlite3.Connection:
-        return conn
 
     def ensure_workspace(ws_id: str, db: sqlite3.Connection) -> dict[str, Any]:
         row = db.execute("SELECT * FROM workspaces WHERE id = ?", (ws_id,)).fetchone()
