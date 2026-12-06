@@ -157,6 +157,20 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             completed_at TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS project_tasks (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            meeting_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            assignee_id TEXT NOT NULL,
+            assignee_name TEXT NOT NULL,
+            due_date TEXT NOT NULL,
+            source_passage TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS leave_requests (
             id TEXT PRIMARY KEY,
             workspace_id TEXT NOT NULL,
@@ -172,6 +186,10 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             ON meeting_actions (workspace_id, assignee_id, status, due_date);
         CREATE INDEX IF NOT EXISTS meeting_actions_workspace_meeting
             ON meeting_actions (workspace_id, meeting_id, status, due_date);
+        CREATE INDEX IF NOT EXISTS project_tasks_workspace_due
+            ON project_tasks (workspace_id, due_date, created_at);
+        CREATE INDEX IF NOT EXISTS project_tasks_workspace_meeting
+            ON project_tasks (workspace_id, meeting_id, created_at);
         CREATE INDEX IF NOT EXISTS leave_requests_workspace_dates
             ON leave_requests (workspace_id, start_date, end_date);
         """
@@ -648,9 +666,9 @@ def seed_meeting_actions(conn: sqlite3.Connection) -> None:
         (
             "meeting_seed_nebula",
             "ws_nebula",
-            "Platform launch sync",
+            "平台上线准备会",
             "2026-12-03",
-            "Review the pilot rollout.\n周牧野 will confirm the launch checklist by Friday.",
+            "复盘试点发布情况。\n周牧野将在 2026-12-11 前确认上线清单。",
             "mem_lin",
             "2026-12-03T09:00:00Z",
             "2026-12-03T09:00:00Z",
@@ -667,13 +685,31 @@ def seed_meeting_actions(conn: sqlite3.Connection) -> None:
             "meeting_action_seed_nebula",
             "ws_nebula",
             "meeting_seed_nebula",
-            "Confirm the launch checklist",
+            "确认上线清单",
             "mem_zhou",
             member_names["mem_zhou"],
             "2026-12-11",
-            "周牧野 will confirm the launch checklist by Friday.",
+            "周牧野将在 2026-12-11 前确认上线清单。",
             "2026-12-03T09:00:00Z",
             "2026-12-03T09:00:00Z",
+        ),
+    )
+    conn.execute(
+        "UPDATE meetings SET title = ?, notes = ? WHERE id = ? AND workspace_id = ?",
+        (
+            "平台上线准备会",
+            "复盘试点发布情况。\n周牧野将在 2026-12-11 前确认上线清单。",
+            "meeting_seed_nebula",
+            "ws_nebula",
+        ),
+    )
+    conn.execute(
+        "UPDATE meeting_actions SET title = ?, source_passage = ? WHERE id = ? AND workspace_id = ?",
+        (
+            "确认上线清单",
+            "周牧野将在 2026-12-11 前确认上线清单。",
+            "meeting_action_seed_nebula",
+            "ws_nebula",
         ),
     )
 

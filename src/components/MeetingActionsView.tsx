@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, Check, Download, FilePlus2, ListChecks, Save } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, Check, FilePlus2, ListChecks, Save, Sparkles } from 'lucide-react';
 import { defaultGateway } from '../services/gateway';
-import { Meeting, MeetingAction, WorkspaceMember } from '../types/domain';
+import { Meeting, MeetingActionSuggestion, ProjectTask, WorkspaceMember } from '../types/domain';
 
 interface MeetingActionsViewProps {
   workspaceId: string;
@@ -9,123 +9,165 @@ interface MeetingActionsViewProps {
   currentActor: WorkspaceMember;
 }
 
-type MeetingActionsPage = 'meetings' | 'mine';
-type ActionFilter = 'all' | 'open' | 'completed';
+type Page = 'meetings' | 'tasks';
+type OrganizeMode = 'model' | 'manual';
+type ActionDraft = {
+  id: string;
+  title: string;
+  sourcePassage: string;
+  sourceStart: number;
+  assigneeId: string;
+  dueDate: string;
+  selected: boolean;
+  origin: OrganizeMode;
+};
 
 const today = () => new Date().toISOString().slice(0, 10);
+const draftId = () => `draft_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+function fromSuggestion(
+  suggestion: MeetingActionSuggestion,
+  notes: string,
+  members: WorkspaceMember[],
+): ActionDraft | null {
+  const sourceStart = notes.indexOf(suggestion.sourcePassage);
+  if (!suggestion.sourcePassage || sourceStart < 0) return null;
+  const validAssignee = members.some((member) => member.id === suggestion.assigneeId);
+  return {
+    id: draftId(),
+    title: suggestion.title,
+    sourcePassage: suggestion.sourcePassage,
+    sourceStart,
+    assigneeId: validAssignee ? suggestion.assigneeId ?? '' : '',
+    dueDate: suggestion.dueDate ?? '',
+    selected: false,
+    origin: 'model',
+  };
+}
 
 export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   workspaceId,
   members,
   currentActor,
 }) => {
-  const [page, setPage] = useState<MeetingActionsPage>('meetings');
+  const [page, setPage] = useState<Page>('meetings');
   const [meetings, setMeetings] = useState<Meeting[]>([]);
-  const [actions, setActions] = useState<MeetingAction[]>([]);
-  const [myActions, setMyActions] = useState<MeetingAction[]>([]);
+  const [tasks, setTasks] = useState<ProjectTask[]>([]);
   const [selectedMeetingId, setSelectedMeetingId] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [meetingTitle, setMeetingTitle] = useState('');
+  const [meetingDate, setMeetingDate] = useState(today());
+  const [meetingNotes, setMeetingNotes] = useState('');
+  const [drafts, setDrafts] = useState<ActionDraft[]>([]);
+  const [organizeMode, setOrganizeMode] = useState<OrganizeMode>('model');
+  const [selection, setSelection] = useState<{ text: string; start: number } | null>(null);
   const [newMeetingOpen, setNewMeetingOpen] = useState(false);
   const [newMeetingTitle, setNewMeetingTitle] = useState('');
   const [newMeetingDate, setNewMeetingDate] = useState(today());
-  const [meetingTitle, setMeetingTitle] = useState('');
-  const [meetingDate, setMeetingDate] = useState('');
-  const [meetingNotes, setMeetingNotes] = useState('');
-  const [selectedPassage, setSelectedPassage] = useState('');
-  const [actionTitle, setActionTitle] = useState('');
-  const [assigneeId, setAssigneeId] = useState(currentActor.id);
-  const [dueDate, setDueDate] = useState('');
-  const [actionFilter, setActionFilter] = useState<ActionFilter>('all');
-  const [passageToFocus, setPassageToFocus] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [createdResults, setCreatedResults] = useState<ProjectTask[]>([]);
+  const [focusedTaskId, setFocusedTaskId] = useState('');
+  const [sourceToFocus, setSourceToFocus] = useState<{ meetingId: string; passage: string } | null>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
+  const selectedMeetingRef = useRef('');
+  selectedMeetingRef.current = selectedMeetingId;
 
   const selectedMeeting = meetings.find((meeting) => meeting.id === selectedMeetingId);
-  const meetingActions = useMemo(
-    () => actions.filter((action) => action.meetingId === selectedMeetingId),
-    [actions, selectedMeetingId],
-  );
-  const visibleMeetingActions = meetingActions.filter(
-    (action) => actionFilter === 'all' || action.status === actionFilter,
-  );
-  const openMyActions = myActions.filter((action) => action.status === 'open');
-  const completedMyActions = myActions.filter((action) => action.status === 'completed');
-  const meetingDirty = selectedMeeting && (
+  const meetingDirty = Boolean(selectedMeeting && (
     meetingTitle !== selectedMeeting.title ||
     meetingDate !== selectedMeeting.meetingDate ||
     meetingNotes !== selectedMeeting.notes
+  ));
+  const selectedDrafts = drafts.filter((draft) => draft.selected);
+  const incompleteSelected = selectedDrafts.some(
+    (draft) => !draft.title.trim() || !draft.assigneeId || !draft.dueDate,
   );
+  const selectedTaskCount = tasks.filter((task) => task.assigneeId === currentActor.id).length;
 
   const refreshData = useCallback(async (preferredMeetingId?: string) => {
     setLoading(true);
     setError('');
     try {
-      const [nextMeetings, nextActions, nextMyActions] = await Promise.all([
+      const [nextMeetings, nextTasks] = await Promise.all([
         defaultGateway.listMeetings(workspaceId),
-        defaultGateway.listMeetingActions(workspaceId),
-        defaultGateway.listMeetingActions(workspaceId, currentActor.id),
+        defaultGateway.listProjectTasks(workspaceId),
       ]);
-      const requestedId = preferredMeetingId ?? selectedMeetingId;
+      const requestedId = preferredMeetingId ?? selectedMeetingRef.current;
       const nextSelectedId = nextMeetings.some((meeting) => meeting.id === requestedId)
         ? requestedId
         : nextMeetings[0]?.id ?? '';
       setMeetings(nextMeetings);
-      setActions(nextActions);
-      setMyActions(nextMyActions);
+      setTasks(nextTasks);
       setSelectedMeetingId(nextSelectedId);
-      if (nextSelectedId) {
-        const meeting = await defaultGateway.getMeeting(workspaceId, nextSelectedId);
-        setMeetings((current) => current.map((item) => item.id === meeting.id ? meeting : item));
-      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setLoading(false);
     }
-  }, [currentActor.id, selectedMeetingId, workspaceId]);
+  }, [workspaceId]);
 
   useEffect(() => {
     void refreshData();
   }, [refreshData]);
 
   useEffect(() => {
-    if (!selectedMeeting) return;
+    if (!selectedMeeting) {
+      setMeetingTitle('');
+      setMeetingDate(today());
+      setMeetingNotes('');
+      setDrafts([]);
+      setSelection(null);
+      return;
+    }
     setMeetingTitle(selectedMeeting.title);
     setMeetingDate(selectedMeeting.meetingDate);
     setMeetingNotes(selectedMeeting.notes);
-    setSelectedPassage('');
-    setActionTitle('');
-  }, [selectedMeeting?.id, selectedMeeting?.updatedAt]);
+    setDrafts([]);
+    setSelection(null);
+    setCreatedResults([]);
+  }, [selectedMeeting?.id]);
 
   useEffect(() => {
-    if (!passageToFocus || !selectedMeeting) return;
-    const passageStart = selectedMeeting.notes.indexOf(passageToFocus);
-    if (passageStart >= 0 && notesRef.current) {
-      notesRef.current.focus();
-      notesRef.current.setSelectionRange(passageStart, passageStart + passageToFocus.length);
-    }
-    setPassageToFocus('');
-  }, [passageToFocus, selectedMeeting]);
+    if (!focusedTaskId || page !== 'tasks') return;
+    document.getElementById(`project-task-${focusedTaskId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setFocusedTaskId('');
+  }, [focusedTaskId, page, tasks]);
 
-  const saveMeeting = async () => {
-    if (!selectedMeeting) return;
+  useEffect(() => {
+    if (!sourceToFocus || page !== 'meetings' || selectedMeetingId !== sourceToFocus.meetingId) return;
+    const offset = meetingNotes.indexOf(sourceToFocus.passage);
+    if (offset < 0 || !notesRef.current) return;
+    locatePassage(sourceToFocus.passage, offset);
+    setSourceToFocus(null);
+  }, [sourceToFocus, page, selectedMeetingId, meetingNotes]);
+
+  const saveMeeting = async (): Promise<Meeting | null> => {
+    if (!selectedMeeting || !meetingTitle.trim() || !meetingDate) return null;
+    setSaving(true);
+    setError('');
     try {
-      await defaultGateway.updateMeeting(workspaceId, selectedMeeting.id, {
+      const saved = await defaultGateway.updateMeeting(workspaceId, selectedMeeting.id, {
         title: meetingTitle.trim(),
         meetingDate,
         notes: meetingNotes,
       });
-      setNotice('Meeting saved');
-      await refreshData(selectedMeeting.id);
+      setMeetings((current) => current.map((meeting) => meeting.id === saved.id ? saved : meeting));
+      setNotice('会议纪要已保存。');
+      return saved;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+      return null;
+    } finally {
+      setSaving(false);
     }
   };
 
   const createMeeting = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!newMeetingTitle.trim()) return;
+    setError('');
     try {
       const created = await defaultGateway.createMeeting(workspaceId, {
         title: newMeetingTitle.trim(),
@@ -133,132 +175,141 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
         notes: '',
         createdBy: currentActor.id,
       });
+      setMeetings((current) => [created, ...current]);
+      setSelectedMeetingId(created.id);
       setNewMeetingTitle('');
       setNewMeetingDate(today());
       setNewMeetingOpen(false);
       setPage('meetings');
-      await refreshData(created.id);
+      setNotice('会议纪要已创建，请粘贴标题和正文。');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   };
 
-  const createAction = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!selectedMeeting || !selectedPassage.trim() || !actionTitle.trim() || !assigneeId || !dueDate) return;
+  const extractActions = async () => {
+    if (!selectedMeeting || !meetingNotes.trim()) return;
+    setError('');
+    setNotice('');
     try {
       if (meetingDirty) {
-        await defaultGateway.updateMeeting(workspaceId, selectedMeeting.id, {
-          title: meetingTitle.trim(),
-          meetingDate,
-          notes: meetingNotes,
-        });
+        const saved = await saveMeeting();
+        if (!saved) return;
       }
-      await defaultGateway.createMeetingAction(workspaceId, selectedMeeting.id, {
-        title: actionTitle.trim(),
-        assigneeId,
-        dueDate,
-        sourcePassage: selectedPassage,
-        actorId: currentActor.id,
-      });
-      setNotice('Action assigned');
-      setSelectedPassage('');
-      setActionTitle('');
-      setDueDate('');
-      await refreshData(selectedMeeting.id);
+      const result = await defaultGateway.extractMeetingActions(workspaceId, selectedMeeting.id);
+      if (!result.configured) {
+        setOrganizeMode('manual');
+        setNotice('尚未配置模型，当前可使用“手工选句”方式整理行动项。');
+        return;
+      }
+      const validDrafts = result.actions
+        .map((item) => fromSuggestion(item, meetingNotes, members))
+        .filter((item): item is ActionDraft => item !== null);
+      setDrafts((current) => [...current, ...validDrafts]);
+      const skipped = result.actions.length - validDrafts.length;
+      setNotice(validDrafts.length
+        ? `模型整理出 ${validDrafts.length} 条行动项${skipped ? `，另有 ${skipped} 条因原文定位不准确已忽略` : ''}。请确认负责人、日期并勾选要创建的项。`
+        : '模型没有找到可定位到纪要原文的行动项。');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
-  };
-
-  const updateActionStatus = async (action: MeetingAction) => {
-    try {
-      await defaultGateway.updateMeetingAction(
-        workspaceId,
-        action.id,
-        currentActor.id,
-        action.status === 'open' ? 'completed' : 'open',
-      );
-      setNotice(action.status === 'open' ? 'Action completed' : 'Action reopened');
-      await refreshData(selectedMeetingId);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    }
-  };
-
-  const downloadSummary = async () => {
-    if (!selectedMeeting) return;
-    try {
-      const markdown = await defaultGateway.exportMeetingMarkdown(workspaceId, selectedMeeting.id);
-      const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${selectedMeeting.title.replace(/[^\p{L}\p{N}-]+/gu, '-') || 'meeting'}-summary.md`;
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    }
-  };
-
-  const openActionSource = (action: MeetingAction) => {
-    setPage('meetings');
-    setSelectedMeetingId(action.meetingId);
-    setPassageToFocus(action.sourcePassage);
   };
 
   const capturePassage = (event: React.SyntheticEvent<HTMLTextAreaElement>) => {
     const { selectionStart, selectionEnd, value } = event.currentTarget;
-    const passage = value.slice(selectionStart, selectionEnd).trim();
-    setSelectedPassage(passage);
-    if (passage) setActionTitle(passage.slice(0, 120));
+    if (selectionStart === selectionEnd) {
+      setSelection(null);
+      return;
+    }
+    const raw = value.slice(selectionStart, selectionEnd);
+    const leadingWhitespace = raw.length - raw.trimStart().length;
+    const text = raw.trim();
+    setSelection(text ? { text, start: selectionStart + leadingWhitespace } : null);
   };
 
-  const renderAction = (action: MeetingAction, includeMeeting: boolean) => {
-    const meeting = meetings.find((item) => item.id === action.meetingId);
-    return (
-      <article className="meeting-action-row" key={action.id}>
-        <div className="meeting-action-copy">
-          <div className="meeting-action-title-line">
-            <strong>{action.title}</strong>
-            <span className={`meeting-status ${action.status}`}>{action.status}</span>
-          </div>
-          <div className="muted">
-            {includeMeeting && <span>{meeting?.title ?? 'Meeting'} · </span>}
-            Owner {action.assigneeName} · Due {action.dueDate}
-          </div>
-          <button type="button" className="meeting-passage-link" onClick={() => openActionSource(action)}>
-            “{action.sourcePassage}”
-          </button>
-        </div>
-        <div className="meeting-action-controls">
-          <button type="button" className="btn btn-outline" onClick={() => openActionSource(action)}>
-            Open meeting
-          </button>
-          {action.assigneeId === currentActor.id && (
-            <button type="button" className="btn btn-outline" onClick={() => void updateActionStatus(action)}>
-              <Check size={14} /> {action.status === 'open' ? 'Complete' : 'Reopen'}
-            </button>
-          )}
-        </div>
-      </article>
-    );
+  const addSelectedPassage = () => {
+    if (!selection || !selectedMeeting) return;
+    setDrafts((current) => [...current, {
+      id: draftId(),
+      title: selection.text.split(/[。！？.!?\n]/)[0].trim().slice(0, 120),
+      sourcePassage: selection.text,
+      sourceStart: selection.start,
+      assigneeId: '',
+      dueDate: '',
+      selected: false,
+      origin: 'manual',
+    }]);
+    setNotice('已加入手工整理的候选项；请编辑标题、选择负责人和日期，再勾选确认。');
+    setSelection(null);
   };
+
+  const updateDraft = (id: string, edits: Partial<ActionDraft>) => {
+    setDrafts((current) => current.map((draft) => draft.id === id ? { ...draft, ...edits } : draft));
+  };
+
+  const confirmTasks = async () => {
+    if (!selectedMeeting || !selectedDrafts.length || incompleteSelected) return;
+    setError('');
+    setNotice('');
+    try {
+      if (meetingDirty) {
+        const saved = await saveMeeting();
+        if (!saved) return;
+      }
+      const created = await defaultGateway.createProjectTasks(
+        workspaceId,
+        selectedMeeting.id,
+        currentActor.id,
+        selectedDrafts.map(({ title, assigneeId, dueDate, sourcePassage }) => ({
+          title: title.trim(), assigneeId, dueDate, sourcePassage,
+        })),
+      );
+      setTasks((current) => [...created, ...current]);
+      setCreatedResults(created);
+      setDrafts((current) => current.filter((draft) => !draft.selected));
+      setNotice(`已创建 ${created.length} 项项目任务。未勾选的候选项没有创建。`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const locatePassage = (passage: string, start: number) => {
+    const area = notesRef.current;
+    const offset = start >= 0 && meetingNotes.slice(start, start + passage.length) === passage
+      ? start
+      : meetingNotes.indexOf(passage);
+    if (offset < 0 || !area) return;
+    area.focus();
+    area.setSelectionRange(offset, offset + passage.length);
+  };
+
+  const openTask = (task: ProjectTask) => {
+    setPage('tasks');
+    setFocusedTaskId(task.id);
+  };
+
+  const openTaskSource = (task: ProjectTask) => {
+    setSelectedMeetingId(task.meetingId);
+    setPage('meetings');
+    setSourceToFocus({ meetingId: task.meetingId, passage: task.sourcePassage });
+  };
+
+  const visibleTasks = useMemo(() => tasks, [tasks]);
 
   return (
     <section className="meeting-actions-view">
       <div className="meeting-page-header">
         <div>
-          <h2>Meeting Actions</h2>
-          <p className="muted">Turn meeting notes into owned, dated follow-up work.</p>
+          <h2>会议纪要行动项</h2>
+          <p className="muted">从纪要原文整理任务，逐项确认后加入当前空间的项目任务。</p>
         </div>
-        <div className="meeting-page-tabs">
+        <div className="meeting-page-tabs" aria-label="会议行动项页面">
           <button type="button" className={page === 'meetings' ? 'active' : ''} onClick={() => setPage('meetings')}>
-            <CalendarDays size={15} /> Meetings
+            <CalendarDays size={15} /> 会议纪要
           </button>
-          <button type="button" className={page === 'mine' ? 'active' : ''} onClick={() => setPage('mine')}>
-            <ListChecks size={15} /> My Meeting Actions
-            {openMyActions.length > 0 && <span className="nav-count">{openMyActions.length}</span>}
+          <button type="button" className={page === 'tasks' ? 'active' : ''} onClick={() => setPage('tasks')}>
+            <ListChecks size={15} /> 项目任务列表
+            {selectedTaskCount > 0 && <span className="nav-count">{selectedTaskCount}</span>}
           </button>
         </div>
       </div>
@@ -270,16 +321,16 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
         <div className="meeting-layout">
           <aside className="panel meeting-list-panel">
             <div className="panel-header">
-              <h3>Meetings</h3>
-              <button type="button" className="icon-btn" title="Create meeting" onClick={() => setNewMeetingOpen((open) => !open)}>
+              <h3>会议纪要</h3>
+              <button type="button" className="icon-btn" title="新建会议纪要" aria-label="新建会议纪要" onClick={() => setNewMeetingOpen((open) => !open)}>
                 <FilePlus2 size={17} />
               </button>
             </div>
             {newMeetingOpen && (
               <form className="meeting-create-form" onSubmit={createMeeting}>
-                <input aria-label="Meeting title" type="text" placeholder="Meeting title" value={newMeetingTitle} onChange={(event) => setNewMeetingTitle(event.target.value)} required />
-                <input aria-label="Meeting date" type="date" value={newMeetingDate} onChange={(event) => setNewMeetingDate(event.target.value)} required />
-                <button type="submit" className="btn btn-primary">Create meeting</button>
+                <label>新纪要标题<input aria-label="新纪要标题" type="text" value={newMeetingTitle} onChange={(event) => setNewMeetingTitle(event.target.value)} required /></label>
+                <label>会议日期<input aria-label="新纪要日期" type="date" value={newMeetingDate} onChange={(event) => setNewMeetingDate(event.target.value)} required /></label>
+                <button type="submit" className="btn btn-primary">创建会议纪要</button>
               </form>
             )}
             {meetings.map((meeting) => (
@@ -293,7 +344,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                 <span className="muted">{meeting.meetingDate}</span>
               </button>
             ))}
-            {!loading && meetings.length === 0 && <p className="muted">No meetings yet.</p>}
+            {!loading && meetings.length === 0 && <p className="muted">还没有会议纪要，请新建一篇。</p>}
           </aside>
 
           <div className="meeting-main-column">
@@ -301,75 +352,139 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
               <>
                 <section className="panel">
                   <div className="panel-header">
-                    <div><h3>Meeting notes</h3><span className="muted">Select a passage below to assign follow-up work.</span></div>
-                    <div className="meeting-header-actions">
-                      <button type="button" className="btn btn-outline" onClick={() => void downloadSummary()}>
-                        <Download size={14} /> Export Markdown
-                      </button>
-                      <button type="button" className="btn btn-primary" onClick={() => void saveMeeting()} disabled={!meetingDirty || !meetingTitle.trim() || !meetingDate}>
-                        <Save size={14} /> Save
-                      </button>
-                    </div>
+                    <div><h3>纪要正文</h3><span className="muted">粘贴会议内容后保存，再选择模型提取或手工选句。</span></div>
+                    <button type="button" className="btn btn-primary" onClick={() => void saveMeeting()} disabled={!meetingDirty || !meetingTitle.trim() || !meetingDate || saving}>
+                      <Save size={14} /> 保存纪要
+                    </button>
                   </div>
                   <div className="meeting-fields">
-                    <label>Title<input type="text" value={meetingTitle} onChange={(event) => setMeetingTitle(event.target.value)} /></label>
-                    <label>Date<input type="date" value={meetingDate} onChange={(event) => setMeetingDate(event.target.value)} /></label>
+                    <label>纪要标题<input aria-label="纪要标题" type="text" value={meetingTitle} onChange={(event) => setMeetingTitle(event.target.value)} /></label>
+                    <label>会议日期<input aria-label="会议日期" type="date" value={meetingDate} onChange={(event) => setMeetingDate(event.target.value)} /></label>
                   </div>
                   <textarea
                     ref={notesRef}
                     className="meeting-notes"
-                    aria-label="Meeting notes"
+                    aria-label="会议纪要正文"
+                    data-testid="meeting-notes"
                     value={meetingNotes}
                     onChange={(event) => setMeetingNotes(event.target.value)}
                     onSelect={capturePassage}
                     rows={10}
-                    placeholder="Paste meeting notes here…"
+                    placeholder="在此粘贴会议纪要正文…"
                   />
-                  {selectedPassage && <p className="meeting-selected-passage">Selected passage: “{selectedPassage}”</p>}
                 </section>
 
-                {selectedPassage && (
-                  <form className="panel meeting-action-form" onSubmit={createAction}>
-                    <div className="panel-header"><div><h3>Assign an action</h3><span className="muted">The selected passage stays linked to this action.</span></div></div>
-                    <label>Action<input type="text" value={actionTitle} onChange={(event) => setActionTitle(event.target.value)} required /></label>
-                    <div className="meeting-fields">
-                      <label>Assignee<select value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)} required>
-                        {members.map((member) => <option key={member.id} value={member.id}>{member.name} · {member.title}</option>)}
-                      </select></label>
-                      <label>Due date<input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} required /></label>
+                <section className="panel meeting-organizer" aria-label="行动项整理方式">
+                  <div className="panel-header">
+                    <div><h3>整理行动项</h3><span className="muted">模型提取与手工选句是两种独立方式，可随时切换。</span></div>
+                  </div>
+                  <div className="meeting-mode-select">
+                    <label><input type="radio" name="organize-mode" value="model" checked={organizeMode === 'model'} onChange={() => setOrganizeMode('model')} /> 模型提取</label>
+                    <label><input type="radio" name="organize-mode" value="manual" checked={organizeMode === 'manual'} onChange={() => setOrganizeMode('manual')} /> 手工选句</label>
+                  </div>
+                  {organizeMode === 'model' ? (
+                    <div className="meeting-mode-details">
+                      <p className="muted">通过已配置的模型从正文提取任务。模型未明确识别的负责人和日期保持待确认。</p>
+                      <button type="button" className="btn btn-outline" onClick={() => void extractActions()} disabled={!meetingNotes.trim() || saving}>
+                        <Sparkles size={14} /> 用模型提取行动项
+                      </button>
                     </div>
-                    <button type="submit" className="btn btn-primary" disabled={!actionTitle.trim() || !dueDate}>Assign action</button>
-                  </form>
+                  ) : (
+                    <div className="meeting-mode-details">
+                      <p className="muted">在正文中拖选一句原文，再点“加入候选项”。原文会随任务保留，负责人和日期需手动确认。</p>
+                      {selection && <div className="meeting-selected-passage"><strong>已选原文：</strong>“{selection.text}”</div>}
+                      <button type="button" className="btn btn-outline" onClick={addSelectedPassage} disabled={!selection}>
+                        <Check size={14} /> 加入候选项
+                      </button>
+                    </div>
+                  )}
+                </section>
+
+                {drafts.length > 0 && (
+                  <section className="panel meeting-candidate-panel">
+                    <div className="panel-header">
+                      <div><h3>待确认行动项</h3><span className="muted">已勾选 {selectedDrafts.length} / {drafts.length} 项；未勾选项不会创建任务。</span></div>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => void confirmTasks()}
+                        disabled={!selectedDrafts.length || incompleteSelected || saving}
+                        data-testid="confirm-create-tasks"
+                      >
+                        确认创建 {selectedDrafts.length} 项任务
+                      </button>
+                    </div>
+                    {incompleteSelected && <p className="meeting-pending-hint">勾选项需填写标题、选择负责人和截止日期后才能创建。</p>}
+                    <div className="meeting-candidates">
+                      {drafts.map((draft, index) => (
+                        <article className="meeting-candidate" key={draft.id} data-testid="action-candidate">
+                          <div className="meeting-candidate-heading">
+                            <label className="meeting-candidate-check">
+                              <input
+                                type="checkbox"
+                                aria-label={`选择行动项 ${index + 1}`}
+                                checked={draft.selected}
+                                onChange={(event) => updateDraft(draft.id, { selected: event.target.checked })}
+                              />
+                              <span>选择创建</span>
+                            </label>
+                            <span className="meeting-origin">{draft.origin === 'model' ? '模型提取' : '手工选句'}</span>
+                            <button type="button" className="meeting-passage-link" onClick={() => locatePassage(draft.sourcePassage, draft.sourceStart)}>
+                              定位纪要原文
+                            </button>
+                          </div>
+                          <div className="meeting-candidate-fields">
+                            <label>行动项标题<input aria-label={`行动项标题 ${index + 1}`} type="text" value={draft.title} onChange={(event) => updateDraft(draft.id, { title: event.target.value })} /></label>
+                            <label>负责人<select aria-label={`负责人 ${index + 1}`} value={draft.assigneeId} onChange={(event) => updateDraft(draft.id, { assigneeId: event.target.value })}>
+                              <option value="">待确认，请选择负责人</option>
+                              {members.map((member) => <option key={member.id} value={member.id}>{member.name} · {member.title}</option>)}
+                            </select></label>
+                            <label>截止日期<input aria-label={`截止日期 ${index + 1}`} type="date" value={draft.dueDate} onChange={(event) => updateDraft(draft.id, { dueDate: event.target.value })} /></label>
+                          </div>
+                          <blockquote className="meeting-source-passage">{draft.sourcePassage}</blockquote>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
                 )}
 
-                <section className="panel meeting-board">
-                  <div className="panel-header">
-                    <div><h3>Action board</h3><span className="muted">{meetingActions.filter((action) => action.status === 'open').length} open · {meetingActions.filter((action) => action.status === 'completed').length} completed</span></div>
-                    <select aria-label="Filter meeting actions" value={actionFilter} onChange={(event) => setActionFilter(event.target.value as ActionFilter)}>
-                      <option value="all">All actions</option><option value="open">Open</option><option value="completed">Completed</option>
-                    </select>
-                  </div>
-                  {visibleMeetingActions.length > 0 ? visibleMeetingActions.map((action) => renderAction(action, false)) : <p className="muted">No actions in this view.</p>}
-                </section>
+                {createdResults.length > 0 && (
+                  <section className="panel meeting-created-results" aria-label="创建结果">
+                    <div className="panel-header"><div><h3>任务已创建</h3><span className="muted">{createdResults.length} 项任务已加入项目任务列表。</span></div>
+                      <button type="button" className="btn btn-outline" onClick={() => setPage('tasks')}>打开项目任务列表 <ArrowUpRight size={14} /></button>
+                    </div>
+                    {createdResults.map((task) => (
+                      <div className="meeting-created-result" key={task.id}>
+                        <span>{task.title}</span>
+                        <a href={`#project-task-${task.id}`} onClick={() => openTask(task)}>打开任务链接 <ArrowUpRight size={14} /></a>
+                      </div>
+                    ))}
+                  </section>
+                )}
               </>
             ) : (
-              <section className="panel meeting-empty"><h3>Create a meeting to get started</h3><p className="muted">Add a title and date, then paste your notes to assign action items.</p></section>
+              <section className="panel meeting-empty"><h3>新建一篇会议纪要</h3><p className="muted">添加标题和日期后，粘贴正文并整理可执行的行动项。</p></section>
             )}
           </div>
         </div>
       ) : (
-        <div className="meeting-main-column">
-          <section className="panel meeting-board">
-            <div className="panel-header">
-              <div><h3>My Meeting Actions</h3><span className="muted">Assigned to {currentActor.name}</span></div>
-              <span className="meeting-action-counts">{openMyActions.length} open · {completedMyActions.length} completed</span>
-            </div>
-            <h4 className="meeting-list-heading">Open</h4>
-            {openMyActions.length ? openMyActions.map((action) => renderAction(action, true)) : <p className="muted">No open actions assigned to you.</p>}
-            <h4 className="meeting-list-heading">Completed</h4>
-            {completedMyActions.length ? completedMyActions.map((action) => renderAction(action, true)) : <p className="muted">No completed actions yet.</p>}
-          </section>
-        </div>
+        <section className="panel meeting-task-list">
+          <div className="panel-header">
+            <div><h3>项目任务列表</h3><span className="muted">当前空间共 {visibleTasks.length} 项任务；会议行动项保留关联纪要和原文。</span></div>
+            <button type="button" className="btn btn-outline" onClick={() => void refreshData()} disabled={loading}>刷新列表</button>
+          </div>
+          {visibleTasks.length ? visibleTasks.map((task) => (
+            <article className="meeting-task-row" key={task.id} id={`project-task-${task.id}`} data-testid="project-task">
+              <div className="meeting-task-copy">
+                <a className="meeting-task-title" href={`#project-task-${task.id}`} onClick={() => setFocusedTaskId(task.id)}>{task.title}</a>
+                <div className="muted">负责人：{task.assigneeName} · 截止日期：{task.dueDate} · 状态：{task.status === 'open' ? '进行中' : '已完成'}</div>
+                <div className="muted">会议纪要：{task.meetingTitle}</div>
+                <blockquote className="meeting-source-passage">{task.sourcePassage}</blockquote>
+              </div>
+              <button type="button" className="btn btn-outline" onClick={() => openTaskSource(task)}>查看纪要原文</button>
+            </article>
+          )) : <p className="muted">还没有项目任务。回到会议纪要，勾选并确认行动项后即可创建。</p>}
+        </section>
       )}
     </section>
   );

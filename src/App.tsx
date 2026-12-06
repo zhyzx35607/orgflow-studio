@@ -36,6 +36,24 @@ type ActiveTab =
   | 'leave-calendar'
   | 'team-directory';
 
+const GATEWAY_MODE_STORAGE_KEY = 'orgflow_studio_gateway_mode';
+
+function readStoredGatewayMode(): GatewayMode {
+  try {
+    return window.localStorage.getItem(GATEWAY_MODE_STORAGE_KEY) === 'fastapi' ? 'fastapi' : 'local';
+  } catch {
+    return 'local';
+  }
+}
+
+function storeGatewayMode(mode: GatewayMode): void {
+  try {
+    window.localStorage.setItem(GATEWAY_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Keep the selected mode for this session when browser storage is unavailable.
+  }
+}
+
 const directoryWorkspaceFromHash = () => {
   const match = window.location.hash.match(/^#directory\/([^/]+)/);
   return match?.[1] ?? null;
@@ -52,7 +70,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
   );
-  const [gatewayMode, setGatewayMode] = useState<GatewayMode>('local');
+  const [gatewayMode, setGatewayMode] = useState<GatewayMode>(readStoredGatewayMode);
   const [backendAvailable, setBackendAvailable] = useState<boolean>(false);
   const [compilerDraft, setCompilerDraft] = useState<any>(null);
   const [compilerError, setCompilerError] = useState<string>('');
@@ -93,6 +111,16 @@ export const App: React.FC = () => {
       const reachable = await defaultGateway.probeBackend();
       if (!mounted) return;
       setBackendAvailable(reachable);
+      const prefersBackend = readStoredGatewayMode() === 'fastapi';
+      if (prefersBackend && reachable) {
+        defaultGateway.setMode('fastapi');
+      } else {
+        defaultGateway.setMode('local');
+        if (prefersBackend) {
+          setGatewayMode('local');
+          storeGatewayMode('local');
+        }
+      }
       await refreshWorkspace(currentWorkspaceId);
     })();
     return () => {
@@ -122,12 +150,14 @@ export const App: React.FC = () => {
     }
     defaultGateway.setMode(nextMode);
     setGatewayMode(nextMode);
+    storeGatewayMode(nextMode);
     await refreshWorkspace(currentWorkspaceId);
   };
 
   const handleResetDemo = async () => {
     defaultGateway.setMode('local');
     setGatewayMode('local');
+    storeGatewayMode('local');
     defaultGateway.resetLocalDemoData();
     await refreshWorkspace(currentWorkspaceId);
   };
@@ -210,7 +240,7 @@ export const App: React.FC = () => {
             className={activeTab === 'meeting-actions' ? 'active' : ''}
             onClick={() => setActiveTab('meeting-actions')}
           >
-            <ListChecks size={16} /> Meeting Actions
+            <ListChecks size={16} /> 会议纪要行动项
           </button>
           <button
             type="button"

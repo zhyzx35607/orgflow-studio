@@ -307,3 +307,25 @@ export interface MeetingAction {
   updatedAt: string;
   completedAt: string | null;
 }
+
+export interface MeetingActionSuggestion {
+  title: string;
+  sourcePassage: string;
+  assigneeId: string | null;
+  dueDate: string | null;
+}
+
+export interface ProjectTask {
+  id: string;
+  workspaceId: string;
+  title: string;
+  assigneeId: string;
+  assigneeName: string;
+  dueDate: string;
+  meetingId: string;
+  meetingTitle: string;
+  sourcePassage: string;
+  status: 'open' | 'completed';
+  createdAt: string;
+  updatedAt: string;
+}

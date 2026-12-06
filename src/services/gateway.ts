@@ -13,7 +13,9 @@ import {
   LeaveRequest,
   KnowledgeDocCard,
   Meeting,
+  MeetingActionSuggestion,
   MeetingAction,
+  ProjectTask,
   WorkflowDefinition,
   WorkflowTicket,
   Workspace,
@@ -37,6 +39,7 @@ function validateLeaveDates(startDate: string, endDate: string): void {
 interface MeetingStore {
   meetings: Meeting[];
   actions: MeetingAction[];
+  projectTasks?: ProjectTask[];
 }
 
 function createDefaultMeetingStore(): MeetingStore {
@@ -45,9 +48,9 @@ function createDefaultMeetingStore(): MeetingStore {
     meetings: [{
       id: 'meeting_platform_launch_sync',
       workspaceId: 'ws_nebula',
-      title: 'Platform launch sync',
+      title: '平台上线同步会',
       meetingDate: '2026-12-03',
-      notes: 'Review the pilot rollout.\n周牧野 will confirm the launch checklist by Friday.',
+      notes: '回顾试点上线准备。\n周牧野将在周五前确认上线清单。',
       createdBy: 'mem_lin',
       createdAt,
       updatedAt: createdAt,
@@ -56,16 +59,17 @@ function createDefaultMeetingStore(): MeetingStore {
       id: 'meeting_action_launch_checklist',
       workspaceId: 'ws_nebula',
       meetingId: 'meeting_platform_launch_sync',
-      title: 'Confirm the launch checklist',
+      title: '确认上线清单',
       assigneeId: 'mem_zhou',
       assigneeName: '周牧野',
       dueDate: '2026-12-11',
-      sourcePassage: '周牧野 will confirm the launch checklist by Friday.',
+      sourcePassage: '周牧野将在周五前确认上线清单。',
       status: 'open',
       createdAt,
       updatedAt: createdAt,
       completedAt: null,
     }],
+    projectTasks: [],
   };
 }
 
@@ -78,7 +82,10 @@ type NewMeetingAction = Pick<MeetingAction, 'title' | 'assigneeId' | 'dueDate' |
 function loadMeetingStore(): MeetingStore {
   try {
     const raw = localStorage.getItem(MEETING_STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as MeetingStore;
+    if (raw) {
+      const parsed = JSON.parse(raw) as MeetingStore;
+      return { ...parsed, projectTasks: parsed.projectTasks ?? [] };
+    }
   } catch {
     // Restore the small demo meeting if stored data is unavailable.
   }
@@ -202,7 +209,7 @@ export class OrgFlowGateway {
   public async listMeetings(workspaceId: string): Promise<Meeting[]> {
     if (this.mode === 'fastapi') {
       const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/meetings`);
-      if (!res.ok) throw new Error('Failed to load meetings');
+      if (!res.ok) throw new Error('无法读取会议纪要。');
       return (await res.json()) as Meeting[];
     }
     return loadMeetingStore().meetings.filter((meeting) => meeting.workspaceId === workspaceId);
@@ -228,7 +235,7 @@ export class OrgFlowGateway {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(meeting),
       });
-      if (!res.ok) throw new Error('Failed to create meeting');
+      if (!res.ok) throw new Error('创建会议纪要失败。');
       return (await res.json()) as Meeting;
     }
     const store = loadMeetingStore();
@@ -255,7 +262,7 @@ export class OrgFlowGateway {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(edits),
       });
-      if (!res.ok) throw new Error('Failed to save meeting');
+      if (!res.ok) throw new Error('保存会议纪要失败。');
       return (await res.json()) as Meeting;
     }
     const store = loadMeetingStore();
@@ -393,6 +400,101 @@ export class OrgFlowGateway {
       ...(completed.length ? completed.map((action) => renderAction(action, 'x')) : ['- None']),
       '',
     ].join('\n');
+  }
+
+  public async extractMeetingActions(
+    workspaceId: string,
+    meetingId: string,
+  ): Promise<{ configured: boolean; message?: string; actions: MeetingActionSuggestion[] }> {
+    if (this.mode !== 'fastapi') {
+      return {
+        configured: false,
+        message: '离线模式未连接模型服务，请使用手工选句整理。',
+        actions: [],
+      };
+    }
+    const response = await fetch(
+      `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/extract-actions`,
+      { method: 'POST' },
+    );
+    if (!response.ok) throw new Error('模型提取失败，请检查模型配置后重试。');
+    return (await response.json()) as {
+      configured: boolean;
+      message?: string;
+      actions: MeetingActionSuggestion[];
+    };
+  }
+
+  public async createProjectTasks(
+    workspaceId: string,
+    meetingId: string,
+    actorId: string,
+    tasks: Array<Pick<ProjectTask, 'title' | 'assigneeId' | 'dueDate' | 'sourcePassage'>>,
+  ): Promise<ProjectTask[]> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/tasks`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ actorId, tasks }),
+        },
+      );
+      if (!response.ok) {
+        const rawDetail = await response.text();
+        let detail = '创建项目任务失败。';
+        try {
+          const body = JSON.parse(rawDetail) as { detail?: unknown };
+          if (typeof body.detail === 'string') detail = body.detail;
+        } catch {
+          // Keep the concise Chinese fallback for a non-JSON error response.
+        }
+        throw new Error(detail);
+      }
+      const result = (await response.json()) as { created: ProjectTask[] };
+      return result.created;
+    }
+
+    const store = loadMeetingStore();
+    const meeting = store.meetings.find(
+      (item) => item.id === meetingId && item.workspaceId === workspaceId,
+    );
+    if (!meeting) throw new Error('未找到会议纪要。');
+    const members = loadLocalBundle().members;
+    const now = new Date().toISOString();
+    const created = tasks.map((draft) => {
+      if (!meeting.notes.includes(draft.sourcePassage)) {
+        throw new Error('行动项原文必须来自已保存的会议纪要。');
+      }
+      const assignee = members.find(
+        (member) => member.id === draft.assigneeId && member.workspaceId === workspaceId,
+      );
+      if (!assignee) throw new Error('请选择当前空间内的负责人。');
+      return {
+        ...draft,
+        id: `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        workspaceId,
+        assigneeName: assignee.name,
+        meetingId,
+        meetingTitle: meeting.title,
+        status: 'open' as const,
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+    saveMeetingStore({ ...store, projectTasks: [...created, ...(store.projectTasks ?? [])] });
+    return created;
+  }
+
+  public async listProjectTasks(workspaceId: string): Promise<ProjectTask[]> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks`);
+      if (!response.ok) throw new Error('无法读取项目任务。');
+      return (await response.json()) as ProjectTask[];
+    }
+    return (loadMeetingStore().projectTasks ?? []).filter(
+      (task) => task.workspaceId === workspaceId,
+    );
   }
 
   public async saveFormSchema(workspaceId: string, schema: FormSchema): Promise<FormSchema> {
