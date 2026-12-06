@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Database,
   CalendarDays,
@@ -67,6 +67,8 @@ export const App: React.FC = () => {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [activeActorId, setActiveActorId] = useState<string>('mem_lin');
+  // In-flight workspace refreshes must observe member changes made after they started.
+  const activeActorIdRef = useRef(activeActorId);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
   );
@@ -80,9 +82,11 @@ export const App: React.FC = () => {
     setWorkspaces(wsList);
     const snap = await defaultGateway.getWorkspaceSnapshot(wsId);
     setSnapshot(snap);
-    const selectedActorId = snap.members.some((member) => member.id === activeActorId)
-      ? activeActorId
+    const latestActorId = activeActorIdRef.current;
+    const selectedActorId = snap.members.some((member) => member.id === latestActorId)
+      ? latestActorId
       : (snap.members[0]?.id ?? '');
+    activeActorIdRef.current = selectedActorId;
     setActiveActorId(selectedActorId);
     const actorRoles = snap.roles.filter((role) =>
       snap.members.find((member) => member.id === selectedActorId)?.roleIds.includes(role.id),
@@ -294,7 +298,10 @@ export const App: React.FC = () => {
             <select
               aria-label="当前成员"
               value={currentActor?.id ?? ''}
-              onChange={(e) => setActiveActorId(e.target.value)}
+              onChange={(e) => {
+                activeActorIdRef.current = e.target.value;
+                setActiveActorId(e.target.value);
+              }}
             >
               {snapshot.members.map((m) => (
                 <option key={m.id} value={m.id}>
