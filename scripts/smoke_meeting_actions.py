@@ -100,7 +100,14 @@ def start_backend(api_port: int, db_path: Path, log_path: Path, *, with_model: b
 async def connect_frontend(page: Any) -> None:
     gateway = page.locator(".gateway-switch select")
     if await gateway.input_value() != "fastapi":
-        await gateway.select_option("fastapi")
+        async with page.expect_response(
+            lambda response: response.request.method == "GET"
+            and response.url.endswith(f"/api/workspaces/{WORKSPACE_ID}/snapshot")
+        ):
+            await gateway.select_option("fastapi")
+        await page.wait_for_function(
+            "() => document.querySelector('.gateway-switch select')?.value === 'fastapi'"
+        )
     await page.get_by_role("button", name="会议纪要行动项").click()
 
 
@@ -126,7 +133,7 @@ async def select_passage(page: Any, passage: str) -> None:
           if (start < 0) throw new Error('纪要中找不到待选择原句');
           area.focus();
           area.setSelectionRange(start, start + phrase.length);
-          area.dispatchEvent(new Event('select', { bubbles: true }));
+          document.dispatchEvent(new Event('selectionchange', { bubbles: true }));
         }""",
         passage,
     )
@@ -192,20 +199,12 @@ async def run_manual_browser_flow(frontend_url: str, api_base: str, notes: str, 
         api_meetings = api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/meetings")
         meeting = next((item for item in api_meetings if item["title"] == title), None)
         if meeting is None:
-            raise RuntimeError("确认后没有保存会议纪要")
+            saved_titles = [item["title"] for item in api_meetings]
+            raise RuntimeError(f"确认后没有保存会议纪要 {title!r}；当前纪要标题：{saved_titles!r}")
         meeting_id = meeting["id"]
         saved_meeting = api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/meetings/{meeting_id}")
         if saved_meeting["notes"] != notes:
             raise RuntimeError("项目任务创建后，会议纪要正文没有保存")
-
-        await page.get_by_role("button", name="打开项目任务列表").click()
-        task_rows = page.get_by_test_id("project-task")
-        if await task_rows.count() != 2:
-            raise RuntimeError(f"任务列表应只显示两项已确认任务，实际为 {await task_rows.count()} 项")
-        for index, source in enumerate(SOURCE_PASSAGES[:2]):
-            row = task_rows.filter(has_text=titles[index])
-            await row.get_by_role("link", name=titles[index]).wait_for()
-            await row.get_by_text(source, exact=True).wait_for()
 
         tasks = api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/tasks")
         meeting_tasks = [task for task in tasks if task["meetingId"] == meeting_id]
@@ -216,10 +215,29 @@ async def run_manual_browser_flow(frontend_url: str, api_base: str, notes: str, 
         tasks_by_title = {task["title"]: task for task in meeting_tasks}
         if set(tasks_by_title) != set(titles):
             raise RuntimeError("确认后创建的任务标题与勾选项不符")
+        created_results = page.get_by_role("region", name="创建结果")
+        task_links = created_results.get_by_role("link", name="打开任务链接")
+        if await task_links.count() != len(titles):
+            raise RuntimeError("创建结果没有逐项显示任务链接")
+        for index, task_title in enumerate(titles):
+            task = tasks_by_title[task_title]
+            await created_results.get_by_text(task_title, exact=True).wait_for()
+            task_link = task_links.nth(index)
+            if await task_link.get_attribute("href") != f"#project-task-{task['id']}":
+                raise RuntimeError(f"{task_title} 的任务链接没有指向实际创建的项目任务")
         for task_title, owner, due_date in zip(titles, owners, due_dates, strict=True):
             task = tasks_by_title[task_title]
             if task["assigneeId"] != owner or task["dueDate"] != due_date:
                 raise RuntimeError("已创建任务的负责人或截止日期与确认内容不符")
+
+        await page.get_by_role("button", name="打开项目任务列表").click()
+        task_rows = page.get_by_test_id("project-task")
+        if await task_rows.count() != 2:
+            raise RuntimeError(f"任务列表应只显示两项已确认任务，实际为 {await task_rows.count()} 项")
+        for index, source in enumerate(SOURCE_PASSAGES[:2]):
+            row = task_rows.filter(has_text=titles[index])
+            await row.get_by_role("link", name=titles[index]).wait_for()
+            await row.get_by_text(source, exact=True).wait_for()
 
         await page.reload(wait_until="domcontentloaded")
         await page.locator(".app-shell").wait_for()
@@ -242,7 +260,7 @@ async def run_manual_browser_flow(frontend_url: str, api_base: str, notes: str, 
               const area = document.querySelector('[data-testid="meeting-notes"]');
               return area && phrases.includes(area.value.slice(area.selectionStart, area.selectionEnd));
             }""",
-            list(SOURCE_PASSAGES[:2]),
+            arg=list(SOURCE_PASSAGES[:2]),
         )
         selected_source = await page.locator('[data-testid="meeting-notes"]').evaluate(
             "area => area.value.slice(area.selectionStart, area.selectionEnd)"
