@@ -540,26 +540,9 @@ export const App: React.FC = () => {
           <TimeEntriesView
             key={`${currentWorkspaceId}:${currentActor.id}`}
             workspaceId={currentWorkspaceId}
-            currentActor={currentActor}
             members={snapshot.members}
             tasks={timeEntryData.tasks}
             entries={timeEntryData.entries}
-            onStart={async (taskId) => {
-              await defaultGateway.startTimeEntry(currentWorkspaceId, currentActor.id, taskId);
-            }}
-            onStop={async (entryId, description) => {
-              await defaultGateway.stopTimeEntry(currentWorkspaceId, currentActor.id, entryId, description);
-            }}
-            onCreate={async (input) => {
-              await defaultGateway.createManualTimeEntry(currentWorkspaceId, currentActor.id, input);
-            }}
-            onUpdate={async (entryId, input) => {
-              await defaultGateway.updateTimeEntry(currentWorkspaceId, currentActor.id, entryId, input);
-            }}
-            onDelete={async (entryId) => {
-              await defaultGateway.deleteTimeEntry(currentWorkspaceId, currentActor.id, entryId);
-            }}
-            onRefresh={refreshTimeEntries}
             onOpenOriginalTask={(taskId) => {
               setOriginalTaskFocusId(taskId);
               setActiveTab('meeting-actions');

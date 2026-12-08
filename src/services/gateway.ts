@@ -158,6 +158,24 @@ function saveLocalBundle(bundle: SeedBundle): void {
   }
 }
 
+function loadLocalTimeEntries(): TimeEntry[] {
+  const stored = localStorage.getItem(TIME_ENTRY_STORAGE_KEY);
+  if (stored !== null) {
+    try {
+      return JSON.parse(stored) as TimeEntry[];
+    } catch {
+      // Restore the canonical demo entries if saved records are unreadable.
+    }
+  }
+  const seeded = loadLocalBundle().timeEntries;
+  localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify(seeded));
+  return seeded;
+}
+
+function saveLocalTimeEntries(entries: TimeEntry[]): void {
+  localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify(entries));
+}
+
 export class OrgFlowGateway {
   private mode: GatewayMode = 'local';
   private apiBaseUrl: string;
@@ -1164,29 +1182,7 @@ export class OrgFlowGateway {
     const tasks = new Map(
       [...projectTasks, ...meetingActions].map((task) => [task.id, task.title]),
     );
-    const storedEntries = localStorage.getItem(TIME_ENTRY_STORAGE_KEY);
-    let entries = storedEntries ? JSON.parse(storedEntries) as TimeEntry[] : [];
-    if (storedEntries === null) {
-      entries = [
-        {
-          id: 'time_entry_seed_lin', workspaceId: 'ws_nebula', projectId: 'meeting_platform_launch_sync',
-          projectName: '平台上线准备会', taskId: 'project_task_seed_nebula',
-          taskTitle: '确认上线清单', memberId: 'mem_lin', memberName: '林知夏',
-          date: '2026-12-07', durationMinutes: 55, description: '核对试点上线清单',
-          startedAt: '2026-12-07T09:00:00.000Z', endedAt: '2026-12-07T09:55:00.000Z',
-          status: 'completed', createdAt: '2026-12-07T12:00:00.000Z', updatedAt: '2026-12-07T12:00:00.000Z',
-        },
-        {
-          id: 'time_entry_seed_zhou', workspaceId: 'ws_nebula', projectId: 'meeting_platform_launch_sync',
-          projectName: '平台上线准备会', taskId: 'project_task_seed_nebula',
-          taskTitle: '确认上线清单', memberId: 'mem_zhou', memberName: '周牧野',
-          date: '2026-12-08', durationMinutes: 40, description: '复查发布检查项',
-          startedAt: '2026-12-08T10:00:00.000Z', endedAt: '2026-12-08T10:40:00.000Z',
-          status: 'completed', createdAt: '2026-12-08T12:00:00.000Z', updatedAt: '2026-12-08T12:00:00.000Z',
-        },
-      ];
-      localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify(entries));
-    }
+    const entries = loadLocalTimeEntries();
     return entries
       .filter((entry) => entry.workspaceId === workspaceId)
       .filter((entry) => !memberId || entry.memberId === memberId)
@@ -1218,7 +1214,7 @@ export class OrgFlowGateway {
     ]);
     const task = [...projectTasks, ...meetingActions].find((candidate) => candidate.id === taskId);
     if (!member || !task) throw new Error('找不到此成员或任务。');
-    const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
+    const entries = loadLocalTimeEntries();
     if (entries.some((entry) => entry.workspaceId === workspaceId && entry.memberId === actorId && entry.status === 'running')) {
       throw new Error('请先停止当前正在计时的任务。');
     }
@@ -1232,7 +1228,7 @@ export class OrgFlowGateway {
       durationMinutes: 0, description: '', startedAt: now, endedAt: null,
       status: 'running', createdAt: now, updatedAt: now,
     };
-    localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify([created, ...entries]));
+    saveLocalTimeEntries([created, ...entries]);
     return created;
   }
 
@@ -1247,7 +1243,7 @@ export class OrgFlowGateway {
       if (!res.ok) throw new Error(await res.text());
       return (await res.json()) as TimeEntry;
     }
-    const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
+    const entries = loadLocalTimeEntries();
     const entry = entries.find((item) => item.id === entryId && item.workspaceId === workspaceId);
     if (!entry || entry.memberId !== actorId || entry.status !== 'running') throw new Error('找不到可停止的计时记录。');
     if (!description.trim()) throw new Error('请填写工作说明。');
@@ -1258,7 +1254,7 @@ export class OrgFlowGateway {
       ...entry, durationMinutes, description: description.trim(), endedAt: now.toISOString(),
       status: 'completed', updatedAt: now.toISOString(),
     };
-    localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify(entries.map((item) => item.id === entryId ? updated : item)));
+    saveLocalTimeEntries(entries.map((item) => item.id === entryId ? updated : item));
     return updated;
   }
 
@@ -1294,8 +1290,8 @@ export class OrgFlowGateway {
       durationMinutes: input.durationMinutes, description: input.description.trim(),
       startedAt: null, endedAt: null, status: 'completed', createdAt: now, updatedAt: now,
     };
-    const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
-    localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify([created, ...entries]));
+    const entries = loadLocalTimeEntries();
+    saveLocalTimeEntries([created, ...entries]);
     return created;
   }
 
@@ -1313,14 +1309,14 @@ export class OrgFlowGateway {
       if (!res.ok) throw new Error(await res.text());
       return (await res.json()) as TimeEntry;
     }
-    const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
+    const entries = loadLocalTimeEntries();
     const entry = entries.find((item) => item.id === entryId && item.workspaceId === workspaceId);
     if (!entry || entry.memberId !== actorId || entry.status !== 'completed') throw new Error('只能修改自己的已完成记录。');
     if (!isValidTimeEntryDate(input.date) || !isValidTimeEntryDuration(input.durationMinutes) || !input.description.trim()) {
       throw new Error('请填写有效日期、正整数分钟数和工作说明。');
     }
     const updated = { ...entry, date: input.date, durationMinutes: input.durationMinutes, description: input.description.trim(), updatedAt: new Date().toISOString() };
-    localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify(entries.map((item) => item.id === entryId ? updated : item)));
+    saveLocalTimeEntries(entries.map((item) => item.id === entryId ? updated : item));
     return updated;
   }
 
@@ -1330,10 +1326,10 @@ export class OrgFlowGateway {
       if (!res.ok) throw new Error(await res.text());
       return;
     }
-    const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
+    const entries = loadLocalTimeEntries();
     const entry = entries.find((item) => item.id === entryId && item.workspaceId === workspaceId);
     if (!entry || entry.memberId !== actorId || entry.status !== 'completed') throw new Error('只能删除自己的已完成记录。');
-    localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify(entries.filter((item) => item.id !== entryId)));
+    saveLocalTimeEntries(entries.filter((item) => item.id !== entryId));
   }
 }
 

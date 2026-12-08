@@ -7,6 +7,7 @@ import {
   Workspace,
   WorkspaceMember,
   WorkspaceRole,
+  TimeEntry,
 } from '../types/domain';
 import { createWorkflowTicket, transitionWorkflowTicket } from '../engine/workflowEngine';
 import { evaluateFormSchema } from '../engine/formEngine';
@@ -20,6 +21,7 @@ export interface SeedBundle {
   workflows: WorkflowDefinition[];
   tickets: WorkflowTicket[];
   docs: KnowledgeDocCard[];
+  timeEntries: TimeEntry[];
 }
 
 export function createDefaultSeedBundle(): SeedBundle {
@@ -175,6 +177,45 @@ export function createDefaultSeedBundle(): SeedBundle {
       email: 'tang.shubai@harbor.example',
       roleIds: ['role_hb_researcher'],
       managerId: 'mem_gu',
+    },
+  ];
+
+  const timeEntries: TimeEntry[] = [
+    {
+      id: 'time_entry_seed_lin',
+      workspaceId: 'ws_nebula',
+      projectId: 'meeting_platform_launch_sync',
+      projectName: '平台上线准备会',
+      taskId: 'project_task_seed_nebula',
+      taskTitle: '确认上线清单',
+      memberId: 'mem_lin',
+      memberName: '林知夏',
+      date: '2026-12-07',
+      durationMinutes: 55,
+      description: '核对试点上线清单',
+      startedAt: '2026-12-07T09:00:00.000Z',
+      endedAt: '2026-12-07T09:55:00.000Z',
+      status: 'completed',
+      createdAt: '2026-12-07T12:00:00.000Z',
+      updatedAt: '2026-12-07T12:00:00.000Z',
+    },
+    {
+      id: 'time_entry_seed_zhou',
+      workspaceId: 'ws_nebula',
+      projectId: 'meeting_platform_launch_sync',
+      projectName: '平台上线准备会',
+      taskId: 'project_task_seed_nebula',
+      taskTitle: '确认上线清单',
+      memberId: 'mem_zhou',
+      memberName: '周牧野',
+      date: '2026-12-08',
+      durationMinutes: 40,
+      description: '复查发布检查项',
+      startedAt: '2026-12-08T10:00:00.000Z',
+      endedAt: '2026-12-08T10:40:00.000Z',
+      status: 'completed',
+      createdAt: '2026-12-08T12:00:00.000Z',
+      updatedAt: '2026-12-08T12:00:00.000Z',
     },
   ];
 
@@ -639,5 +680,6 @@ export function createDefaultSeedBundle(): SeedBundle {
     workflows: [capexWorkflow, harborWorkflow],
     tickets: [ticket1, ticket2, ticket3],
     docs,
+    timeEntries,
   };
 }

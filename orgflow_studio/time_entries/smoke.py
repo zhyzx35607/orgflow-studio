@@ -281,8 +281,6 @@ async def run_browser_flow(
                 raise RuntimeError("页面未显示 95 分钟的周报合计")
 
             stage = "筛选并导出不同项目的周报"
-            await page.get_by_role("button", name="刷新记录").click()
-            await page.get_by_text("记录已刷新", exact=True).wait_for()
             project_filter = page.get_by_label("按项目筛选")
             await project_filter.locator(f'option[value="{empty_project_id}"]').wait_for(
                 state="attached", timeout=15_000
@@ -306,9 +304,10 @@ async def run_browser_flow(
             await page.get_by_role("button", name="打开任务").first.click()
             original_task = page.locator(f"#project-task-{DEMO_TASK_ID}")
             await original_task.wait_for()
+            await original_task.locator(".task-time-panel").wait_for()
             original_task_text = await original_task.inner_text()
             if DEMO_TASK_TITLE not in original_task_text or DEMO_PROJECT_NAME not in original_task_text:
-                raise RuntimeError("汇总行没有导航到对应项目任务")
+                raise RuntimeError("汇总行没有导航到并展开对应项目任务的实际用时")
 
             stage = "开始任务计时"
             async with page.expect_response(
@@ -325,14 +324,20 @@ async def run_browser_flow(
             await page.reload(wait_until="domcontentloaded")
             await page.locator(".app-shell").wait_for()
             await select_fastapi(page)
-            await page.get_by_role("button", name="项目工时与周报").click()
-            await page.locator(".time-running-card").wait_for()
-            if await page.locator(".time-running-card").get_by_text("正在计时", exact=False).count() != 1:
+            await page.get_by_role("button", name="会议纪要行动项").click()
+            await page.get_by_role("button", name="项目任务列表").click()
+            refreshed_running_task = page.locator(f"#project-task-{DEMO_TASK_ID}")
+            await refreshed_running_task.wait_for()
+            if await refreshed_running_task.locator(".task-time-panel").count() == 0:
+                await refreshed_running_task.get_by_role("button", name="记录实际用时").click()
+            running_card = refreshed_running_task.locator(".task-time-running-card")
+            await running_card.wait_for()
+            if await running_card.get_by_text("正在计时", exact=False).count() != 1:
                 raise RuntimeError("刷新页面并重新连接后没有找到正在计时的任务")
-            if await page.get_by_text(DEMO_TASK_TITLE, exact=True).count() == 0:
+            if await page.locator(f"#project-task-{DEMO_TASK_ID}").get_by_text(DEMO_TASK_TITLE, exact=True).count() == 0:
                 raise RuntimeError("正在计时的记录未保留原任务")
 
-            await page.get_by_label("停止计时的工作说明").fill(stop_note)
+            await page.get_by_label("停止计时工作说明").fill(stop_note)
             stage = "停止任务计时"
             async with page.expect_response(
                 lambda response: "/time-entries/" in response.url
@@ -340,7 +345,7 @@ async def run_browser_flow(
                 and response.request.method == "POST",
                 timeout=60_000,
             ) as stop_response:
-                await page.get_by_role("button", name="停止计时").click()
+                await page.get_by_role("button", name="停止并保存").click()
             response = await stop_response.value
             if response.status != 200:
                 raise RuntimeError(f"停止计时接口返回 HTTP {response.status}")
@@ -351,9 +356,9 @@ async def run_browser_flow(
             if not stopped or stopped["status"] != "completed" or stopped["durationMinutes"] < 1:
                 raise RuntimeError(f"停止后的记录没有保存有效时长和说明：{stopped}")
 
-            await page.get_by_label("工作日期").fill(history_date)
-            await page.get_by_label("时长（分钟）").fill("37")
-            await page.get_by_placeholder("例如：完成接口联调并记录问题").fill(manual_note)
+            await page.get_by_label("补录日期").fill(history_date)
+            await page.get_by_label("补录时长（分钟）").fill("37")
+            await page.get_by_label("补录工作说明").fill(manual_note)
             stage = "手工补录历史用时"
             async with page.expect_response(
                 lambda response: response.url.endswith("/time-entries")
@@ -372,7 +377,13 @@ async def run_browser_flow(
             await page.reload(wait_until="domcontentloaded")
             await page.locator(".app-shell").wait_for()
             await select_fastapi(page)
-            await page.get_by_role("button", name="项目工时与周报").click()
+            await page.get_by_role("button", name="会议纪要行动项").click()
+            await page.get_by_role("button", name="项目任务列表").click()
+            refreshed_task = page.locator(f"#project-task-{DEMO_TASK_ID}")
+            await refreshed_task.wait_for()
+            if await refreshed_task.locator(".task-time-panel").count() == 0:
+                await refreshed_task.get_by_role("button", name="记录实际用时").click()
+            await refreshed_task.locator(".task-time-panel").wait_for()
             await page.get_by_text(stop_note, exact=True).wait_for()
             await page.get_by_text(manual_note, exact=True).wait_for()
             refreshed_records = json.loads(api_request(entries_url))
@@ -380,19 +391,19 @@ async def run_browser_flow(
             if not persisted_manual or persisted_manual["durationMinutes"] != 37:
                 raise RuntimeError("页面刷新后历史工时的时长没有保留")
 
-            manual_card = page.locator(".time-entry-record").filter(has_text=manual_note)
+            manual_card = page.locator(".task-time-entry").filter(has_text=manual_note)
             await manual_card.get_by_role("button", name="修改").click()
-            edit_form = page.locator(".time-entry-edit-form")
-            await edit_form.get_by_label("日期").fill(history_date)
-            await edit_form.get_by_label("时长（分钟）").fill("41")
-            await edit_form.get_by_label("工作说明").fill(edited_note)
+            edit_form = page.locator(".task-time-edit-form")
+            await edit_form.get_by_label("修改记录日期").fill(history_date)
+            await edit_form.get_by_label("修改记录时长（分钟）").fill("41")
+            await edit_form.get_by_label("修改记录工作说明").fill(edited_note)
             stage = "编辑本人补录记录"
             async with page.expect_response(
                 lambda response: response.url.endswith(f"/time-entries/{manual['id']}")
                 and response.request.method == "PUT",
                 timeout=60_000,
             ) as edit_response:
-                await edit_form.get_by_role("button", name="保存", exact=True).click()
+                await edit_form.get_by_role("button", name="保存修改", exact=True).click()
             response = await edit_response.value
             if response.status != 200:
                 raise RuntimeError(f"编辑工时接口返回 HTTP {response.status}")
@@ -406,7 +417,7 @@ async def run_browser_flow(
             if edited["description"] != edited_note:
                 raise RuntimeError(f"本人修改后的工作说明未保存：{edited}")
 
-            edited_card = page.locator(".time-entry-record").filter(has_text=edited_note)
+            edited_card = page.locator(".task-time-entry").filter(has_text=edited_note)
             stage = "删除本人补录记录"
             async with page.expect_response(
                 lambda response: response.url.split("?", 1)[0].endswith(

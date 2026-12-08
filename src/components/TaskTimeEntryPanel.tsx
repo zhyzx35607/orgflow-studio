@@ -80,7 +80,7 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
   const taskRunningEntry = taskEntries.find((entry) => entry.status === 'running');
   const canStart = !ownRunningEntry;
 
-  const run = async (operation: () => Promise<void>, success: string) => {
+  const run = async (operation: () => Promise<void>, success: string): Promise<boolean> => {
     setBusy(true);
     setError('');
     setNotice('');
@@ -88,8 +88,10 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
       await operation();
       await onRefresh();
       setNotice(success);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -98,7 +100,7 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
   const createManualEntry = (event: React.FormEvent) => {
     event.preventDefault();
     const durationMinutes = Number(duration);
-    if (!date || !Number.isInteger(durationMinutes) || durationMinutes < 1 || !description.trim()) return;
+    if (!date || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440 || !description.trim()) return;
     void run(async () => {
       await onCreate({ taskId: task.id, date, durationMinutes, description: description.trim() });
       setDescription('');
@@ -115,7 +117,7 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
   const saveEdit = (event: React.FormEvent) => {
     event.preventDefault();
     const durationMinutes = Number(editDuration);
-    if (!editDate || !Number.isInteger(durationMinutes) || durationMinutes < 1 || !editDescription.trim()) return;
+    if (!editDate || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440 || !editDescription.trim()) return;
     void run(async () => {
       await onUpdate(editingEntryId, { date: editDate, durationMinutes, description: editDescription.trim() });
       setEditingEntryId('');
@@ -140,7 +142,7 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
           </label>
           <button type="button" className="btn btn-primary" disabled={busy || !stopDescription.trim()} onClick={() => void run(
             () => onStop(selectedRunningEntry.id, stopDescription.trim()), '计时已停止并保存。',
-          ).then(() => setStopDescription(''))}>
+          ).then((saved) => { if (saved) setStopDescription(''); })}>
             <Square size={14} /> 停止并保存
           </button>
         </div>
@@ -151,6 +153,7 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
           )}>
             <Play size={14} /> {ownRunningEntry ? '已有任务正在计时' : '开始计时'}
           </button>
+          {ownRunningEntry && <span className="muted">请先停止“{ownRunningEntry.taskTitle}”的计时。</span>}
           {taskRunningEntry && taskRunningEntry.memberId !== currentActor.id && <span className="muted">{taskRunningEntry.memberName} 正在此任务计时</span>}
         </div>
       )}
@@ -159,7 +162,7 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
         <h5>补录历史用时</h5>
         <div className="task-time-form-fields">
           <label>日期<input aria-label="补录日期" type="date" required value={date} onChange={(event) => setDate(event.target.value)} /></label>
-          <label>时长（分钟）<input aria-label="补录时长（分钟）" type="number" min="1" step="1" required value={duration} onChange={(event) => setDuration(event.target.value)} /></label>
+          <label>时长（分钟）<input aria-label="补录时长（分钟）" type="number" min="1" max="1440" step="1" required value={duration} onChange={(event) => setDuration(event.target.value)} /></label>
           <label className="task-time-description-field">工作说明<input aria-label="补录工作说明" required maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
           <button type="submit" className="btn btn-primary" disabled={busy || !description.trim()}><Pencil size={14} /> 保存补录</button>
         </div>
@@ -172,7 +175,7 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
             {editingEntryId === entry.id ? (
               <form className="task-time-edit-form" onSubmit={saveEdit}>
                 <label>日期<input aria-label="修改记录日期" type="date" required value={editDate} onChange={(event) => setEditDate(event.target.value)} /></label>
-                <label>时长（分钟）<input aria-label="修改记录时长（分钟）" type="number" min="1" step="1" required value={editDuration} onChange={(event) => setEditDuration(event.target.value)} /></label>
+                <label>时长（分钟）<input aria-label="修改记录时长（分钟）" type="number" min="1" max="1440" step="1" required value={editDuration} onChange={(event) => setEditDuration(event.target.value)} /></label>
                 <label>工作说明<input aria-label="修改记录工作说明" required maxLength={500} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} /></label>
                 <div className="task-time-entry-actions">
                   <button type="submit" className="btn btn-primary" disabled={busy}>保存修改</button>
