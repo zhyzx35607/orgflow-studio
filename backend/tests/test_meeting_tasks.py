@@ -49,6 +49,7 @@ def test_meeting_notes_create_only_confirmed_project_tasks(tmp_path: Path, monke
         "下一次会议讨论发布安排。"
     )
     with TestClient(create_app(str(db_path))) as client:
+        existing_tasks = client.get("/api/workspaces/ws_nebula/tasks").json()
         meeting = client.post(
             "/api/workspaces/ws_nebula/meetings",
             json={
@@ -64,7 +65,7 @@ def test_meeting_notes_create_only_confirmed_project_tasks(tmp_path: Path, monke
         assert extraction.status_code == 200
         assert extraction.json()["configured"] is False
         assert extraction.json()["actions"] == []
-        assert client.get("/api/workspaces/ws_nebula/tasks").json() == []
+        assert client.get("/api/workspaces/ws_nebula/tasks").json() == existing_tasks
 
         rejected = client.post(
             f"{base}/tasks",
@@ -79,7 +80,7 @@ def test_meeting_notes_create_only_confirmed_project_tasks(tmp_path: Path, monke
             },
         )
         assert rejected.status_code == 422
-        assert client.get("/api/workspaces/ws_nebula/tasks").json() == []
+        assert client.get("/api/workspaces/ws_nebula/tasks").json() == existing_tasks
 
         confirmed = client.post(
             f"{base}/tasks",
@@ -104,17 +105,17 @@ def test_meeting_notes_create_only_confirmed_project_tasks(tmp_path: Path, monke
         assert confirmed.status_code == 201
         created = confirmed.json()["created"]
         assert [task["title"] for task in created] == ["整理试点反馈", "复核上线清单"]
-        assert len(client.get("/api/workspaces/ws_nebula/tasks").json()) == 2
+        assert len(client.get("/api/workspaces/ws_nebula/tasks").json()) == len(existing_tasks) + 2
 
     with TestClient(create_app(str(db_path))) as restarted_client:
         tasks = restarted_client.get("/api/workspaces/ws_nebula/tasks").json()
-        assert len(tasks) == 2
-        assert {task["meetingId"] for task in tasks} == {meeting["id"]}
-        assert {task["sourcePassage"] for task in tasks} == {
+        created_tasks = [task for task in tasks if task["meetingId"] == meeting["id"]]
+        assert len(created_tasks) == 2
+        assert {task["sourcePassage"] for task in created_tasks} == {
             "林知夏整理试点反馈，截止日期 2026-12-12。",
             "周牧野复核上线清单，截止日期 2026-12-15。",
         }
-        assert all(task["meetingTitle"] == "试点复盘" for task in tasks)
+        assert all(task["meetingTitle"] == "试点复盘" for task in created_tasks)
 
 
 def test_configured_extractor_requires_exact_passage_and_explicit_owner_date(

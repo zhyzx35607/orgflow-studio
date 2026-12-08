@@ -155,6 +155,11 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     await page.get_by_label("新纪要标题").fill(project_title)
     await page.get_by_label("新纪要日期").fill(today)
     await page.get_by_role("button", name="创建会议纪要").click()
+    await page.get_by_role("status").filter(has_text="会议纪要已创建，请粘贴标题和正文。").wait_for()
+    await page.wait_for_function(
+        "title => document.querySelector('[aria-label=\"纪要标题\"]')?.value === title",
+        arg=project_title,
+    )
     notes = page.get_by_label("会议纪要正文")
     await notes.fill("\n".join(passages))
     await page.get_by_label("手工选句").check()
@@ -163,14 +168,20 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
         await notes.evaluate(
             """(element, text) => {
               const start = element.value.indexOf(text);
-              if (start < 0) throw new Error(`纪要正文缺少原文：${text}`);
+              if (start < 0) throw new Error(`纪要正文缺少原文：${text}；当前正文：${element.value}`);
               element.focus();
-              element.setSelectionRange(start, start + text.length);
-              element.dispatchEvent(new Event('select', { bubbles: true }));
+              element.setSelectionRange(start, start);
             }""",
             passage,
         )
-        await page.get_by_text(f"已选原文：\u201c{passage}\u201d", exact=True).wait_for()
+        await page.keyboard.down("Shift")
+        for _ in passage:
+            await page.keyboard.press("ArrowRight")
+        await page.keyboard.up("Shift")
+        selected_passage = page.locator(".meeting-selected-passage")
+        await selected_passage.wait_for()
+        if passage not in await selected_passage.inner_text():
+            raise RuntimeError("浏览器选中的纪要原文与预期内容不一致。")
         await page.get_by_role("button", name="加入候选项").click()
         await page.get_by_label(f"行动项标题 {index + 1}").fill(task_titles[index])
         owner_id = ("mem_lin", "mem_zhou", "mem_xu")[index]
@@ -236,7 +247,7 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     # 将任务条跨日拖动，保持原有跨度。
     dragged_start = plus_days(today, 4)
     bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
-    drop_zone = page.get_by_label(f"{dragged_start} 排期放置区")
+    drop_zone = page.get_by_label(f"{dragged_start} 排期放置区").first
     await bar.drag_to(drop_zone)
     await page.get_by_role("status").filter(has_text=f"已调整至 {dragged_start}").wait_for()
     expected_after_drag_end = plus_days(dragged_start, 1)
