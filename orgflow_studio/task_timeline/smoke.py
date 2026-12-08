@@ -89,6 +89,20 @@ async def run_browser_flow(frontend_url: str, api_url: str, run_dir: Path) -> No
             ) from exc
         context = await browser.new_context()
         page = await context.new_page()
+        browser_diagnostics: list[str] = []
+        page.on("console", lambda message: browser_diagnostics.append(
+            f"console.{message.type}: {message.text}" if message.type == "error" else ""
+        ))
+        page.on("pageerror", lambda error: browser_diagnostics.append(f"pageerror: {error}"))
+        page.on("requestfailed", lambda request: browser_diagnostics.append(
+            f"requestfailed: {request.method} {request.url} ({request.failure})"
+        ))
+
+        async def accept_dialog(dialog: Any) -> None:
+            browser_diagnostics.append(f"dialog.{dialog.type}: {dialog.message}")
+            await dialog.accept()
+
+        page.on("dialog", accept_dialog)
         page.set_default_timeout(60_000)
         page.set_default_navigation_timeout(60_000)
         try:
@@ -96,11 +110,22 @@ async def run_browser_flow(frontend_url: str, api_url: str, run_dir: Path) -> No
             await page.locator(".app-shell").wait_for()
             gateway = page.locator(".gateway-switch select")
             if await gateway.input_value() != "fastapi":
-                async with page.expect_response(
-                    lambda response: response.url.endswith("/workspaces/ws_nebula/snapshot"),
-                    timeout=60_000,
-                ) as snapshot_response:
-                    await gateway.select_option("fastapi")
+                try:
+                    async with page.expect_response(
+                        lambda response: response.url.endswith("/workspaces/ws_nebula/snapshot"),
+                        timeout=15_000,
+                    ) as snapshot_response:
+                        await gateway.select_option("fastapi")
+                except Exception as exc:
+                    state = await page.evaluate("""() => ({
+                      gateway: document.querySelector('.gateway-switch select')?.value,
+                      savedMode: localStorage.getItem('orgflow_studio_gateway_mode'),
+                      body: document.body.innerText.slice(0, 500),
+                    })""")
+                    details = "; ".join(item for item in browser_diagnostics if item)
+                    raise RuntimeError(
+                        f"切换 FastAPI 网关后未收到工作区快照请求：{state}; {details}"
+                    ) from exc
                 response = await snapshot_response.value
                 if response.status != 200:
                     raise RuntimeError(f"切换 FastAPI 网关失败：HTTP {response.status}")
@@ -135,11 +160,16 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     await page.get_by_label("手工选句").check()
 
     for index, passage in enumerate(passages):
-        await notes.focus()
-        await notes.press("Control+Home")
-        for _ in range(index):
-            await notes.press("ArrowDown")
-        await notes.press("Shift+End")
+        await notes.evaluate(
+            """(element, text) => {
+              const start = element.value.indexOf(text);
+              if (start < 0) throw new Error(`纪要正文缺少原文：${text}`);
+              element.focus();
+              element.setSelectionRange(start, start + text.length);
+              element.dispatchEvent(new Event('select', { bubbles: true }));
+            }""",
+            passage,
+        )
         await page.get_by_text(f"已选原文：\u201c{passage}\u201d", exact=True).wait_for()
         await page.get_by_role("button", name="加入候选项").click()
         await page.get_by_label(f"行动项标题 {index + 1}").fill(task_titles[index])

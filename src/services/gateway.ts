@@ -177,7 +177,7 @@ export class OrgFlowGateway {
   public async probeBackend(): Promise<boolean> {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1200);
+      const timer = setTimeout(() => controller.abort(), 5000);
       const resp = await fetch(`${this.apiBaseUrl}/health`, {
         signal: controller.signal,
       });
