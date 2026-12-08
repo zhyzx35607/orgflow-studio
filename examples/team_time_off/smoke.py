@@ -157,7 +157,7 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             await org_chart.get_by_role("button", name=re.compile("许星河")).click()
             await employee_page.get_by_role("heading", name="许星河", level=3).wait_for()
 
-            await employee_page.get_by_role("button", name="休假与团队日历").click()
+            await employee_page.get_by_role("button", name="Request time off").click()
             await employee_page.get_by_role("button", name="New request").click()
             await employee_page.get_by_label("Start date").fill(start_date.isoformat())
             await employee_page.get_by_label("End date").fill(end_date.isoformat())

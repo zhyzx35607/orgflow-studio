@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Database,
   CalendarDays,
@@ -38,6 +38,24 @@ type ActiveTab =
   | 'leave-calendar'
   | 'team-directory'
   | 'time-entries';
+
+const GATEWAY_MODE_STORAGE_KEY = 'orgflow_studio_gateway_mode';
+
+function readStoredGatewayMode(): GatewayMode {
+  try {
+    return window.localStorage.getItem(GATEWAY_MODE_STORAGE_KEY) === 'fastapi' ? 'fastapi' : 'local';
+  } catch {
+    return 'local';
+  }
+}
+
+function storeGatewayMode(mode: GatewayMode): void {
+  try {
+    window.localStorage.setItem(GATEWAY_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Keep the selected mode for this session when browser storage is unavailable.
+  }
+}
 
 const directoryWorkspaceFromHash = () => {
   const match = window.location.hash.match(/^#directory\/([^/]+)/);
@@ -80,9 +98,11 @@ export const App: React.FC = () => {
     setWorkspaces(wsList);
     const snap = await defaultGateway.getWorkspaceSnapshot(wsId);
     setSnapshot(snap);
-    const selectedActorId = snap.members.some((member) => member.id === activeActorId)
-      ? activeActorId
+    const latestActorId = activeActorIdRef.current;
+    const selectedActorId = snap.members.some((member) => member.id === latestActorId)
+      ? latestActorId
       : (snap.members[0]?.id ?? '');
+    activeActorIdRef.current = selectedActorId;
     setActiveActorId(selectedActorId);
     window.localStorage.setItem(ACTIVE_ACTOR_KEY, selectedActorId);
     const actorRoles = snap.roles.filter((role) =>
@@ -165,6 +185,7 @@ export const App: React.FC = () => {
     defaultGateway.setMode(nextMode);
     window.localStorage.setItem(GATEWAY_MODE_KEY, nextMode);
     setGatewayMode(nextMode);
+    storeGatewayMode(nextMode);
     await refreshWorkspace(currentWorkspaceId);
   };
 
@@ -172,6 +193,7 @@ export const App: React.FC = () => {
     defaultGateway.setMode('local');
     window.localStorage.setItem(GATEWAY_MODE_KEY, 'local');
     setGatewayMode('local');
+    storeGatewayMode('local');
     defaultGateway.resetLocalDemoData();
     await refreshWorkspace(currentWorkspaceId);
   };
@@ -254,7 +276,7 @@ export const App: React.FC = () => {
             className={activeTab === 'meeting-actions' ? 'active' : ''}
             onClick={() => setActiveTab('meeting-actions')}
           >
-            <ListChecks size={16} /> Meeting Actions
+            <ListChecks size={16} /> 会议纪要行动项
           </button>
           <button
             type="button"
@@ -474,6 +496,8 @@ export const App: React.FC = () => {
           <TeamDirectoryView
             workspaceId={currentWorkspaceId}
             profiles={directoryProfiles}
+            currentActorId={currentActor?.id}
+            onRequestLeave={() => setActiveTab('leave-calendar')}
           />
         )}
         {activeTab === 'time-entries' && currentActor && (

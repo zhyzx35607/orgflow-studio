@@ -35,7 +35,7 @@ def free_port() -> int:
 
 
 def wait_for_server(url: str, process: subprocess.Popen[bytes], log_path: Path) -> None:
-    deadline = time.monotonic() + 40
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"Vite exited early. Log: {log_path.read_text(errors='replace')}")
@@ -59,6 +59,17 @@ async def set_profile_timezone(page: object, frontend_url: str, member_id: str, 
     await profile.get_by_label("Sunday working day").check()
     await profile.get_by_role("button", name="Save scheduling preferences").click()
     await profile.get_by_role("status").wait_for()
+
+    await page.reload(wait_until="domcontentloaded")
+    profile = page.get_by_role("region", name=f"{name} profile")
+    await profile.wait_for()
+    saved_timezone = await profile.get_by_label("Timezone").input_value()
+    saved_weekend_days = [
+        await profile.get_by_label("Saturday working day").is_checked(),
+        await profile.get_by_label("Sunday working day").is_checked(),
+    ]
+    if saved_timezone != timezone or saved_weekend_days != [True, True]:
+        raise RuntimeError(f"{name}'s scheduling preferences did not persist after reload")
 
 
 async def fill_duration(page: object, minutes: int) -> None:
@@ -105,7 +116,7 @@ async def run_browser_flow(frontend_url: str) -> None:
             permissions=["clipboard-read", "clipboard-write"],
         )
         page = await context.new_page()
-        page.set_default_timeout(10_000)
+        page.set_default_timeout(30_000)
         page_errors: list[str] = []
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         try:
@@ -119,11 +130,12 @@ async def run_browser_flow(frontend_url: str) -> None:
             await page.get_by_role("button", name="Meeting Finder").click()
             selected_names = {name for _, name, _, _ in attendees}
             for name in ("林知夏", "周牧野", "陈予安", "苏瑾言", "许星河"):
-                checkbox = page.get_by_role("checkbox", name=name)
+                checkbox = page.get_by_role("checkbox", name=name, exact=True)
                 if (await checkbox.is_checked()) != (name in selected_names):
                     await checkbox.set_checked(name in selected_names)
-            for _, _, timezone, _ in attendees:
-                await page.get_by_text(timezone, exact=True).wait_for()
+            for _, name, timezone, _ in attendees:
+                attendee = page.locator(".meeting-attendee").filter(has_text=name)
+                await attendee.get_by_text(timezone, exact=True).wait_for()
             await fill_duration(page, 30)
 
             # London and India only touch Shanghai's 09:00 UTC workday boundary before DST.

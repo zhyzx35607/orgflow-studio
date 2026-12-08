@@ -11,11 +11,13 @@ import io
 import json
 import os
 import sqlite3
+import threading
 import uuid
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
@@ -29,6 +31,10 @@ from .expression_engine import (
     evaluate_and_validate_form,
 )
 from .leave_calendar import render_ics, requests_overlap
+from .meeting_action_extractor import (
+    MeetingActionExtractionError,
+    extract_meeting_actions,
+)
 from .nl_compiler import compile_policy, openai_policy_adapter
 from .studio_tools import audit_snapshot, schema_diff
 from .time_entries import (
@@ -174,9 +180,42 @@ def meeting_action_from_row(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def project_task_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "workspaceId": row["workspace_id"],
+        "title": row["title"],
+        "assigneeId": row["assignee_id"],
+        "assigneeName": row["assignee_name"],
+        "dueDate": row["due_date"],
+        "meetingId": row["meeting_id"],
+        "meetingTitle": row["meeting_title"],
+        "sourcePassage": row["source_passage"],
+        "status": row["status"],
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
+
+
 def create_app(db_path: str | None = None) -> FastAPI:
-    conn = connect_db(db_path)
-    init_schema_and_seed(conn)
+    bootstrap_conn = connect_db(db_path)
+    init_schema_and_seed(bootstrap_conn)
+    if db_path == ":memory:":
+        memory_conn = bootstrap_conn
+        memory_lock = threading.Lock()
+
+        def get_conn():
+            with memory_lock:
+                yield memory_conn
+    else:
+        bootstrap_conn.close()
+
+        def get_conn():
+            request_conn = connect_db(db_path)
+            try:
+                yield request_conn
+            finally:
+                request_conn.close()
 
     app = FastAPI(
         title="OrgFlow Studio API",
@@ -191,9 +230,6 @@ def create_app(db_path: str | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-
-    def get_conn() -> sqlite3.Connection:
-        return conn
 
     def ensure_workspace(ws_id: str, db: sqlite3.Connection) -> dict[str, Any]:
         row = db.execute("SELECT * FROM workspaces WHERE id = ?", (ws_id,)).fetchone()
@@ -648,7 +684,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             (ws_id, meeting_id),
         ).fetchone()
         if not row:
-            raise HTTPException(status_code=404, detail="Meeting not found in workspace")
+            raise HTTPException(status_code=404, detail="在当前工作空间中找不到这份会议纪要。")
         return {
             **meeting_from_row(row),
             "actions": meeting_actions_for_meeting(ws_id, meeting_id, db),
@@ -780,7 +816,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         get_member_in_workspace(body.createdBy, ws_id, db)
         title = body.title.strip()
         if not title:
-            raise HTTPException(status_code=422, detail="Meeting title cannot be blank")
+            raise HTTPException(status_code=422, detail="会议标题不能为空。")
         now = utc_now_iso()
         meeting_id = f"meeting_{uuid.uuid4().hex[:12]}"
         db.execute(
@@ -825,10 +861,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
             (ws_id, meeting_id),
         ).fetchone()
         if not current:
-            raise HTTPException(status_code=404, detail="Meeting not found in workspace")
+            raise HTTPException(status_code=404, detail="在当前工作空间中找不到这份会议纪要。")
         title = body.title.strip()
         if not title:
-            raise HTTPException(status_code=422, detail="Meeting title cannot be blank")
+            raise HTTPException(status_code=422, detail="会议标题不能为空。")
         db.execute(
             """
             UPDATE meetings
@@ -853,15 +889,15 @@ def create_app(db_path: str | None = None) -> FastAPI:
             (ws_id, meeting_id),
         ).fetchone()
         if not meeting:
-            raise HTTPException(status_code=404, detail="Meeting not found in workspace")
+            raise HTTPException(status_code=404, detail="在当前工作空间中找不到这份会议纪要。")
         actor = get_member_in_workspace(body.actorId, ws_id, db)
         assignee = get_member_in_workspace(body.assigneeId, ws_id, db)
         title = body.title.strip()
         passage = body.sourcePassage.strip()
         if not title or not passage:
-            raise HTTPException(status_code=422, detail="Action title and source passage cannot be blank")
+            raise HTTPException(status_code=422, detail="行动项标题和纪要原文不能为空。")
         if passage not in meeting["notes"]:
-            raise HTTPException(status_code=422, detail="Source passage must be present in the meeting notes")
+            raise HTTPException(status_code=422, detail="行动项原文必须来自这份会议纪要。")
 
         now = utc_now_iso()
         action_id = f"meeting_action_{uuid.uuid4().hex[:12]}"
@@ -891,6 +927,97 @@ def create_app(db_path: str | None = None) -> FastAPI:
             (ws_id, action_id),
         ).fetchone()
         return meeting_action_from_row(row)
+
+    @app.post("/api/workspaces/{ws_id}/meetings/{meeting_id}/extract-actions")
+    def extract_actions_from_meeting(
+        ws_id: str,
+        meeting_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        meeting = db.execute(
+            "SELECT meeting_date, notes FROM meetings WHERE workspace_id = ? AND id = ?",
+            (ws_id, meeting_id),
+        ).fetchone()
+        if not meeting:
+            raise HTTPException(status_code=404, detail="在当前工作空间中找不到这份会议纪要。")
+        members = [
+            {"id": row["id"], "name": row["name"]}
+            for row in db.execute(
+                "SELECT id, name FROM members WHERE workspace_id = ? ORDER BY name",
+                (ws_id,),
+            ).fetchall()
+        ]
+        try:
+            return extract_meeting_actions(
+                meeting["notes"], date.fromisoformat(meeting["meeting_date"]), members
+            )
+        except MeetingActionExtractionError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail="调用语言模型失败，请检查模型配置。") from exc
+
+    @app.post("/api/workspaces/{ws_id}/meetings/{meeting_id}/tasks", status_code=201)
+    def confirm_meeting_tasks(
+        ws_id: str,
+        meeting_id: str,
+        body: ConfirmMeetingTasksPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        meeting = db.execute(
+            "SELECT id, notes FROM meetings WHERE workspace_id = ? AND id = ?",
+            (ws_id, meeting_id),
+        ).fetchone()
+        if not meeting:
+            raise HTTPException(status_code=404, detail="在当前工作空间中找不到这份会议纪要。")
+        get_member_in_workspace(body.actorId, ws_id, db)
+
+        confirmed = []
+        for task in body.tasks:
+            title = task.title.strip()
+            passage = task.sourcePassage.strip()
+            if not title or not passage:
+                raise HTTPException(status_code=422, detail="任务标题和纪要原文不能为空。")
+            if passage not in meeting["notes"]:
+                raise HTTPException(status_code=422, detail="行动项原文必须来自这份会议纪要。")
+            assignee = get_member_in_workspace(task.assigneeId, ws_id, db)
+            confirmed.append((title, passage, task.dueDate.isoformat(), assignee))
+
+        now = utc_now_iso()
+        created_ids = []
+        db.execute("BEGIN IMMEDIATE")
+        for title, passage, due_date, assignee in confirmed:
+            task_id = f"task_{uuid.uuid4().hex[:12]}"
+            db.execute(
+                """
+                INSERT INTO project_tasks
+                    (id, workspace_id, meeting_id, title, assignee_id, assignee_name,
+                     due_date, source_passage, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)
+                """,
+                (
+                    task_id, ws_id, meeting_id, title, assignee["id"], assignee["name"],
+                    due_date, passage, now, now,
+                ),
+            )
+            created_ids.append(task_id)
+        db.commit()
+
+        created = [
+            task
+            for task in project_tasks_for_workspace(ws_id, db)
+            if task["id"] in created_ids
+        ]
+        return {"created": created}
+
+    @app.get("/api/workspaces/{ws_id}/tasks")
+    def list_project_tasks(
+        ws_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict[str, Any]]:
+        ensure_workspace(ws_id, db)
+        return project_tasks_for_workspace(ws_id, db)
 
     @app.get("/api/workspaces/{ws_id}/meeting-actions")
     def list_member_meeting_actions(
@@ -932,10 +1059,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
             (ws_id, action_id),
         ).fetchone()
         if not action:
-            raise HTTPException(status_code=404, detail="Meeting action not found in workspace")
+            raise HTTPException(status_code=404, detail="在当前工作空间中找不到这条会议行动项。")
         actor = get_member_in_workspace(body.actorId, ws_id, db)
         if actor["id"] != action["assignee_id"]:
-            raise HTTPException(status_code=403, detail="Only the assignee can update this action")
+            raise HTTPException(status_code=403, detail="只有负责人可以更新这条行动项。")
 
         now = utc_now_iso()
         completed_at = action["completed_at"]

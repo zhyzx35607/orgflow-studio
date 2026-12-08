@@ -4,6 +4,8 @@ import csv
 import io
 import sqlite3
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -289,3 +291,27 @@ def test_half_day_overlap_cancellation_and_ics_dates(tmp_path: Path) -> None:
         "/api/workspaces/ws_nebula/leave-availability.ics?startDate=2026-12-24&endDate=2026-12-26"
     )
     assert f"UID:{morning['id']}@orgflow-studio" not in updated_ics.text
+
+
+def test_concurrent_leave_submissions_use_independent_connections(tmp_path: Path) -> None:
+    client = TestClient(create_app(str(tmp_path / "leave.sqlite3")))
+    ready = threading.Barrier(6)
+
+    def submit(day: int):
+        ready.wait()
+        return client.post(
+            "/api/workspaces/ws_nebula/leave-requests",
+            json={
+                "employeeId": "mem_xu",
+                "startDate": f"2027-01-{day:02d}",
+                "endDate": f"2027-01-{day:02d}",
+            },
+        )
+
+    with ThreadPoolExecutor(max_workers=6) as workers:
+        responses = list(workers.map(submit, range(1, 7)))
+
+    assert [response.status_code for response in responses] == [201] * 6
+    inbox = client.get("/api/workspaces/ws_nebula/leave-requests?managerId=mem_zhou")
+    assert inbox.status_code == 200
+    assert len(inbox.json()) == 6

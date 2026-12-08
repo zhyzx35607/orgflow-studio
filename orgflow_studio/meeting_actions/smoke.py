@@ -1,4 +1,4 @@
-"""Exercise Meeting Actions through a running OrgFlow FastAPI service."""
+"""通过运行中的 OrgFlow FastAPI 服务验证会议行动项和纪要导出。"""
 
 from __future__ import annotations
 
@@ -33,9 +33,9 @@ def request_api(url: str, method: str = "GET", payload: dict[str, Any] | None = 
             return raw
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"{method} {url} returned HTTP {exc.code}: {detail}") from exc
+        raise RuntimeError(f"请求 {url} 返回 HTTP {exc.code}：{detail}") from exc
     except URLError as exc:
-        raise RuntimeError(f"Could not reach {url}: {exc.reason}") from exc
+        raise RuntimeError(f"无法连接到 {url}：{exc.reason}") from exc
 
 
 def verify_export(api_base: str, state: dict[str, Any]) -> None:
@@ -48,9 +48,9 @@ def verify_export(api_base: str, state: dict[str, Any]) -> None:
         None,
     )
     if not action or action["status"] != "completed":
-        raise RuntimeError("The saved meeting action is missing or was not completed")
+        raise RuntimeError("保存的会议行动项不存在或尚未完成。")
     if action["assigneeId"] != state["assigneeId"]:
-        raise RuntimeError("The saved action has a different assignee")
+        raise RuntimeError("保存的行动项负责人与预期不符。")
 
     markdown = request_api(f"{meeting_url}/export.md")
     expected = [
@@ -60,8 +60,8 @@ def verify_export(api_base: str, state: dict[str, Any]) -> None:
         f"- [x] {action['title']}",
     ]
     if any(fragment not in markdown for fragment in expected):
-        raise RuntimeError("The exported Markdown is missing saved meeting or completed-action data")
-    print(f"Verified persisted meeting {state['meetingId']} and completed Markdown export")
+        raise RuntimeError("导出的 Markdown 缺少已保存的会议纪要或已完成行动项。")
+    print(f"已验证会议 {state['meetingId']} 的持久化内容和 Markdown 导出。")
 
 
 def create_and_complete(api_base: str, workspace_id: str, actor_id: str, assignee_id: str) -> dict[str, Any]:
@@ -101,7 +101,7 @@ def create_and_complete(api_base: str, workspace_id: str, actor_id: str, assigne
     )
     assigned_actions = request_api(action_list_url)
     if not any(item["id"] == action["id"] for item in assigned_actions):
-        raise RuntimeError("The new action was not returned in the assignee's action list")
+        raise RuntimeError("新行动项未出现在负责人的行动项列表中。")
 
     action_url = f"{api_base}/workspaces/{quote(workspace_id, safe='')}/meeting-actions/{quote(action['id'], safe='')}"
     completed_action = request_api(
@@ -110,7 +110,7 @@ def create_and_complete(api_base: str, workspace_id: str, actor_id: str, assigne
         {"actorId": assignee_id, "status": "completed"},
     )
     if completed_action["status"] != "completed" or not completed_action["completedAt"]:
-        raise RuntimeError("The action was not completed by its assignee")
+        raise RuntimeError("负责人没有成功完成行动项。")
 
     state = {
         "workspaceId": workspace_id,
@@ -125,24 +125,24 @@ def create_and_complete(api_base: str, workspace_id: str, actor_id: str, assigne
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Smoke test Meeting Actions against a running OrgFlow API")
+    parser = argparse.ArgumentParser(description="通过运行中的 OrgFlow API 验证会议行动项持久化。")
     parser.add_argument(
         "--base-url",
         default=os.environ.get("ORGFLOW_URL"),
-        help="OrgFlow URL, for example http://localhost:8000 or http://localhost:8000/api",
+        help="OrgFlow 服务地址，例如 http://localhost:8000 或 http://localhost:8000/api。",
     )
-    parser.add_argument("--workspace-id", default="ws_nebula")
-    parser.add_argument("--actor-id", default="mem_lin")
-    parser.add_argument("--assignee-id", default="mem_zhou")
-    parser.add_argument("--state-file", type=Path, default=DEFAULT_STATE_FILE)
+    parser.add_argument("--workspace-id", default="ws_nebula", help="工作空间编号（默认：ws_nebula）。")
+    parser.add_argument("--actor-id", default="mem_lin", help="创建会议的成员编号（默认：mem_lin）。")
+    parser.add_argument("--assignee-id", default="mem_zhou", help="负责人编号（默认：mem_zhou）。")
+    parser.add_argument("--state-file", type=Path, default=DEFAULT_STATE_FILE, help="--verify-last 使用的状态文件。")
     parser.add_argument(
         "--verify-last",
         action="store_true",
-        help="Verify the last smoke meeting after restarting the API process",
+        help="重启 API 后验证上次创建的会议及导出内容。",
     )
     args = parser.parse_args()
     if not args.base_url:
-        parser.error("provide --base-url or set ORGFLOW_URL")
+        parser.error("请通过 --base-url 或 ORGFLOW_URL 提供 OrgFlow 服务地址。")
     return args
 
 
@@ -156,9 +156,9 @@ def main() -> int:
         else:
             state = create_and_complete(api_base, args.workspace_id, args.actor_id, args.assignee_id)
             args.state_file.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
-            print(f"Restart the API, then rerun with --verify-last to confirm persistence ({args.state_file})")
+            print(f"重启 API 后使用 --verify-last 再次运行以验证数据持久化：{args.state_file}")
     except (OSError, KeyError, json.JSONDecodeError, RuntimeError) as exc:
-        print(f"Meeting Actions smoke failed: {exc}", file=sys.stderr)
+        print(f"会议行动项 smoke 验证失败：{exc}", file=sys.stderr)
         return 1
     return 0
 

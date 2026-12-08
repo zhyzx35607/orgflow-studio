@@ -698,6 +698,24 @@ def seed_meeting_actions(conn: sqlite3.Connection) -> None:
             "2026-12-03T09:00:00Z",
         ),
     )
+    conn.execute(
+        "UPDATE meetings SET title = ?, notes = ? WHERE id = ? AND workspace_id = ?",
+        (
+            "平台上线准备会",
+            "复盘试点发布情况。\n周牧野将在 2026-12-11 前确认上线清单。",
+            "meeting_seed_nebula",
+            "ws_nebula",
+        ),
+    )
+    conn.execute(
+        "UPDATE meeting_actions SET title = ?, source_passage = ? WHERE id = ? AND workspace_id = ?",
+        (
+            "确认上线清单",
+            "周牧野将在 2026-12-11 前确认上线清单。",
+            "meeting_action_seed_nebula",
+            "ws_nebula",
+        ),
+    )
 
 
 def seed_time_entries(conn: sqlite3.Connection) -> None:
