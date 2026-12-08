@@ -7,6 +7,7 @@ import csv
 import io
 import json
 import os
+import signal
 import shutil
 import socket
 import subprocess
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -43,6 +44,50 @@ def api_request(url: str) -> Any:
         return response.read()
 
 
+def api_post_json(url: str, payload: dict[str, Any]) -> Any:
+    request = Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urlopen(request, timeout=10) as response:
+        return response.read()
+
+
+def create_project_filter_fixture(api_base: str) -> str:
+    workspace = f"{api_base}/workspaces/{DEMO_WORKSPACE_ID}"
+    passage = "项目筛选冒烟创建独立的空记录项目。"
+    meeting = json.loads(api_post_json(
+        f"{workspace}/meetings",
+        {
+            "title": "项目筛选验收样例",
+            "meetingDate": "2026-12-08",
+            "notes": passage,
+            "createdBy": "mem_lin",
+        },
+    ))
+    result = json.loads(api_post_json(
+        f"{workspace}/meetings/{meeting['id']}/tasks",
+        {
+            "actorId": "mem_lin",
+            "tasks": [{
+                "title": "检查项目筛选",
+                "assigneeId": "mem_lin",
+                "dueDate": "2026-12-11",
+                "sourcePassage": passage,
+            }],
+        },
+    ))
+    created = result.get("created", [])
+    if len(created) != 1 or created[0]["meetingId"] != meeting["id"]:
+        raise RuntimeError(f"未能创建项目筛选用的独立临时项目：{result}")
+    listed_tasks = json.loads(api_request(f"{workspace}/tasks"))
+    if not any(task["id"] == created[0]["id"] for task in listed_tasks):
+        raise RuntimeError("项目筛选用任务未出现在工作空间任务列表中")
+    return meeting["id"]
+
+
 def wait_for_server(url: str, process: subprocess.Popen[bytes], log_path: Path) -> None:
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
@@ -57,13 +102,19 @@ def wait_for_server(url: str, process: subprocess.Popen[bytes], log_path: Path) 
 
 
 def stop(process: subprocess.Popen[bytes] | None) -> None:
-    if process is None or process.poll() is not None:
+    if process is None:
         return
-    process.terminate()
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
     try:
         process.wait(timeout=5)
     except subprocess.TimeoutExpired:
-        process.kill()
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
         process.wait(timeout=5)
 
 
@@ -139,7 +190,12 @@ def assert_csv_rows(
             raise RuntimeError(f"CSV 汇总时长文字错误：{totals[0]['实际用时']}")
 
 
-async def run_browser_flow(frontend_url: str, api_base: str, run_dir: Path) -> None:
+async def run_browser_flow(
+    frontend_url: str,
+    api_base: str,
+    run_dir: Path,
+    empty_project_id: str,
+) -> None:
     try:
         from playwright.async_api import async_playwright
     except ImportError as exc:
@@ -149,13 +205,12 @@ async def run_browser_flow(frontend_url: str, api_base: str, run_dir: Path) -> N
 
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
-    ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Playwright 浏览器目录须位于工作区内：{browser_path}")
+    )
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
     history_date = (date.today() - timedelta(days=1)).isoformat()
     stop_note = "浏览器验收：核对发布清单并完成启动计时"
     manual_note = "浏览器验收：补录前一日的检查记录"
+    edited_note = "浏览器验收：修正补录的复查说明"
     api_workspace = f"{api_base}/workspaces/{DEMO_WORKSPACE_ID}"
 
     async with async_playwright() as playwright:
@@ -170,10 +225,13 @@ async def run_browser_flow(frontend_url: str, api_base: str, run_dir: Path) -> N
         page = await context.new_page()
         page.set_default_timeout(60_000)
         page.set_default_navigation_timeout(60_000)
+        stage = "打开项目工时页面"
         try:
             await page.goto(frontend_url, wait_until="domcontentloaded")
             await page.locator(".app-shell").wait_for()
+            stage = "切换 FastAPI 网关"
             await select_fastapi(page)
+            stage = "加载项目周报"
             await page.get_by_role("button", name="项目工时与周报").click()
             await page.locator(".time-report-table").wait_for()
 
@@ -221,18 +279,45 @@ async def run_browser_flow(frontend_url: str, api_base: str, run_dir: Path) -> N
             )
             if await page.get_by_text("合计 1 小时 35 分", exact=False).count() == 0:
                 raise RuntimeError("页面未显示 95 分钟的周报合计")
+
+            stage = "筛选并导出不同项目的周报"
+            await page.get_by_role("button", name="刷新记录").click()
+            await page.get_by_text("记录已刷新", exact=True).wait_for()
+            project_filter = page.get_by_label("按项目筛选")
+            await project_filter.locator(f'option[value="{empty_project_id}"]').wait_for(
+                state="attached", timeout=15_000
+            )
+            await project_filter.select_option(empty_project_id)
+            if await project_filter.input_value() != empty_project_id:
+                raise RuntimeError("没有选中临时创建的空记录项目")
+            await page.get_by_text("所选周次和成员暂无工时记录。", exact=True).wait_for()
+            assert_csv_rows(await download_csv_rows(page, run_dir / "empty-project-report.csv"), [])
+            await project_filter.select_option(DEMO_PROJECT_ID)
+            project_rows = page.locator(".time-report-table tbody tr")
+            if await project_filter.input_value() != DEMO_PROJECT_ID or await project_rows.count() != 2:
+                raise RuntimeError("项目筛选没有显示平台上线准备会的两条演示汇总")
+            assert_csv_rows(
+                await download_csv_rows(page, run_dir / "project-report.csv"),
+                [
+                    (DEMO_PROJECT_NAME, "林知夏", DEMO_TASK_TITLE, 55),
+                    (DEMO_PROJECT_NAME, "周牧野", DEMO_TASK_TITLE, 40),
+                ],
+            )
             await page.get_by_role("button", name="打开任务").first.click()
             await page.get_by_text(DEMO_TASK_TITLE, exact=True).first.wait_for()
             if await page.get_by_text(DEMO_PROJECT_NAME, exact=True).count() == 0:
                 raise RuntimeError("汇总行没有导航到对应项目任务")
 
+            stage = "开始任务计时"
             async with page.expect_response(
                 lambda response: response.url.endswith("/time-entries/start")
-                and response.request.method == "POST"
-                and response.status == 201,
+                and response.request.method == "POST",
                 timeout=60_000,
-            ):
+            ) as start_response:
                 await page.get_by_role("button", name="开始计时").click()
+            response = await start_response.value
+            if response.status != 201:
+                raise RuntimeError(f"开始计时接口返回 HTTP {response.status}")
             await page.get_by_text("正在计时", exact=False).wait_for()
 
             await page.reload(wait_until="domcontentloaded")
@@ -246,14 +331,17 @@ async def run_browser_flow(frontend_url: str, api_base: str, run_dir: Path) -> N
                 raise RuntimeError("正在计时的记录未保留原任务")
 
             await page.get_by_label("停止计时的工作说明").fill(stop_note)
+            stage = "停止任务计时"
             async with page.expect_response(
                 lambda response: "/time-entries/" in response.url
                 and response.url.endswith("/stop")
-                and response.request.method == "POST"
-                and response.status == 200,
+                and response.request.method == "POST",
                 timeout=60_000,
-            ):
+            ) as stop_response:
                 await page.get_by_role("button", name="停止计时").click()
+            response = await stop_response.value
+            if response.status != 200:
+                raise RuntimeError(f"停止计时接口返回 HTTP {response.status}")
             await page.get_by_text(stop_note, exact=True).wait_for()
             entries_url = f"{api_workspace}/time-entries?{urlencode({'actorId': 'mem_lin'})}"
             records = json.loads(api_request(entries_url))
@@ -264,13 +352,16 @@ async def run_browser_flow(frontend_url: str, api_base: str, run_dir: Path) -> N
             await page.get_by_label("工作日期").fill(history_date)
             await page.get_by_label("时长（分钟）").fill("37")
             await page.get_by_placeholder("例如：完成接口联调并记录问题").fill(manual_note)
+            stage = "手工补录历史用时"
             async with page.expect_response(
                 lambda response: response.url.endswith("/time-entries")
-                and response.request.method == "POST"
-                and response.status == 201,
+                and response.request.method == "POST",
                 timeout=60_000,
-            ):
+            ) as manual_response:
                 await page.get_by_role("button", name="保存补录").click()
+            response = await manual_response.value
+            if response.status != 201:
+                raise RuntimeError(f"手工补录接口返回 HTTP {response.status}")
             await page.get_by_text(manual_note, exact=True).wait_for()
             manual = next((entry for entry in json.loads(api_request(entries_url)) if entry["description"] == manual_note), None)
             if not manual or manual["date"] != history_date or manual["durationMinutes"] != 37:
@@ -286,6 +377,50 @@ async def run_browser_flow(frontend_url: str, api_base: str, run_dir: Path) -> N
             persisted_manual = next((entry for entry in refreshed_records if entry["id"] == manual["id"]), None)
             if not persisted_manual or persisted_manual["durationMinutes"] != 37:
                 raise RuntimeError("页面刷新后历史工时的时长没有保留")
+
+            manual_card = page.locator(".time-entry-record").filter(has_text=manual_note)
+            await manual_card.get_by_role("button", name="修改").click()
+            edit_form = page.locator(".time-entry-edit-form")
+            await edit_form.get_by_label("日期").fill(history_date)
+            await edit_form.get_by_label("时长（分钟）").fill("41")
+            await edit_form.get_by_label("工作说明").fill(edited_note)
+            stage = "编辑本人补录记录"
+            async with page.expect_response(
+                lambda response: response.url.endswith(f"/time-entries/{manual['id']}")
+                and response.request.method == "PUT",
+                timeout=60_000,
+            ) as edit_response:
+                await edit_form.get_by_role("button", name="保存", exact=True).click()
+            response = await edit_response.value
+            if response.status != 200:
+                raise RuntimeError(f"编辑工时接口返回 HTTP {response.status}")
+            await page.get_by_text(edited_note, exact=True).wait_for()
+            edited = next(
+                (entry for entry in json.loads(api_request(entries_url)) if entry["id"] == manual["id"]),
+                None,
+            )
+            if not edited or edited["date"] != history_date or edited["durationMinutes"] != 41:
+                raise RuntimeError(f"本人修改后的日期、时长或说明有误：{edited}")
+            if edited["description"] != edited_note:
+                raise RuntimeError(f"本人修改后的工作说明未保存：{edited}")
+
+            edited_card = page.locator(".time-entry-record").filter(has_text=edited_note)
+            stage = "删除本人补录记录"
+            async with page.expect_response(
+                lambda response: response.url.split("?", 1)[0].endswith(
+                    f"/time-entries/{manual['id']}"
+                )
+                and response.request.method == "DELETE",
+                timeout=60_000,
+            ) as delete_response:
+                await edited_card.get_by_role("button", name="删除").click()
+            response = await delete_response.value
+            if response.status not in (200, 204):
+                raise RuntimeError(f"删除工时接口返回 HTTP {response.status}")
+            await page.get_by_text(edited_note, exact=True).wait_for(state="detached")
+            remaining_records = json.loads(api_request(entries_url))
+            if any(entry["id"] == manual["id"] for entry in remaining_records):
+                raise RuntimeError("本人删除的工时记录仍存在于后端")
 
             await page.get_by_label("空间:").select_option("ws_harbor")
             await page.get_by_label("当前成员").locator("option[value='mem_tang']").wait_for(state="attached")
@@ -310,10 +445,15 @@ async def run_browser_flow(frontend_url: str, api_base: str, run_dir: Path) -> N
 
             print(
                 "已通过真实浏览器核对演示数据、周次与成员筛选、CSV 汇总、任务导航、"
-                "计时刷新恢复、停止、历史补录和跨空间访问限制。"
+                "项目筛选及 CSV 汇总、计时刷新恢复、停止、历史补录、本人编辑删除和跨空间访问限制。"
             )
             print(f"计时记录 {stopped['id']}：{stopped['durationMinutes']} 分钟，说明“{stop_note}”。")
-            print(f"历史记录 {manual['id']}：{manual['date']}，37 分钟，说明“{manual_note}”。")
+            print(
+                f"手工记录 {manual['id']}：{manual['date']}，37 分钟；"
+                f"本人修改为 41 分钟后已删除，后端已确认记录不存在。"
+            )
+        except Exception as exc:  # noqa: BLE001 - add the active browser step to Playwright failures
+            raise RuntimeError(f"步骤“{stage}”失败：{exc}") from exc
         finally:
             await context.close()
             await browser.close()
@@ -349,9 +489,11 @@ def main() -> int:
                 env=env,
                 stdout=log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
         wait_for_server(f"{api_base}/health", api_process, api_log)
         assert_seed_data(api_base)
+        empty_project_id = create_project_filter_fixture(api_base)
 
         with web_log.open("wb") as log_handle:
             web_process = subprocess.Popen(
@@ -360,10 +502,11 @@ def main() -> int:
                 env=env,
                 stdout=log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
         frontend_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(frontend_url, web_process, web_log)
-        asyncio.run(run_browser_flow(frontend_url, api_base, run_dir))
+        asyncio.run(run_browser_flow(frontend_url, api_base, run_dir, empty_project_id))
         return 0
     except Exception as exc:  # noqa: BLE001 - report all browser and startup failures as smoke failures
         print(f"项目工时浏览器冒烟失败：{exc}", file=sys.stderr)
