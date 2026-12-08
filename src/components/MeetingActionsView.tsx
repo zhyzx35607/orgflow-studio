@@ -1,13 +1,34 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, CalendarDays, Check, FilePlus2, ListChecks, Save, Sparkles } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, Check, Clock3, FilePlus2, ListChecks, Save, Sparkles } from 'lucide-react';
 import { defaultGateway } from '../services/gateway';
-import { Meeting, MeetingActionSuggestion, ProjectTask, WorkspaceMember } from '../types/domain';
+import { Meeting, MeetingActionSuggestion, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
+import { TaskTimeEntryPanel } from './TaskTimeEntryPanel';
+
+interface TimeEntryInput {
+  taskId: string;
+  date: string;
+  durationMinutes: number;
+  description: string;
+}
+
+interface TimeEntryEdits {
+  date: string;
+  durationMinutes: number;
+  description: string;
+}
 
 interface MeetingActionsViewProps {
   workspaceId: string;
   members: WorkspaceMember[];
   currentActor: WorkspaceMember;
   initialFocusedTaskId?: string;
+  timeEntries: TimeEntry[];
+  onStartTimeEntry(taskId: string): Promise<void>;
+  onStopTimeEntry(entryId: string, description: string): Promise<void>;
+  onCreateTimeEntry(input: TimeEntryInput): Promise<void>;
+  onUpdateTimeEntry(entryId: string, edits: TimeEntryEdits): Promise<void>;
+  onDeleteTimeEntry(entryId: string): Promise<void>;
+  onRefreshTimeEntries(): Promise<void>;
 }
 
 type Page = 'meetings' | 'tasks';
@@ -51,6 +72,13 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   members,
   currentActor,
   initialFocusedTaskId,
+  timeEntries,
+  onStartTimeEntry,
+  onStopTimeEntry,
+  onCreateTimeEntry,
+  onUpdateTimeEntry,
+  onDeleteTimeEntry,
+  onRefreshTimeEntries,
 }) => {
   const [page, setPage] = useState<Page>('meetings');
   const [meetings, setMeetings] = useState<Meeting[]>([]);
@@ -71,6 +99,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [notice, setNotice] = useState('');
   const [createdResults, setCreatedResults] = useState<ProjectTask[]>([]);
   const [focusedTaskId, setFocusedTaskId] = useState('');
+  const [expandedTaskId, setExpandedTaskId] = useState('');
   const [sourceToFocus, setSourceToFocus] = useState<{ meetingId: string; passage: string } | null>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const selectedMeetingRef = useRef('');
@@ -146,7 +175,17 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     if (!initialFocusedTaskId) return;
     setPage('tasks');
     setFocusedTaskId(initialFocusedTaskId);
+    setExpandedTaskId(initialFocusedTaskId);
   }, [initialFocusedTaskId]);
+
+  useEffect(() => {
+    const runningEntry = timeEntries.find((entry) =>
+      entry.workspaceId === workspaceId && entry.memberId === currentActor.id && entry.status === 'running',
+    );
+    if (runningEntry && tasks.some((task) => task.id === runningEntry.taskId)) {
+      setExpandedTaskId(runningEntry.taskId);
+    }
+  }, [currentActor.id, tasks, timeEntries, workspaceId]);
 
   useEffect(() => {
     if (!sourceToFocus || page !== 'meetings' || selectedMeetingId !== sourceToFocus.meetingId) return;
@@ -299,6 +338,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const openTask = (task: ProjectTask) => {
     setPage('tasks');
     setFocusedTaskId(task.id);
+    setExpandedTaskId(task.id);
   };
 
   const openTaskSource = (task: ProjectTask) => {
@@ -494,7 +534,27 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                 <div className="muted">会议纪要：{task.meetingTitle}</div>
                 <blockquote className="meeting-source-passage">{task.sourcePassage}</blockquote>
               </div>
-              <button type="button" className="btn btn-outline" onClick={() => openTaskSource(task)}>查看纪要原文</button>
+              <div className="meeting-task-actions">
+                <button type="button" className="btn btn-outline" aria-expanded={expandedTaskId === task.id}
+                  aria-controls={`task-time-${task.id}`} onClick={() => setExpandedTaskId((id) => id === task.id ? '' : task.id)}>
+                  <Clock3 size={14} /> {expandedTaskId === task.id ? '收起实际用时' : '记录实际用时'}
+                </button>
+                <button type="button" className="btn btn-outline" onClick={() => openTaskSource(task)}>查看纪要原文</button>
+              </div>
+              {expandedTaskId === task.id && <div className="meeting-task-time" id={`task-time-${task.id}`}>
+                <TaskTimeEntryPanel
+                  workspaceId={workspaceId}
+                  task={task}
+                  currentActor={currentActor}
+                  entries={timeEntries}
+                  onStart={onStartTimeEntry}
+                  onStop={onStopTimeEntry}
+                  onCreate={onCreateTimeEntry}
+                  onUpdate={onUpdateTimeEntry}
+                  onDelete={onDeleteTimeEntry}
+                  onRefresh={onRefreshTimeEntries}
+                />
+              </div>}
             </article>
           )) : <p className="muted">还没有项目任务。回到会议纪要，勾选并确认行动项后即可创建。</p>}
         </section>

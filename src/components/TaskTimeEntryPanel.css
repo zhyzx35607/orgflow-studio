@@ -1,0 +1,181 @@
+.task-time-panel {
+  margin-top: 13px;
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: #f8fafc;
+}
+
+.meeting-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.meeting-task-time {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.task-time-heading,
+.task-time-heading > div,
+.task-time-entry-meta,
+.task-time-entry-actions,
+.task-time-start-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.task-time-heading,
+.task-time-entry-meta {
+  justify-content: space-between;
+}
+
+.task-time-heading h4,
+.task-time-manual-form h5,
+.task-time-history-heading {
+  margin: 0;
+}
+
+.task-time-heading h4 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+}
+
+.task-time-heading span,
+.task-time-entry-meta span,
+.task-time-running-card > div span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.task-time-running-label {
+  color: #0f766e !important;
+  font-weight: 600;
+}
+
+.task-time-message {
+  margin: 10px 0 0;
+  color: #0f766e;
+  font-size: 13px;
+}
+
+.task-time-message.error {
+  color: #b91c1c;
+}
+
+.task-time-running-card,
+.task-time-manual-form {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.task-time-running-card {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) minmax(190px, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.task-time-running-card > div {
+  display: grid;
+  gap: 3px;
+  padding-bottom: 6px;
+}
+
+.task-time-running-card label,
+.task-time-form-fields label,
+.task-time-edit-form label {
+  display: grid;
+  gap: 5px;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.task-time-running-card input,
+.task-time-form-fields input,
+.task-time-edit-form input {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  padding: 7px 9px;
+  color: var(--text-main);
+  background: #fff;
+  font: inherit;
+}
+
+.task-time-start-row {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.task-time-manual-form h5,
+.task-time-history-heading {
+  margin-bottom: 9px;
+  font-size: 13px;
+}
+
+.task-time-form-fields {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.7fr) minmax(120px, 0.55fr) minmax(220px, 1.4fr) auto;
+  align-items: end;
+  gap: 9px;
+}
+
+.task-time-history-heading {
+  margin-top: 17px;
+}
+
+.task-time-entry {
+  padding: 11px 0;
+  border-top: 1px solid var(--border-color);
+}
+
+.task-time-entry p {
+  margin: 6px 0 0;
+  color: #475569;
+  white-space: pre-wrap;
+}
+
+.task-time-entry-actions {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.task-time-edit-form {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.7fr) minmax(120px, 0.55fr) minmax(220px, 1.4fr);
+  align-items: end;
+  gap: 9px;
+}
+
+.task-time-edit-form .task-time-entry-actions {
+  grid-column: 1 / -1;
+}
+
+.task-time-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .task-time-running-card,
+  .task-time-form-fields,
+  .task-time-edit-form {
+    grid-template-columns: 1fr;
+  }
+
+  .task-time-form-fields .btn,
+  .task-time-edit-form .task-time-entry-actions {
+    grid-column: auto;
+  }
+}

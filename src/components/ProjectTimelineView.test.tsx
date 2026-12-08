@@ -23,8 +23,8 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
   const currentActor = members.find((member) => member.id === 'mem_lin')!;
   const dueDate = addDays(new Date().toISOString().slice(0, 10), 5);
   const created = await defaultGateway.createProjectTasks('ws_nebula', 'meeting_platform_launch_sync', currentActor.id, [
-    { title: '待排期任务', assigneeId: 'mem_zhou', dueDate, sourcePassage: '周牧野将在周五前确认上线检查清单。' },
-    { title: '第二条任务', assigneeId: 'mem_lin', dueDate, sourcePassage: '周牧野将在周五前确认上线检查清单。' },
+    { title: '待排期任务', assigneeId: 'mem_zhou', dueDate, sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
+    { title: '第二条任务', assigneeId: 'mem_lin', dueDate, sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
   ]);
   const editable = (canEdit: boolean) => <ProjectTimelineView
     workspaceId="ws_nebula"

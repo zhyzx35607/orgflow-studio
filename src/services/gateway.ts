@@ -1143,8 +1143,11 @@ export class OrgFlowGateway {
     const projects = new Map(
       (await this.listMeetings(workspaceId)).map((meeting) => [meeting.id, meeting.title]),
     );
+    const [projectTasks, meetingActions] = await Promise.all([
+      this.listProjectTasks(workspaceId), this.listMeetingActions(workspaceId),
+    ]);
     const tasks = new Map(
-      (await this.listMeetingActions(workspaceId)).map((task) => [task.id, task.title]),
+      [...projectTasks, ...meetingActions].map((task) => [task.id, task.title]),
     );
     const storedEntries = localStorage.getItem(TIME_ENTRY_STORAGE_KEY);
     let entries = storedEntries ? JSON.parse(storedEntries) as TimeEntry[] : [];
@@ -1195,7 +1198,10 @@ export class OrgFlowGateway {
     const member = bundle.members.find((candidate) =>
       candidate.id === actorId && candidate.workspaceId === workspaceId,
     );
-    const task = (await this.listMeetingActions(workspaceId)).find((candidate) => candidate.id === taskId);
+    const [projectTasks, meetingActions] = await Promise.all([
+      this.listProjectTasks(workspaceId), this.listMeetingActions(workspaceId),
+    ]);
+    const task = [...projectTasks, ...meetingActions].find((candidate) => candidate.id === taskId);
     if (!member || !task) throw new Error('找不到此成员或任务。');
     const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
     if (entries.some((entry) => entry.workspaceId === workspaceId && entry.memberId === actorId && entry.status === 'running')) {
@@ -1229,6 +1235,7 @@ export class OrgFlowGateway {
     const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
     const entry = entries.find((item) => item.id === entryId && item.workspaceId === workspaceId);
     if (!entry || entry.memberId !== actorId || entry.status !== 'running') throw new Error('找不到可停止的计时记录。');
+    if (!description.trim()) throw new Error('请填写工作说明。');
     const now = new Date();
     const startedAt = new Date(entry.startedAt ?? now.toISOString());
     const durationMinutes = Math.max(1, Math.round((now.getTime() - startedAt.getTime()) / 60000));
@@ -1255,7 +1262,10 @@ export class OrgFlowGateway {
     }
     const bundle = loadLocalBundle();
     const member = bundle.members.find((candidate) => candidate.id === actorId && candidate.workspaceId === workspaceId);
-    const task = (await this.listMeetingActions(workspaceId)).find((candidate) => candidate.id === input.taskId);
+    const [projectTasks, meetingActions] = await Promise.all([
+      this.listProjectTasks(workspaceId), this.listMeetingActions(workspaceId),
+    ]);
+    const task = [...projectTasks, ...meetingActions].find((candidate) => candidate.id === input.taskId);
     const project = task && (await this.listMeetings(workspaceId)).find((candidate) => candidate.id === task.meetingId);
     if (!member || !task || !project) throw new Error('找不到此成员或任务。');
     if (!isValidTimeEntryDate(input.date) || !isValidTimeEntryDuration(input.durationMinutes) || !input.description.trim()) {

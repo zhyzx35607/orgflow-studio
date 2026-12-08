@@ -27,7 +27,7 @@ import { ProjectTimelineView } from './components/ProjectTimelineView';
 import { createTeamDirectoryProfiles } from './data/teamDirectory';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
-import { FormSchema, FormValues, LeaveRequest, Meeting, MeetingAction, TimeEntry, WorkflowDefinition, Workspace } from './types/domain';
+import { FormSchema, FormValues, LeaveRequest, ProjectTask, TimeEntry, WorkflowDefinition, Workspace } from './types/domain';
 
 type ActiveTab =
   | 'form-studio'
@@ -54,6 +54,7 @@ const directoryWorkspaceFromHash = () => {
   return match?.[1] ?? null;
 };
 
+const GATEWAY_MODE_KEY = 'orgflow_studio_gateway_mode';
 const ACTIVE_ACTOR_KEY = 'orgflow_studio_active_actor';
 
 export const App: React.FC = () => {
@@ -64,10 +65,9 @@ export const App: React.FC = () => {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [timeEntryData, setTimeEntryData] = useState<{
-    meetings: Meeting[];
-    actions: MeetingAction[];
+    tasks: ProjectTask[];
     entries: TimeEntry[];
-  }>({ meetings: [], actions: [], entries: [] });
+  }>({ tasks: [], entries: [] });
   const [activeActorId, setActiveActorId] = useState<string>(() =>
     window.localStorage.getItem(ACTIVE_ACTOR_KEY) ?? 'mem_lin',
   );
@@ -121,12 +121,11 @@ export const App: React.FC = () => {
 
   const refreshTimeEntries = useCallback(async () => {
     if (!activeActorId) return;
-    const [meetings, actions, entries] = await Promise.all([
-      defaultGateway.listMeetings(currentWorkspaceId),
-      defaultGateway.listMeetingActions(currentWorkspaceId),
+    const [tasks, entries] = await Promise.all([
+      defaultGateway.listProjectTasks(currentWorkspaceId),
       defaultGateway.listTimeEntries(currentWorkspaceId, activeActorId),
     ]);
-    setTimeEntryData({ meetings, actions, entries });
+    setTimeEntryData({ tasks, entries });
   }, [activeActorId, currentWorkspaceId, gatewayMode]);
 
   useEffect(() => {
@@ -148,7 +147,7 @@ export const App: React.FC = () => {
   }, [currentWorkspaceId, refreshWorkspace]);
 
   useEffect(() => {
-    if (activeTab === 'time-entries' && activeActorId) {
+    if ((activeTab === 'time-entries' || activeTab === 'meeting-actions') && activeActorId) {
       void refreshTimeEntries().catch((error) => {
         console.error('工时记录加载失败', error);
       });
@@ -462,6 +461,23 @@ export const App: React.FC = () => {
             members={snapshot.members}
             currentActor={currentActor}
             initialFocusedTaskId={originalTaskFocusId}
+            timeEntries={timeEntryData.entries}
+            onStartTimeEntry={async (taskId) => {
+              await defaultGateway.startTimeEntry(currentWorkspaceId, currentActor.id, taskId);
+            }}
+            onStopTimeEntry={async (entryId, description) => {
+              await defaultGateway.stopTimeEntry(currentWorkspaceId, currentActor.id, entryId, description);
+            }}
+            onCreateTimeEntry={async (input) => {
+              await defaultGateway.createManualTimeEntry(currentWorkspaceId, currentActor.id, input);
+            }}
+            onUpdateTimeEntry={async (entryId, input) => {
+              await defaultGateway.updateTimeEntry(currentWorkspaceId, currentActor.id, entryId, input);
+            }}
+            onDeleteTimeEntry={async (entryId) => {
+              await defaultGateway.deleteTimeEntry(currentWorkspaceId, currentActor.id, entryId);
+            }}
+            onRefreshTimeEntries={refreshTimeEntries}
           />
         )}
         {activeTab === 'project-timeline' && currentActor && (
@@ -525,8 +541,7 @@ export const App: React.FC = () => {
             workspaceId={currentWorkspaceId}
             currentActor={currentActor}
             members={snapshot.members}
-            meetings={timeEntryData.meetings}
-            actions={timeEntryData.actions}
+            tasks={timeEntryData.tasks}
             entries={timeEntryData.entries}
             onStart={async (taskId) => {
               await defaultGateway.startTimeEntry(currentWorkspaceId, currentActor.id, taskId);
@@ -544,6 +559,10 @@ export const App: React.FC = () => {
               await defaultGateway.deleteTimeEntry(currentWorkspaceId, currentActor.id, entryId);
             }}
             onRefresh={refreshTimeEntries}
+            onOpenOriginalTask={(taskId) => {
+              setOriginalTaskFocusId(taskId);
+              setActiveTab('meeting-actions');
+            }}
           />
         )}
       </main>

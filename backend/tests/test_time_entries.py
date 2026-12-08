@@ -60,14 +60,26 @@ def test_timer_manual_entry_personal_edits_and_restart_persistence(
     time_app: tuple[TestClient, Path],
 ) -> None:
     client, db_path = time_app
+    created_task = client.post(
+        "/api/workspaces/ws_nebula/meetings/meeting_seed_nebula/tasks",
+        json={"actorId": "mem_xu", "tasks": [{
+            "title": "复核发布准备",
+            "assigneeId": "mem_xu",
+            "dueDate": "2026-12-11",
+            "sourcePassage": "复盘试点发布情况。",
+        }]},
+    )
+    assert created_task.status_code == 201
+    task_id = created_task.json()["created"][0]["id"]
     started = client.post(
         "/api/workspaces/ws_nebula/time-entries/start",
-        json={"actorId": "mem_xu", "taskId": "meeting_action_seed_nebula"},
+        json={"actorId": "mem_xu", "taskId": task_id},
     )
     assert started.status_code in (200, 201)
     running = started.json()
     assert running["status"] == "running"
-    assert running["taskId"] == "meeting_action_seed_nebula"
+    assert running["taskId"] == task_id
+    assert running["taskTitle"] == "复核发布准备"
     visible_running = client.get(
         "/api/workspaces/ws_nebula/time-entries",
         params={"actorId": "mem_xu", "memberId": "mem_xu"},
@@ -81,7 +93,7 @@ def test_timer_manual_entry_personal_edits_and_restart_persistence(
 
     duplicate = client.post(
         "/api/workspaces/ws_nebula/time-entries/start",
-        json={"actorId": "mem_xu", "taskId": "meeting_action_seed_nebula"},
+        json={"actorId": "mem_xu", "taskId": task_id},
     )
     assert duplicate.status_code == 409
 
@@ -103,7 +115,7 @@ def test_timer_manual_entry_personal_edits_and_restart_persistence(
         "/api/workspaces/ws_nebula/time-entries",
         json={
             "actorId": "mem_xu",
-            "taskId": "meeting_action_seed_nebula",
+            "taskId": task_id,
             "date": "2026-12-02",
             "durationMinutes": 35,
             "description": "补录接口联调历史工作",

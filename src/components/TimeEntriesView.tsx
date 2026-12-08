@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Clock3, Download, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
-import { Meeting, MeetingAction, TimeEntry, WorkspaceMember } from '../types/domain';
+import { ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { escapeCsvCell } from '../utils/csv';
 import './TimeEntriesView.css';
 
@@ -21,8 +21,7 @@ interface TimeEntriesViewProps {
   workspaceId: string;
   currentActor: WorkspaceMember;
   members: WorkspaceMember[];
-  meetings: Meeting[];
-  actions: MeetingAction[];
+  tasks: ProjectTask[];
   entries: TimeEntry[];
   onStart(taskId: string): Promise<void>;
   onStop(entryId: string, description: string): Promise<void>;
@@ -30,6 +29,7 @@ interface TimeEntriesViewProps {
   onUpdate(entryId: string, input: TimeEntryEdits): Promise<void>;
   onDelete(entryId: string): Promise<void>;
   onRefresh(): Promise<void>;
+  onOpenOriginalTask(taskId: string): void;
 }
 
 function localDateKey(date: Date): string {
@@ -66,8 +66,7 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
   workspaceId,
   currentActor,
   members,
-  meetings,
-  actions,
+  tasks,
   entries,
   onStart,
   onStop,
@@ -75,9 +74,11 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
   onUpdate,
   onDelete,
   onRefresh,
+  onOpenOriginalTask,
 }) => {
   const [weekAnchor, setWeekAnchor] = useState(today);
   const [memberFilter, setMemberFilter] = useState('all');
+  const [projectFilter, setProjectFilter] = useState('all');
   const [selectedTaskId, setSelectedTaskId] = useState('');
   const [formTaskId, setFormTaskId] = useState('');
   const [formDate, setFormDate] = useState(today);
@@ -99,48 +100,48 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!actions.some((action) => action.id === formTaskId)) setFormTaskId(actions[0]?.id ?? '');
-    if (!actions.some((action) => action.id === selectedTaskId)) setSelectedTaskId(actions[0]?.id ?? '');
-  }, [actions, formTaskId, selectedTaskId]);
+    if (!tasks.some((task) => task.id === formTaskId)) setFormTaskId(tasks[0]?.id ?? '');
+    if (!tasks.some((task) => task.id === selectedTaskId)) setSelectedTaskId(tasks[0]?.id ?? '');
+  }, [tasks, formTaskId, selectedTaskId]);
 
   const { start: weekStart, end: weekEnd } = weekBounds(weekAnchor);
-  const actionById = useMemo(() => new Map(actions.map((action) => [action.id, action])), [actions]);
-  const meetingById = useMemo(() => new Map(meetings.map((meeting) => [meeting.id, meeting])), [meetings]);
+  const taskById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const memberById = useMemo(() => new Map(members.map((member) => [member.id, member])), [members]);
-  const taskOptions = useMemo(() => actions.map((action) => ({
-    action,
-    project: meetingById.get(action.meetingId),
-  })).filter(({ project }) => project?.workspaceId === workspaceId), [actions, meetingById, workspaceId]);
+  const taskOptions = useMemo(() => tasks.filter((task) => task.workspaceId === workspaceId), [tasks, workspaceId]);
+  const projectOptions = useMemo(() => {
+    const projects = new Map<string, string>();
+    for (const task of taskOptions) projects.set(task.meetingId, task.meetingTitle);
+    return [...projects].map(([id, name]) => ({ id, name }));
+  }, [taskOptions]);
   const workspaceEntries = useMemo(
     () => entries.filter((entry) => entry.workspaceId === workspaceId),
     [entries, workspaceId],
   );
   const weekEntries = useMemo(() => workspaceEntries.filter((entry) =>
     entry.date >= weekStart && entry.date < weekEnd &&
-    (memberFilter === 'all' || entry.memberId === memberFilter),
-  ), [memberFilter, weekEnd, weekStart, workspaceEntries]);
-  const selectedTask = actionById.get(selectedTaskId);
-  const selectedProject = selectedTask ? meetingById.get(selectedTask.meetingId) : undefined;
+    (memberFilter === 'all' || entry.memberId === memberFilter) &&
+    (projectFilter === 'all' || entry.projectId === projectFilter),
+  ), [memberFilter, projectFilter, weekEnd, weekStart, workspaceEntries]);
+  const selectedTask = taskById.get(selectedTaskId);
   const ownRunningEntry = workspaceEntries.find((entry) => entry.memberId === currentActor.id && entry.status === 'running');
   const selectedRunningEntry = ownRunningEntry?.taskId === selectedTaskId ? ownRunningEntry : undefined;
   const selectedTaskEntries = workspaceEntries.filter((entry) => entry.taskId === selectedTaskId)
     .sort((left, right) => right.date.localeCompare(left.date) || right.createdAt.localeCompare(left.createdAt));
 
   useEffect(() => {
-    if (ownRunningEntry) setSelectedTaskId(ownRunningEntry.taskId);
-  }, [ownRunningEntry?.id]);
+    if (ownRunningEntry && taskById.has(ownRunningEntry.taskId)) setSelectedTaskId(ownRunningEntry.taskId);
+  }, [ownRunningEntry?.id, taskById]);
 
   const reportRows = useMemo(() => {
     const groups = new Map<string, { taskId: string; memberId: string; projectName: string; taskTitle: string; minutes: number }>();
     for (const entry of weekEntries) {
-      const action = actionById.get(entry.taskId);
-      const project = meetingById.get(entry.projectId);
+      const task = taskById.get(entry.taskId);
       const key = `${entry.projectId}\u0000${entry.memberId}\u0000${entry.taskId}`;
       const group = groups.get(key) ?? {
         taskId: entry.taskId,
         memberId: entry.memberId,
-        projectName: project?.title ?? entry.projectName,
-        taskTitle: action?.title ?? entry.taskTitle,
+        projectName: task?.meetingTitle ?? entry.projectName,
+        taskTitle: task?.title ?? entry.taskTitle,
         minutes: 0,
       };
       group.minutes += entry.status === 'running' && entry.startedAt
@@ -153,9 +154,11 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
       (memberById.get(left.memberId)?.name ?? '').localeCompare(memberById.get(right.memberId)?.name ?? '', 'zh-CN') ||
       left.taskTitle.localeCompare(right.taskTitle, 'zh-CN'),
     );
-  }, [actionById, memberById, meetingById, now, weekEntries]);
+  }, [memberById, now, taskById, weekEntries]);
 
   const totalMinutes = reportRows.reduce((sum, row) => sum + row.minutes, 0);
+  const weekLastDay = localDateKey(new Date(new Date(`${weekEnd}T12:00:00`).getTime() - 24 * 60 * 60 * 1000));
+  const weekLabel = `${weekStart} 至 ${weekLastDay}`;
 
   const runAction = async (
     action: () => Promise<void>,
@@ -178,11 +181,6 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
     }
   };
 
-  const openTask = (taskId: string) => {
-    setSelectedTaskId(taskId);
-    document.getElementById('time-entry-task-detail')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  };
-
   const downloadCsv = () => {
     const rows = [
       ['项目', '成员', '任务', '实际用时（分钟）', '实际用时', '周次'],
@@ -192,9 +190,9 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
         row.taskTitle,
         row.minutes,
         formatMinutes(row.minutes),
-        `${weekStart} 至 ${localDateKey(new Date(`${weekEnd}T12:00:00`))}`,
+        weekLabel,
       ]),
-      ['合计', '', '', totalMinutes, formatMinutes(totalMinutes), `${weekStart} 至 ${localDateKey(new Date(`${weekEnd}T12:00:00`))}`],
+      ['合计', '', '', totalMinutes, formatMinutes(totalMinutes), weekLabel],
     ];
     const csv = `\uFEFF${rows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n')}`;
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -262,7 +260,7 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
         <div className="panel-header time-report-header">
           <div>
             <h3>本周实际用时</h3>
-            <span className="muted">{weekStart} 至 {localDateKey(new Date(`${weekEnd}T12:00:00`))} · 合计 {formatMinutes(totalMinutes)}</span>
+            <span className="muted">{weekLabel} · 合计 {formatMinutes(totalMinutes)}</span>
           </div>
           <div className="time-report-controls">
             <button type="button" className="icon-btn" aria-label="上一周" onClick={() => setWeekAnchor(dateAtWeekOffset(weekAnchor, -1))}><ChevronLeft size={17} /></button>
@@ -272,7 +270,13 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
               <option value="all">全部成员</option>
               {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
             </select>
-            <button type="button" className="btn btn-outline" onClick={downloadCsv} disabled={reportRows.length === 0}>
+            <select aria-label="按项目筛选" value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}>
+              <option value="all">全部项目</option>
+              {projectOptions.map((project) => (
+                <option key={project.id} value={project.id}>{project.name}</option>
+              ))}
+            </select>
+            <button type="button" className="btn btn-outline" onClick={downloadCsv}>
               <Download size={14} /> 下载 CSV
             </button>
           </div>
@@ -287,7 +291,7 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
                   <td>{memberById.get(row.memberId)?.name ?? row.memberId}</td>
                   <td>{row.taskTitle}</td>
                   <td>{formatMinutes(row.minutes)}</td>
-                  <td><button type="button" className="time-entry-link" onClick={() => openTask(row.taskId)}>打开任务</button></td>
+                  <td><button type="button" className="time-entry-link" onClick={() => onOpenOriginalTask(row.taskId)}>打开任务</button></td>
                 </tr>
               ))}
               {reportRows.length === 0 && <tr><td colSpan={5} className="time-entry-empty">所选周次和成员暂无工时记录。</td></tr>}
@@ -303,12 +307,12 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
           </div>
           <label className="time-entry-label">项目任务
             <select aria-label="项目任务" value={selectedTaskId} onChange={(event) => setSelectedTaskId(event.target.value)}>
-              {taskOptions.map(({ action, project }) => <option key={action.id} value={action.id}>{project?.title} · {action.title}</option>)}
+              {taskOptions.map((task) => <option key={task.id} value={task.id}>{task.meetingTitle} · {task.title}</option>)}
             </select>
           </label>
           {selectedTask ? (
             <>
-              <div className="time-entry-task-title"><strong>{selectedTask.title}</strong><span>{selectedProject?.title}</span></div>
+              <div className="time-entry-task-title"><strong>{selectedTask.title}</strong><span>{selectedTask.meetingTitle}</span></div>
               {selectedRunningEntry ? (
                 <div className="time-running-card">
                   <span><i /> 正在计时 · {formatMinutes(Math.max(1, Math.floor((now - new Date(selectedRunningEntry.startedAt ?? '').getTime()) / 60_000)))}</span>
@@ -322,7 +326,7 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
                   <Play size={14} /> 开始计时
                 </button>
               )}
-              {ownRunningEntry && !selectedRunningEntry && <p className="muted">你正在其他任务上计时，请先停止“{actionById.get(ownRunningEntry.taskId)?.title ?? ownRunningEntry.taskTitle}”的计时。</p>}
+              {ownRunningEntry && !selectedRunningEntry && <p className="muted">你正在其他任务上计时，请先停止“{taskById.get(ownRunningEntry.taskId)?.title ?? ownRunningEntry.taskTitle}”的计时。</p>}
               <h4 className="time-entry-subheading">该任务的记录</h4>
               {selectedTaskEntries.length ? selectedTaskEntries.map((entry) => (
                 <article className="time-entry-record" key={entry.id}>
@@ -353,7 +357,7 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
           <form className="time-entry-create-form" onSubmit={(event) => void submitManualEntry(event)}>
             <label>项目任务
               <select aria-label="补录项目任务" value={formTaskId} onChange={(event) => setFormTaskId(event.target.value)} required>
-                {taskOptions.map(({ action, project }) => <option key={action.id} value={action.id}>{project?.title} · {action.title}</option>)}
+                {taskOptions.map((task) => <option key={task.id} value={task.id}>{task.meetingTitle} · {task.title}</option>)}
               </select>
             </label>
             <label>工作日期<input type="date" value={formDate} onChange={(event) => setFormDate(event.target.value)} required /></label>

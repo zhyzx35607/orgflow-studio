@@ -36,11 +36,15 @@ def _entry_for_task(
 ) -> sqlite3.Row:
     row = conn.execute(
         """
-        SELECT action.id AS task_id, action.workspace_id, action.meeting_id AS project_id
-        FROM meeting_actions AS action
+        SELECT task.id AS task_id, task.workspace_id, task.meeting_id AS project_id
+        FROM (
+            SELECT id, workspace_id, meeting_id FROM project_tasks
+            UNION ALL
+            SELECT id, workspace_id, meeting_id FROM meeting_actions
+        ) AS task
         JOIN meetings AS project
-          ON project.id = action.meeting_id AND project.workspace_id = action.workspace_id
-        WHERE action.id = ? AND action.workspace_id = ?
+          ON project.id = task.meeting_id AND project.workspace_id = task.workspace_id
+        WHERE task.id = ? AND task.workspace_id = ?
         """,
         (task_id, workspace_id),
     ).fetchone()
@@ -67,13 +71,17 @@ def _joined_entry(conn: sqlite3.Connection, entry_id: str, workspace_id: str) ->
     row = conn.execute(
         """
         SELECT entry.*, project.title AS project_name,
-               action.title AS task_title, member.name AS member_name
+               task.title AS task_title, member.name AS member_name
         FROM time_entries AS entry
         JOIN meetings AS project
           ON project.id = entry.project_id AND project.workspace_id = entry.workspace_id
-        JOIN meeting_actions AS action
-          ON action.id = entry.task_id AND action.workspace_id = entry.workspace_id
-             AND action.meeting_id = entry.project_id
+        JOIN (
+            SELECT id, workspace_id, meeting_id, title FROM project_tasks
+            UNION ALL
+            SELECT id, workspace_id, meeting_id, title FROM meeting_actions
+        ) AS task
+          ON task.id = entry.task_id AND task.workspace_id = entry.workspace_id
+             AND task.meeting_id = entry.project_id
         JOIN members AS member
           ON member.id = entry.member_id AND member.workspace_id = entry.workspace_id
         WHERE entry.id = ? AND entry.workspace_id = ?
@@ -128,13 +136,17 @@ def list_time_entries(
     rows = conn.execute(
         f"""
         SELECT entry.*, project.title AS project_name,
-               action.title AS task_title, member.name AS member_name
+               task.title AS task_title, member.name AS member_name
         FROM time_entries AS entry
         JOIN meetings AS project
           ON project.id = entry.project_id AND project.workspace_id = entry.workspace_id
-        JOIN meeting_actions AS action
-          ON action.id = entry.task_id AND action.workspace_id = entry.workspace_id
-             AND action.meeting_id = entry.project_id
+        JOIN (
+            SELECT id, workspace_id, meeting_id, title FROM project_tasks
+            UNION ALL
+            SELECT id, workspace_id, meeting_id, title FROM meeting_actions
+        ) AS task
+          ON task.id = entry.task_id AND task.workspace_id = entry.workspace_id
+             AND task.meeting_id = entry.project_id
         JOIN members AS member
           ON member.id = entry.member_id AND member.workspace_id = entry.workspace_id
         WHERE {' AND '.join(clauses)}
