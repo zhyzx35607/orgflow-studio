@@ -94,11 +94,13 @@ async def select_fastapi(page: Any) -> None:
     gateway = page.locator(".gateway-switch select")
     if await gateway.input_value() != "fastapi":
         async with page.expect_response(
-            lambda response: response.url.endswith("/workspaces/ws_nebula/snapshot")
-            and response.status == 200,
+            lambda response: response.url.endswith("/workspaces/ws_nebula/snapshot"),
             timeout=60_000,
-        ):
+        ) as snapshot_response:
             await gateway.select_option("fastapi")
+        response = await snapshot_response.value
+        if response.status != 200:
+            raise RuntimeError(f"切换 FastAPI 网关时加载工作区失败：HTTP {response.status}")
 
 
 async def select_member_filter(page: Any, member_id: str) -> None:
@@ -286,7 +288,7 @@ async def run_browser_flow(frontend_url: str, api_base: str, run_dir: Path) -> N
                 raise RuntimeError("页面刷新后历史工时的时长没有保留")
 
             await page.get_by_label("空间:").select_option("ws_harbor")
-            await page.get_by_label("当前成员").locator("option[value='mem_tang']").wait_for()
+            await page.get_by_label("当前成员").locator("option[value='mem_tang']").wait_for(state="attached")
             await page.get_by_label("当前成员").select_option("mem_tang")
             await page.get_by_role("button", name="项目工时与周报").click()
             await page.get_by_text("当前项目暂无可记录工时的任务。", exact=True).wait_for()

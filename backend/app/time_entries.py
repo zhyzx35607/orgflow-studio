@@ -311,11 +311,18 @@ def delete_time_entry(
     actor_id: str,
     entry_id: str,
 ) -> None:
-    row = _record(conn, workspace_id, entry_id)
-    if row["member_id"] != actor_id:
-        raise ValueError("只能删除自己的工时记录")
-    conn.execute(
-        "DELETE FROM time_entries WHERE id = ? AND workspace_id = ? AND member_id = ?",
-        (entry_id, workspace_id, actor_id),
-    )
-    conn.commit()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = _record(conn, workspace_id, entry_id)
+        if row["member_id"] != actor_id:
+            raise ValueError("只能删除自己的工时记录")
+        if row["status"] != "completed":
+            raise ValueError("请先停止计时，再删除记录")
+        conn.execute(
+            "DELETE FROM time_entries WHERE id = ? AND workspace_id = ? AND member_id = ? AND status = 'completed'",
+            (entry_id, workspace_id, actor_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise

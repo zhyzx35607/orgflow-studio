@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Clock3, Download, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
 import { Meeting, MeetingAction, TimeEntry, WorkspaceMember } from '../types/domain';
+import { escapeCsvCell } from '../utils/csv';
 import './TimeEntriesView.css';
 
 interface TimeEntryInput {
@@ -59,11 +60,6 @@ function formatMinutes(minutes: number): string {
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
   return hours ? `${hours} 小时 ${remainder} 分` : `${remainder} 分`;
-}
-
-function escapeCsv(value: string | number): string {
-  const text = String(value);
-  return `"${text.replaceAll('"', '""')}"`;
 }
 
 export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
@@ -161,13 +157,17 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
 
   const totalMinutes = reportRows.reduce((sum, row) => sum + row.minutes, 0);
 
-  const runAction = async (action: () => Promise<void>, success: string): Promise<boolean> => {
+  const runAction = async (
+    action: () => Promise<void>,
+    success: string,
+    refreshAfter = true,
+  ): Promise<boolean> => {
     setBusy(true);
     setError('');
     setNotice('');
     try {
       await action();
-      await onRefresh();
+      if (refreshAfter) await onRefresh();
       setNotice(success);
       return true;
     } catch (cause) {
@@ -196,7 +196,7 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
       ]),
       ['合计', '', '', totalMinutes, formatMinutes(totalMinutes), `${weekStart} 至 ${localDateKey(new Date(`${weekEnd}T12:00:00`))}`],
     ];
-    const csv = `\uFEFF${rows.map((row) => row.map(escapeCsv).join(',')).join('\r\n')}`;
+    const csv = `\uFEFF${rows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n')}`;
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
@@ -208,8 +208,8 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
   const submitManualEntry = async (event: React.FormEvent) => {
     event.preventDefault();
     const durationMinutes = Number(formDuration);
-    if (!formTaskId || !formDate || !Number.isFinite(durationMinutes) || durationMinutes <= 0 || !formDescription.trim()) {
-      setError('请填写任务、日期、正数时长和工作说明。');
+    if (!formTaskId || !formDate || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440 || !formDescription.trim()) {
+      setError('请填写任务、日期、1 至 1440 分钟的整数时长和工作说明。');
       return;
     }
     const saved = await runAction(() => onCreate({
@@ -231,8 +231,8 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
   const saveEdit = async (event: React.FormEvent) => {
     event.preventDefault();
     const durationMinutes = Number(editDuration);
-    if (!editingEntryId || !editDate || !Number.isFinite(durationMinutes) || durationMinutes <= 0 || !editDescription.trim()) {
-      setError('请填写有效日期、正数时长和工作说明。');
+    if (!editingEntryId || !editDate || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440 || !editDescription.trim()) {
+      setError('请填写有效日期、1 至 1440 分钟的整数时长和工作说明。');
       return;
     }
     const saved = await runAction(() => onUpdate(editingEntryId, {
@@ -250,7 +250,7 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
           <h2>项目工时周报</h2>
           <p className="muted">记录实际投入，按项目、成员和任务查看本周工时。</p>
         </div>
-        <button type="button" className="btn btn-outline" onClick={() => void runAction(onRefresh, '记录已刷新')} disabled={busy}>
+        <button type="button" className="btn btn-outline" onClick={() => void runAction(onRefresh, '记录已刷新', false)} disabled={busy}>
           <Clock3 size={15} /> 刷新记录
         </button>
       </div>
@@ -330,7 +330,7 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
                   {editingEntryId === entry.id ? (
                     <form className="time-entry-edit-form" onSubmit={(event) => void saveEdit(event)}>
                       <label>日期<input type="date" value={editDate} onChange={(event) => setEditDate(event.target.value)} required /></label>
-                      <label>时长（分钟）<input type="number" min="1" step="1" value={editDuration} onChange={(event) => setEditDuration(event.target.value)} required /></label>
+                      <label>时长（分钟）<input type="number" min="1" max="1440" step="1" value={editDuration} onChange={(event) => setEditDuration(event.target.value)} required /></label>
                       <label>工作说明<textarea rows={2} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} required /></label>
                       <button type="submit" className="btn btn-primary" disabled={busy}>保存</button>
                       <button type="button" className="btn btn-outline" onClick={() => setEditingEntryId('')}>取消</button>
@@ -357,7 +357,7 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
               </select>
             </label>
             <label>工作日期<input type="date" value={formDate} onChange={(event) => setFormDate(event.target.value)} required /></label>
-            <label>时长（分钟）<input type="number" min="1" step="1" value={formDuration} onChange={(event) => setFormDuration(event.target.value)} required /></label>
+            <label>时长（分钟）<input type="number" min="1" max="1440" step="1" value={formDuration} onChange={(event) => setFormDuration(event.target.value)} required /></label>
             <label>工作说明<textarea rows={4} placeholder="例如：完成接口联调并记录问题" value={formDescription} onChange={(event) => setFormDescription(event.target.value)} required /></label>
             <button type="submit" className="btn btn-accent" disabled={busy || taskOptions.length === 0}><Plus size={14} /> 保存补录</button>
           </form>

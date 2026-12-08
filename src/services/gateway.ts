@@ -29,6 +29,16 @@ const MEETING_STORAGE_KEY = 'orgflow_studio_meeting_actions_v1';
 const LEAVE_STORAGE_KEY = 'orgflow_studio_leave_requests_v1';
 const TIME_ENTRY_STORAGE_KEY = 'orgflow_studio_time_entries_v1';
 
+function isValidTimeEntryDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function isValidTimeEntryDuration(value: number): boolean {
+  return Number.isInteger(value) && value >= 1 && value <= 1440;
+}
+
 function validateLeaveDates(startDate: string, endDate: string): void {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
     throw new Error('Enter valid leave dates.');
@@ -1083,7 +1093,7 @@ export class OrgFlowGateway {
     const task = (await this.listMeetingActions(workspaceId)).find((candidate) => candidate.id === input.taskId);
     const project = task && (await this.listMeetings(workspaceId)).find((candidate) => candidate.id === task.meetingId);
     if (!member || !task || !project) throw new Error('找不到此成员或任务。');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !Number.isInteger(input.durationMinutes) || input.durationMinutes < 1 || !input.description.trim()) {
+    if (!isValidTimeEntryDate(input.date) || !isValidTimeEntryDuration(input.durationMinutes) || !input.description.trim()) {
       throw new Error('请填写有效日期、正整数分钟数和工作说明。');
     }
     const now = new Date().toISOString();
@@ -1116,7 +1126,7 @@ export class OrgFlowGateway {
     const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
     const entry = entries.find((item) => item.id === entryId && item.workspaceId === workspaceId);
     if (!entry || entry.memberId !== actorId || entry.status !== 'completed') throw new Error('只能修改自己的已完成记录。');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !Number.isInteger(input.durationMinutes) || input.durationMinutes < 1 || !input.description.trim()) {
+    if (!isValidTimeEntryDate(input.date) || !isValidTimeEntryDuration(input.durationMinutes) || !input.description.trim()) {
       throw new Error('请填写有效日期、正整数分钟数和工作说明。');
     }
     const updated = { ...entry, date: input.date, durationMinutes: input.durationMinutes, description: input.description.trim(), updatedAt: new Date().toISOString() };

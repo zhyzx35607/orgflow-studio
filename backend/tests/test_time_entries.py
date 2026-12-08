@@ -74,6 +74,10 @@ def test_timer_manual_entry_personal_edits_and_restart_persistence(
     )
     assert visible_running.status_code == 200
     assert any(entry["id"] == running["id"] and entry["status"] == "running" for entry in visible_running.json())
+    assert client.delete(
+        f"/api/workspaces/ws_nebula/time-entries/{running['id']}",
+        params={"actorId": "mem_xu"},
+    ).status_code == 409
 
     duplicate = client.post(
         "/api/workspaces/ws_nebula/time-entries/start",
