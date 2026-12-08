@@ -59,7 +59,7 @@ async def save_template_from_demo_project(page: Any, template_name: str) -> None
     await page.get_by_label("模板名称").fill(template_name)
     await select_by_option_text(page.get_by_label("来源项目"), SOURCE_PROJECT_TITLE)
     await page.get_by_role("checkbox", name="选择任务 1").check()
-    await page.get_by_role("button", name="保存模板").click()
+    await page.get_by_role("button", name="保存模板", exact=True).click()
     await wait_for_status(page, "模板已保存")
 
 
@@ -169,6 +169,9 @@ async def restarted_browser_flow(
         page = await browser.new_page()
         page.set_default_timeout(15_000)
         try:
+            await page.add_init_script(
+                "localStorage.setItem('orgflow_studio_gateway_mode', 'fastapi')"
+            )
             await page.goto(frontend_url, wait_until="domcontentloaded")
             await page.locator(".app-shell").wait_for()
             await connect_frontend(page)
@@ -296,6 +299,9 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
         page_errors: list[str] = []
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         try:
+            await page.add_init_script(
+                "localStorage.setItem('orgflow_studio_gateway_mode', 'fastapi')"
+            )
             await page.goto(frontend_url, wait_until="domcontentloaded")
             await page.locator(".app-shell").wait_for()
             await connect_frontend(page)
