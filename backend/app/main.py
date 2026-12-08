@@ -37,6 +37,11 @@ from .meeting_action_extractor import (
     extract_meeting_actions,
 )
 from .nl_compiler import compile_policy, openai_policy_adapter
+from .project_checklist_templates import (
+    date_from_offset,
+    normalize_checklist_items,
+    relative_day_offset,
+)
 from .studio_tools import audit_snapshot, schema_diff
 from .time_entries import (
     create_manual_time_entry,
@@ -133,8 +138,37 @@ class UpdateMeetingActionPayload(BaseModel):
 
 class UpdateProjectTaskSchedulePayload(BaseModel):
     actorId: str
-    startDate: date | None
-    endDate: date | None
+    title: str | None = Field(default=None, min_length=1)
+    assigneeId: str | None = None
+    status: Literal["open", "completed"] | None = None
+    sourcePassage: str | None = None
+    checklistItems: list[str] | None = None
+    startDate: date | None = None
+    endDate: date | None = None
+
+
+class SaveProjectChecklistTemplatePayload(BaseModel):
+    actorId: str
+    name: str = Field(min_length=1, max_length=100)
+    projectId: str
+    taskIds: list[str] = Field(min_length=1)
+
+
+class ProjectChecklistTemplateTaskEditPayload(BaseModel):
+    id: str
+    title: str = Field(min_length=1)
+    assigneeId: str
+    dueDateOffsetDays: int | None = None
+
+
+class ProjectChecklistTemplateApplyPayload(BaseModel):
+    actorId: str
+    projectStartDate: date
+    tasks: list[ProjectChecklistTemplateTaskEditPayload] = Field(min_length=1)
+
+
+class ApplyProjectChecklistTemplatePayload(ProjectChecklistTemplateApplyPayload):
+    projectId: str
 
 
 class CreateManualTimeEntryPayload(BaseModel):
@@ -213,16 +247,88 @@ def project_task_from_row(row: sqlite3.Row) -> dict[str, Any]:
         "title": row["title"],
         "assigneeId": row["assignee_id"],
         "assigneeName": row["assignee_name"],
-        "dueDate": row["due_date"],
+        "dueDate": row["due_date"] or "",
         "startDate": row["start_date"],
         "endDate": row["end_date"],
         "meetingId": row["meeting_id"],
         "meetingTitle": row["meeting_title"],
         "sourcePassage": row["source_passage"],
+        "checklistItems": normalize_checklist_items(json.loads(row["checklist_items_json"] or "[]")),
+        "taskOrder": row["task_order"],
         "status": row["status"],
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
     }
+
+
+def project_checklist_template_from_row(
+    row: sqlite3.Row,
+) -> dict[str, Any]:
+    tasks = json.loads(row["tasks_json"])
+    normalized_tasks = []
+    for index, task in enumerate(tasks, start=1):
+        task_id = task.get("id") or task.get("templateTaskId") or f"task_{index}"
+        normalized_tasks.append({
+            "id": task_id,
+            "templateTaskId": task_id,
+            "title": task["title"],
+            "sourcePassage": task.get("sourcePassage", ""),
+            "checklistItems": normalize_checklist_items(task.get("checklistItems")),
+            "assigneeId": task.get("assigneeId", ""),
+            "assigneeName": task.get("assigneeName", ""),
+            "dueDateOffsetDays": task.get("dueDateOffsetDays"),
+            "taskOrder": task.get("taskOrder", index),
+        })
+    return {
+        "id": row["id"],
+        "workspaceId": row["workspace_id"],
+        "name": row["name"],
+        "description": row["description"],
+        "sourceProjectId": row["source_project_id"] or "",
+        "sourceProjectTitle": row["source_project_title"] or "",
+        "tasks": normalized_tasks,
+        "taskCount": len(normalized_tasks),
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
+
+
+def checklist_template_tasks_for_selection(
+    template: dict[str, Any],
+    requested_tasks: list[ProjectChecklistTemplateTaskEditPayload],
+    project_start_date: date,
+    ws_id: str,
+    db: sqlite3.Connection,
+) -> list[dict[str, Any]]:
+    """Validate user edits against a template snapshot and resolve project dates."""
+    source_tasks = template["tasks"]
+    source_by_id = {task["id"]: task for task in source_tasks}
+    requested_ids = [task.id for task in requested_tasks]
+    if len(requested_ids) != len(set(requested_ids)) or set(requested_ids) != set(source_by_id):
+        raise HTTPException(status_code=422, detail="预览任务必须与模板中的任务完全对应。")
+
+    prepared = []
+    for draft in requested_tasks:
+        original = source_by_id[draft.id]
+        title = draft.title.strip()
+        if not title:
+            raise HTTPException(status_code=422, detail="任务名称不能为空。")
+        assignee = db.execute(
+            "SELECT id, name FROM members WHERE id = ? AND workspace_id = ?",
+            (draft.assigneeId, ws_id),
+        ).fetchone()
+        if not assignee:
+            raise HTTPException(status_code=422, detail="负责人必须属于当前工作空间。")
+        due_date = date_from_offset(project_start_date, draft.dueDateOffsetDays)
+        prepared.append({
+            **original,
+            "title": title,
+            "assigneeId": assignee["id"],
+            "assigneeName": assignee["name"],
+            "dueDateOffsetDays": draft.dueDateOffsetDays,
+            "dueDate": due_date.isoformat() if due_date else "",
+        })
+    return sorted(prepared, key=lambda task: task["taskOrder"])
 
 
 def project_tasks_for_workspace(
@@ -1151,6 +1257,204 @@ def create_app(db_path: str | None = None) -> FastAPI:
         created = [created_by_id[task_id] for task_id in created_ids]
         return {"created": created}
 
+    @app.get("/api/workspaces/{ws_id}/project-checklist-templates")
+    def list_project_checklist_templates(
+        ws_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict[str, Any]]:
+        ensure_workspace(ws_id, db)
+        rows = db.execute(
+            """
+            SELECT template.*, project.title AS source_project_title
+            FROM project_checklist_templates AS template
+            LEFT JOIN meetings AS project
+              ON project.id = template.source_project_id
+             AND project.workspace_id = template.workspace_id
+            WHERE template.workspace_id = ?
+            ORDER BY template.created_at DESC, template.id
+            """,
+            (ws_id,),
+        ).fetchall()
+        return [project_checklist_template_from_row(row) for row in rows]
+
+    @app.post("/api/workspaces/{ws_id}/project-checklist-templates", status_code=201)
+    def save_project_checklist_template(
+        ws_id: str,
+        body: SaveProjectChecklistTemplatePayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        verify_permission(body.actorId, ws_id, "schema:edit", db)
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(status_code=422, detail="模板名称不能为空。")
+        project = db.execute(
+            "SELECT id, title, meeting_date FROM meetings WHERE id = ? AND workspace_id = ?",
+            (body.projectId, ws_id),
+        ).fetchone()
+        if not project:
+            raise HTTPException(status_code=404, detail="来源项目不属于当前工作空间。")
+        if len(body.taskIds) != len(set(body.taskIds)):
+            raise HTTPException(status_code=422, detail="请勿重复选择同一项任务。")
+        placeholders = ",".join("?" for _ in body.taskIds)
+        rows = db.execute(
+            f"""
+            SELECT task.*
+            FROM project_tasks AS task
+            WHERE task.workspace_id = ? AND task.meeting_id = ?
+              AND task.id IN ({placeholders})
+            ORDER BY task.task_order, task.created_at, task.id
+            """,
+            (ws_id, body.projectId, *body.taskIds),
+        ).fetchall()
+        if len(rows) != len(body.taskIds):
+            raise HTTPException(status_code=422, detail="所选任务必须全部属于来源项目。")
+        project_start = date.fromisoformat(project["meeting_date"])
+        template_tasks = []
+        for index, row in enumerate(rows, start=1):
+            template_tasks.append({
+                "id": f"task_{index}",
+                "title": row["title"],
+                "sourcePassage": row["source_passage"],
+                "checklistItems": normalize_checklist_items(json.loads(row["checklist_items_json"] or "[]")),
+                "assigneeId": row["assignee_id"],
+                "assigneeName": row["assignee_name"],
+                "dueDateOffsetDays": relative_day_offset(
+                    project_start,
+                    date.fromisoformat(row["due_date"]) if row["due_date"] else None,
+                ),
+                "taskOrder": index,
+            })
+        template_id = f"project_checklist_template_{uuid.uuid4().hex[:12]}"
+        now = utc_now_iso()
+        db.execute(
+            """
+            INSERT INTO project_checklist_templates
+                (id, workspace_id, name, description, source_project_id,
+                 tasks_json, created_by, created_at, updated_at)
+            VALUES (?, ?, ?, '', ?, ?, ?, ?, ?)
+            """,
+            (template_id, ws_id, name, body.projectId,
+             json.dumps(template_tasks, ensure_ascii=False), body.actorId, now, now),
+        )
+        db.commit()
+        saved = db.execute(
+            """
+            SELECT template.*, project.title AS source_project_title
+            FROM project_checklist_templates AS template
+            LEFT JOIN meetings AS project
+              ON project.id = template.source_project_id
+             AND project.workspace_id = template.workspace_id
+            WHERE template.workspace_id = ? AND template.id = ?
+            """,
+            (ws_id, template_id),
+        ).fetchone()
+        return project_checklist_template_from_row(saved)
+
+    @app.post("/api/workspaces/{ws_id}/project-checklist-templates/{template_id}/preview")
+    def preview_project_checklist_template(
+        ws_id: str,
+        template_id: str,
+        body: ProjectChecklistTemplateApplyPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        verify_permission(body.actorId, ws_id, "schema:edit", db)
+        row = db.execute(
+            """
+            SELECT template.*, project.title AS source_project_title
+            FROM project_checklist_templates AS template
+            LEFT JOIN meetings AS project
+              ON project.id = template.source_project_id
+             AND project.workspace_id = template.workspace_id
+            WHERE template.workspace_id = ? AND template.id = ?
+            """,
+            (ws_id, template_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="找不到当前工作空间中的任务清单模板。")
+        template = project_checklist_template_from_row(row)
+        tasks = checklist_template_tasks_for_selection(
+            template, body.tasks, body.projectStartDate, ws_id, db,
+        )
+        return {
+            "template": {
+                "id": template["id"],
+                "name": template["name"],
+                "sourceProjectId": template["sourceProjectId"],
+                "sourceProjectTitle": template["sourceProjectTitle"],
+            },
+            "tasks": tasks,
+        }
+
+    @app.post("/api/workspaces/{ws_id}/project-checklist-templates/{template_id}/apply", status_code=201)
+    def apply_project_checklist_template(
+        ws_id: str,
+        template_id: str,
+        body: ApplyProjectChecklistTemplatePayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        verify_permission(body.actorId, ws_id, "schema:edit", db)
+        project = db.execute(
+            "SELECT id, title FROM meetings WHERE id = ? AND workspace_id = ?",
+            (body.projectId, ws_id),
+        ).fetchone()
+        if not project:
+            raise HTTPException(status_code=404, detail="目标项目不属于当前工作空间。")
+        row = db.execute(
+            """
+            SELECT template.*, source.title AS source_project_title
+            FROM project_checklist_templates AS template
+            LEFT JOIN meetings AS source
+              ON source.id = template.source_project_id
+             AND source.workspace_id = template.workspace_id
+            WHERE template.workspace_id = ? AND template.id = ?
+            """,
+            (ws_id, template_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="找不到当前工作空间中的任务清单模板。")
+        template = project_checklist_template_from_row(row)
+        tasks = checklist_template_tasks_for_selection(
+            template, body.tasks, body.projectStartDate, ws_id, db,
+        )
+        now = utc_now_iso()
+        created_ids = []
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            for task in tasks:
+                task_id = f"task_{uuid.uuid4().hex[:12]}"
+                db.execute(
+                    """
+                    INSERT INTO project_tasks
+                        (id, workspace_id, meeting_id, title, assignee_id, assignee_name,
+                         due_date, start_date, end_date, source_passage, checklist_items_json,
+                         task_order, status, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, 'open', ?, ?)
+                    """,
+                    (
+                        task_id, ws_id, body.projectId, task["title"], task["assigneeId"],
+                        task["assigneeName"], task["dueDate"] or None, task["sourcePassage"],
+                        json.dumps(task["checklistItems"], ensure_ascii=False),
+                        task["taskOrder"], now, now,
+                    ),
+                )
+                created_ids.append(task_id)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        by_id = {
+            task["id"]: task
+            for task in project_tasks_for_workspace(ws_id, db)
+            if task["id"] in created_ids
+        }
+        return {"created": [by_id[task_id] for task_id in created_ids]}
+
     @app.get("/api/workspaces/{ws_id}/tasks")
     def list_project_tasks(
         ws_id: str,
@@ -1170,25 +1474,56 @@ def create_app(db_path: str | None = None) -> FastAPI:
         get_member_in_workspace(body.actorId, ws_id, db)
         verify_permission(body.actorId, ws_id, "schema:edit", db)
         task = db.execute(
-            "SELECT id FROM project_tasks WHERE workspace_id = ? AND id = ?",
+            "SELECT * FROM project_tasks WHERE workspace_id = ? AND id = ?",
             (ws_id, task_id),
         ).fetchone()
         if not task:
             raise HTTPException(status_code=404, detail="在当前工作空间中找不到这条项目任务。")
-        if (body.startDate is None) != (body.endDate is None):
+        provided = body.model_fields_set - {"actorId"}
+        start_date = body.startDate.isoformat() if "startDate" in provided and body.startDate else task["start_date"]
+        end_date = body.endDate.isoformat() if "endDate" in provided and body.endDate else task["end_date"]
+        if "startDate" in provided and body.startDate is None:
+            start_date = None
+        if "endDate" in provided and body.endDate is None:
+            end_date = None
+        if (start_date is None) != (end_date is None):
             raise HTTPException(status_code=422, detail="开始日期和结束日期必须同时填写或同时清空。")
-        if body.startDate and body.endDate and body.startDate > body.endDate:
+        if start_date and end_date and start_date > end_date:
             raise HTTPException(status_code=422, detail="开始日期不能晚于结束日期。")
-
+        title = task["title"]
+        assignee_id = task["assignee_id"]
+        assignee_name = task["assignee_name"]
+        status = task["status"]
+        source_passage = task["source_passage"]
+        checklist_items = normalize_checklist_items(json.loads(task["checklist_items_json"] or "[]"))
+        if "title" in provided:
+            title = body.title.strip() if body.title else ""
+            if not title:
+                raise HTTPException(status_code=422, detail="任务名称不能为空。")
+        if "assigneeId" in provided:
+            if not body.assigneeId:
+                raise HTTPException(status_code=422, detail="请选择当前工作空间内的负责人。")
+            assignee = get_member_in_workspace(body.assigneeId, ws_id, db)
+            assignee_id = assignee["id"]
+            assignee_name = assignee["name"]
+        if "status" in provided:
+            if body.status is None:
+                raise HTTPException(status_code=422, detail="任务状态不能为空。")
+            status = body.status
+        if "sourcePassage" in provided:
+            source_passage = body.sourcePassage or ""
+        if "checklistItems" in provided:
+            checklist_items = normalize_checklist_items(body.checklistItems)
         db.execute(
             """
             UPDATE project_tasks
-            SET start_date = ?, end_date = ?, updated_at = ?
+            SET title = ?, assignee_id = ?, assignee_name = ?, status = ?, source_passage = ?,
+                checklist_items_json = ?, start_date = ?, end_date = ?, updated_at = ?
             WHERE workspace_id = ? AND id = ?
             """,
             (
-                body.startDate.isoformat() if body.startDate else None,
-                body.endDate.isoformat() if body.endDate else None,
+                title, assignee_id, assignee_name, status, source_passage,
+                json.dumps(checklist_items, ensure_ascii=False), start_date, end_date,
                 utc_now_iso(),
                 ws_id,
                 task_id,

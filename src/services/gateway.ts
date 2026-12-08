@@ -16,6 +16,10 @@ import {
   MeetingActionSuggestion,
   MeetingAction,
   ProjectTask,
+  ProjectChecklistTemplate,
+  ProjectChecklistTemplateDraftTask,
+  ProjectChecklistTemplatePreview,
+  ProjectTaskEdits,
   TimeEntry,
   WorkflowDefinition,
   WorkflowTicket,
@@ -30,6 +34,7 @@ const STORAGE_KEY = 'orgflow_studio_state_v1';
 const MEETING_STORAGE_KEY = 'orgflow_studio_meeting_actions_v1';
 const LEAVE_STORAGE_KEY = 'orgflow_studio_leave_requests_v1';
 const TIME_ENTRY_STORAGE_KEY = 'orgflow_studio_time_entries_v1';
+const PROJECT_CHECKLIST_TEMPLATE_STORAGE_KEY = 'orgflow_studio_project_checklist_templates_v1';
 
 function isValidTimeEntryDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -52,6 +57,35 @@ interface MeetingStore {
   meetings: Meeting[];
   actions: MeetingAction[];
   projectTasks?: ProjectTask[];
+}
+
+interface ProjectChecklistTemplateStore {
+  items: ProjectChecklistTemplate[];
+}
+
+function addDateOffset(date: string, offsetDays: number): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + offsetDays)).toISOString().slice(0, 10);
+}
+
+function differenceInDays(startDate: string, endDate: string): number {
+  const start = Date.parse(`${startDate}T00:00:00.000Z`);
+  const end = Date.parse(`${endDate}T00:00:00.000Z`);
+  return Math.round((end - start) / 86_400_000);
+}
+
+function loadProjectChecklistTemplates(): ProjectChecklistTemplateStore {
+  try {
+    const raw = localStorage.getItem(PROJECT_CHECKLIST_TEMPLATE_STORAGE_KEY);
+    if (raw) return JSON.parse(raw) as ProjectChecklistTemplateStore;
+  } catch {
+    // Start with an empty template library if saved browser data is unavailable.
+  }
+  return { items: [] };
+}
+
+function saveProjectChecklistTemplates(store: ProjectChecklistTemplateStore): void {
+  localStorage.setItem(PROJECT_CHECKLIST_TEMPLATE_STORAGE_KEY, JSON.stringify(store));
 }
 
 function createDefaultMeetingStore(): MeetingStore {
@@ -210,6 +244,7 @@ export class OrgFlowGateway {
     localStorage.removeItem(HISTORY_KEY);
     localStorage.removeItem(LEAVE_STORAGE_KEY);
     localStorage.removeItem(TIME_ENTRY_STORAGE_KEY);
+    localStorage.removeItem(PROJECT_CHECKLIST_TEMPLATE_STORAGE_KEY);
     saveMeetingStore(createDefaultMeetingStore());
     const fresh = createDefaultSeedBundle();
     saveLocalBundle(fresh);
@@ -543,6 +578,249 @@ export class OrgFlowGateway {
     return (loadMeetingStore().projectTasks ?? []).filter(
       (task) => task.workspaceId === workspaceId,
     );
+  }
+
+  public async listProjectChecklistTemplates(workspaceId: string): Promise<ProjectChecklistTemplate[]> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/project-checklist-templates`);
+      if (!response.ok) throw new Error('无法读取任务清单模板。');
+      return (await response.json()) as ProjectChecklistTemplate[];
+    }
+    return loadProjectChecklistTemplates().items
+      .filter((template) => template.workspaceId === workspaceId)
+      .map((template) => ({ ...template, taskCount: template.tasks?.length ?? template.taskCount ?? 0 }));
+  }
+
+  public async saveProjectChecklistTemplate(
+    workspaceId: string,
+    actorId: string,
+    name: string,
+    projectId: string,
+    taskIds: string[],
+  ): Promise<ProjectChecklistTemplate> {
+    if (!name.trim() || !taskIds.length) throw new Error('请填写模板名称并至少选择一项任务。');
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/project-checklist-templates`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, name: name.trim(), projectId, taskIds }),
+      });
+      if (!response.ok) {
+        const rawDetail = await response.text();
+        let detail = '保存任务清单模板失败。';
+        try {
+          const body = JSON.parse(rawDetail) as { detail?: unknown };
+          if (typeof body.detail === 'string') detail = body.detail;
+        } catch {
+          // Keep the concise Chinese fallback for a non-JSON error response.
+        }
+        throw new Error(detail);
+      }
+      return (await response.json()) as ProjectChecklistTemplate;
+    }
+
+    const meeting = await this.getMeeting(workspaceId, projectId);
+    const selectedTasks = (await this.listProjectTasks(workspaceId))
+      .filter((task) => task.meetingId === projectId && taskIds.includes(task.id))
+      .sort((left, right) => (left.taskOrder ?? 0) - (right.taskOrder ?? 0));
+    if (selectedTasks.length !== new Set(taskIds).size) throw new Error('所选任务必须属于来源项目。');
+    const now = new Date().toISOString();
+    const id = `project_checklist_template_${Date.now().toString(36)}`;
+    const template: ProjectChecklistTemplate = {
+      id,
+      workspaceId,
+      name: name.trim(),
+      sourceProjectId: projectId,
+      sourceProjectTitle: meeting.title,
+      taskCount: selectedTasks.length,
+      tasks: selectedTasks.map((task, index) => ({
+        id: `${id}_task_${index + 1}`,
+        title: task.title,
+        sourcePassage: task.sourcePassage,
+        checklistItems: [...(task.checklistItems ?? [])],
+        assigneeId: task.assigneeId,
+        assigneeName: task.assigneeName,
+        dueDateOffsetDays: differenceInDays(meeting.meetingDate, task.dueDate),
+        taskOrder: task.taskOrder ?? index,
+      })),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const store = loadProjectChecklistTemplates();
+    saveProjectChecklistTemplates({ items: [template, ...store.items] });
+    return template;
+  }
+
+  public async previewProjectChecklistTemplate(
+    workspaceId: string,
+    templateId: string,
+    actorId: string,
+    projectStartDate: string,
+    tasks?: ProjectChecklistTemplateDraftTask[],
+  ): Promise<ProjectChecklistTemplatePreview> {
+    const template = (await this.listProjectChecklistTemplates(workspaceId)).find((item) => item.id === templateId);
+    if (!template) throw new Error('未找到任务清单模板。');
+    const initialTasks = tasks ?? (template.tasks ?? []).map((task) => ({
+      id: task.id,
+      title: task.title,
+      sourcePassage: task.sourcePassage,
+      checklistItems: [...task.checklistItems],
+      assigneeId: task.assigneeId,
+      dueDateOffsetDays: task.dueDateOffsetDays,
+      taskOrder: task.taskOrder,
+    }));
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/project-checklist-templates/${templateId}/preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, projectStartDate, tasks: initialTasks }),
+      });
+      if (!response.ok) {
+        const rawDetail = await response.text();
+        let detail = '生成任务清单预览失败。';
+        try {
+          const body = JSON.parse(rawDetail) as { detail?: unknown };
+          if (typeof body.detail === 'string') detail = body.detail;
+        } catch {
+          // Keep the concise Chinese fallback for a non-JSON error response.
+        }
+        throw new Error(detail);
+      }
+      return (await response.json()) as ProjectChecklistTemplatePreview;
+    }
+
+    const sourceTasks = template.tasks ?? [];
+    const byId = new Map(sourceTasks.map((task) => [task.id ?? task.templateTaskId ?? '', task]));
+    const previewTasks = initialTasks.map((draft, index) => {
+      const original = byId.get(draft.id ?? '') ?? sourceTasks[index];
+      return {
+        ...original,
+        ...draft,
+        id: draft.id ?? original?.id,
+        sourcePassage: original?.sourcePassage ?? draft.sourcePassage,
+        checklistItems: [...(original?.checklistItems ?? draft.checklistItems)],
+        taskOrder: original?.taskOrder ?? draft.taskOrder ?? index,
+        dueDate: addDateOffset(projectStartDate, draft.dueDateOffsetDays),
+      };
+    });
+    return {
+      template: {
+        id: template.id,
+        name: template.name,
+        sourceProjectId: template.sourceProjectId,
+        sourceProjectTitle: template.sourceProjectTitle,
+      },
+      tasks: previewTasks,
+    };
+  }
+
+  public async applyProjectChecklistTemplate(
+    workspaceId: string,
+    actorId: string,
+    projectId: string,
+    templateId: string,
+    projectStartDate: string,
+    tasks: ProjectChecklistTemplateDraftTask[],
+  ): Promise<ProjectTask[]> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/project-checklist-templates/${templateId}/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, projectId, projectStartDate, tasks }),
+      });
+      if (!response.ok) {
+        const rawDetail = await response.text();
+        let detail = '套用任务清单模板失败。';
+        try {
+          const body = JSON.parse(rawDetail) as { detail?: unknown };
+          if (typeof body.detail === 'string') detail = body.detail;
+        } catch {
+          // Keep the concise Chinese fallback for a non-JSON error response.
+        }
+        throw new Error(detail);
+      }
+      const result = (await response.json()) as { created: ProjectTask[] };
+      return result.created;
+    }
+
+    const template = (await this.listProjectChecklistTemplates(workspaceId)).find((item) => item.id === templateId);
+    if (!template) throw new Error('未找到任务清单模板。');
+    const meeting = await this.getMeeting(workspaceId, projectId);
+    const members = loadLocalBundle().members.filter((member) => member.workspaceId === workspaceId);
+    const sourceTasks = template.tasks ?? [];
+    const byId = new Map(sourceTasks.map((task) => [task.id ?? task.templateTaskId ?? '', task]));
+    const now = new Date().toISOString();
+    const created = tasks.map((draft, index) => {
+      const original = byId.get(draft.id ?? '') ?? sourceTasks[index];
+      const assignee = members.find((member) => member.id === draft.assigneeId);
+      if (!draft.title.trim() || !assignee) throw new Error('请为每项任务填写名称并映射到当前空间成员。');
+      return {
+        id: `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        workspaceId,
+        meetingId: projectId,
+        meetingTitle: meeting.title,
+        title: draft.title.trim(),
+        assigneeId: assignee.id,
+        assigneeName: assignee.name,
+        dueDate: addDateOffset(projectStartDate, draft.dueDateOffsetDays),
+        startDate: null,
+        endDate: null,
+        sourcePassage: original?.sourcePassage ?? draft.sourcePassage,
+        checklistItems: [...(original?.checklistItems ?? draft.checklistItems)],
+        taskOrder: original?.taskOrder ?? draft.taskOrder ?? index,
+        status: 'open' as const,
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+    const store = loadMeetingStore();
+    saveMeetingStore({ ...store, projectTasks: [...created, ...(store.projectTasks ?? [])] });
+    return created;
+  }
+
+  public async updateProjectTask(
+    workspaceId: string,
+    taskId: string,
+    actorId: string,
+    edits: ProjectTaskEdits,
+  ): Promise<ProjectTask> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks/${taskId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, ...edits }),
+      });
+      if (!response.ok) {
+        const rawDetail = await response.text();
+        let detail = '保存任务失败。';
+        try {
+          const body = JSON.parse(rawDetail) as { detail?: unknown };
+          if (typeof body.detail === 'string') detail = body.detail;
+        } catch {
+          // Keep the concise Chinese fallback for a non-JSON error response.
+        }
+        throw new Error(detail);
+      }
+      return (await response.json()) as ProjectTask;
+    }
+
+    const store = loadMeetingStore();
+    const existing = (store.projectTasks ?? []).find((task) => task.id === taskId && task.workspaceId === workspaceId);
+    if (!existing) throw new Error('未找到当前项目任务。');
+    const bundle = loadLocalBundle();
+    const actor = bundle.members.find((member) => member.id === actorId && member.workspaceId === workspaceId);
+    const isAssigned = existing.assigneeId === actorId;
+    const canEdit = isAssigned || actor?.roleIds.some((roleId) => {
+      const role = bundle.roles.find((item) => item.id === roleId && item.workspaceId === workspaceId);
+      return role?.permissions.includes('schema:edit') || role?.permissions.includes('org:admin');
+    });
+    if (!canEdit) throw new Error('当前成员没有编辑此任务的权限。');
+    if (edits.assigneeId && !bundle.members.some((member) => member.id === edits.assigneeId && member.workspaceId === workspaceId)) {
+      throw new Error('请选择当前空间内的负责人。');
+    }
+    const updated: ProjectTask = { ...existing, ...edits, updatedAt: new Date().toISOString() };
+    saveMeetingStore({ ...store, projectTasks: (store.projectTasks ?? []).map((task) => task.id === taskId ? updated : task) });
+    return updated;
   }
 
   public async updateProjectTaskSchedule(

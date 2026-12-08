@@ -328,8 +328,55 @@ export interface ProjectTask {
   status: 'open' | 'completed';
   startDate?: string | null;
   endDate?: string | null;
+  checklistItems?: string[];
+  taskOrder?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ProjectChecklistTemplateTask {
+  id?: string;
+  templateTaskId?: string;
+  title: string;
+  sourcePassage: string;
+  checklistItems: string[];
+  assigneeId: string;
+  assigneeName?: string;
+  dueDateOffsetDays: number;
+  dueDate?: string;
+  taskOrder: number;
+}
+
+export interface ProjectChecklistTemplate {
+  id: string;
+  workspaceId: string;
+  name: string;
+  sourceProjectId: string;
+  sourceProjectTitle: string;
+  taskCount?: number;
+  tasks?: ProjectChecklistTemplateTask[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ProjectChecklistTemplatePreview {
+  template: Pick<ProjectChecklistTemplate, 'id' | 'name' | 'sourceProjectId' | 'sourceProjectTitle'>;
+  tasks: ProjectChecklistTemplateTask[];
+}
+
+export type ProjectChecklistTemplateDraftTask = Pick<
+  ProjectChecklistTemplateTask,
+  'title' | 'sourcePassage' | 'checklistItems' | 'assigneeId' | 'dueDateOffsetDays'
+> & { id?: string; taskOrder?: number };
+
+export interface ProjectTaskEdits {
+  title?: string;
+  assigneeId?: string;
+  status?: ProjectTask['status'];
+  sourcePassage?: string;
+  checklistItems?: string[];
+  startDate?: string | null;
+  endDate?: string | null;
 }
 
 export interface TimeEntry {

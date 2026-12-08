@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .expression_engine import evaluate_and_validate_form
+from .project_checklist_templates import normalize_checklist_items
 from .workflow_service import apply_ticket_transition, build_new_ticket
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "orgflow.sqlite3"
@@ -153,6 +154,8 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             start_date TEXT,
             end_date TEXT,
             source_passage TEXT NOT NULL,
+            checklist_items_json TEXT NOT NULL DEFAULT '[]',
+            task_order INTEGER NOT NULL DEFAULT 0,
             status TEXT NOT NULL DEFAULT 'open',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
@@ -171,6 +174,19 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             completed_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS project_checklist_templates (
+            id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            source_project_id TEXT,
+            tasks_json TEXT NOT NULL,
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (id, workspace_id)
         );
 
         CREATE TABLE IF NOT EXISTS project_tasks (
@@ -238,6 +254,16 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE project_tasks ADD COLUMN start_date TEXT")
     if "end_date" not in project_task_columns:
         conn.execute("ALTER TABLE project_tasks ADD COLUMN end_date TEXT")
+    if "checklist_items_json" not in project_task_columns:
+        conn.execute(
+            "ALTER TABLE project_tasks ADD COLUMN checklist_items_json TEXT NOT NULL DEFAULT '[]'"
+        )
+    if "task_order" not in project_task_columns:
+        conn.execute("ALTER TABLE project_tasks ADD COLUMN task_order INTEGER NOT NULL DEFAULT 0")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS project_checklist_templates_workspace "
+        "ON project_checklist_templates (workspace_id, created_at)"
+    )
 
     member_columns = {row["name"] for row in conn.execute("PRAGMA table_info(members)").fetchall()}
     if "manager_id" not in member_columns:
@@ -249,6 +275,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
         seed_member_managers(conn)
         seed_meeting_actions(conn)
         seed_time_entries(conn)
+        seed_project_checklist_templates(conn)
         conn.commit()
         return
 
@@ -690,7 +717,66 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
         )
     seed_meeting_actions(conn)
     seed_time_entries(conn)
+    seed_project_checklist_templates(conn)
     conn.commit()
+
+
+def seed_project_checklist_templates(conn: sqlite3.Connection) -> None:
+    """Install the two Chinese starter templates once in each workspace."""
+    from orgflow_studio.project_checklist_templates import load_example_templates
+
+    from .workflow_service import utc_now_iso
+
+    examples = load_example_templates()
+    workspaces = conn.execute("SELECT id FROM workspaces ORDER BY id").fetchall()
+    now = utc_now_iso()
+    for workspace in workspaces:
+        workspace_id = workspace["id"]
+        members = conn.execute(
+            "SELECT id, name FROM members WHERE workspace_id = ? ORDER BY id",
+            (workspace_id,),
+        ).fetchall()
+        if not members:
+            continue
+        by_name = {member["name"]: member["id"] for member in members}
+        for example in examples:
+            exists = conn.execute(
+                "SELECT 1 FROM project_checklist_templates WHERE id = ? AND workspace_id = ?",
+                (example["id"], workspace_id),
+            ).fetchone()
+            if exists:
+                continue
+            tasks = []
+            for index, task in enumerate(example["tasks"], start=1):
+                assignee_id = task.get("assigneeId")
+                if not conn.execute(
+                    "SELECT 1 FROM members WHERE id = ? AND workspace_id = ?",
+                    (assignee_id, workspace_id),
+                ).fetchone():
+                    assignee_id = by_name.get(task.get("assigneeName", ""), members[0]["id"])
+                assignee = next((member for member in members if member["id"] == assignee_id), members[0])
+                tasks.append({
+                    "taskOrder": index,
+                    "title": task["title"],
+                    "sourcePassage": task.get("sourcePassage", ""),
+                    "checklistItems": normalize_checklist_items(task.get("checklistItems")),
+                    "assigneeId": assignee["id"],
+                    "assigneeName": assignee["name"],
+                    "dueDateOffsetDays": task.get("dueDateOffsetDays"),
+                })
+            conn.execute(
+                """
+                INSERT INTO project_checklist_templates
+                    (id, workspace_id, name, description, source_project_id,
+                     tasks_json, created_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
+                """,
+                (
+                    example["id"], workspace_id, example["name"],
+                    example.get("description", ""), json.dumps(tasks, ensure_ascii=False),
+                    members[0]["id"], now, now,
+                ),
+            )
 
 
 def seed_meeting_actions(conn: sqlite3.Connection) -> None:
@@ -758,12 +844,15 @@ def seed_meeting_actions(conn: sqlite3.Connection) -> None:
             "ws_nebula",
         ),
     )
+    sample_checklist_items = ["确认上线范围和负责人", "核对验收条件与回退安排"]
+    sample_checklist_json = json.dumps(sample_checklist_items, ensure_ascii=False)
     conn.execute(
         """
         INSERT OR IGNORE INTO project_tasks
             (id, workspace_id, meeting_id, title, assignee_id, assignee_name,
-             due_date, start_date, end_date, source_passage, status, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 'open', ?, ?)
+             due_date, start_date, end_date, source_passage, checklist_items_json,
+             task_order, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, 1, 'open', ?, ?)
         """,
         (
             "project_task_seed_nebula",
@@ -774,9 +863,21 @@ def seed_meeting_actions(conn: sqlite3.Connection) -> None:
             member_names["mem_zhou"],
             "2026-12-11",
             "周牧野将在 2026-12-11 前确认上线清单。",
+            sample_checklist_json,
             "2026-12-03T09:00:00Z",
             "2026-12-03T09:00:00Z",
         ),
+    )
+    # Upgrade the original demo row created before checklist fields existed, while
+    # leaving any user edits to this task intact.
+    conn.execute(
+        """
+        UPDATE project_tasks
+        SET checklist_items_json = ?, task_order = 1
+        WHERE id = ? AND workspace_id = ?
+          AND checklist_items_json = '[]' AND task_order = 0
+        """,
+        (sample_checklist_json, "project_task_seed_nebula", "ws_nebula"),
     )
 
 

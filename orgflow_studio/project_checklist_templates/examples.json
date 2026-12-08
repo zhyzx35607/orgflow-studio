@@ -1,0 +1,174 @@
+{
+  "templates": [
+    {
+      "id": "template_event_preparation",
+      "name": "活动筹备",
+      "description": "适用于团队分享会、客户活动与内部发布会；日期以项目开始日为第 0 天。",
+      "tasks": [
+        {
+          "taskOrder": 1,
+          "title": "确认活动目标与参与人群",
+          "assigneeId": "mem_lin",
+          "assigneeName": "林知夏",
+          "dueDateOffsetDays": 0,
+          "sourcePassage": "明确活动希望达成的结果、目标参与者和核心主题，作为后续筹备的共同依据。",
+          "checklistItems": [
+            "写明活动目标与预期结果",
+            "确认目标参与人群和人数范围",
+            "确定活动主题与主要信息"
+          ]
+        },
+        {
+          "taskOrder": 2,
+          "title": "制定议程并确认分享嘉宾",
+          "assigneeId": "mem_zhou",
+          "assigneeName": "周牧野",
+          "dueDateOffsetDays": 2,
+          "sourcePassage": "根据活动目标安排环节和时长，确认每个环节的负责人及分享嘉宾。",
+          "checklistItems": [
+            "列出活动环节和每段时长",
+            "确认嘉宾及其分享主题",
+            "安排主持人和现场协助人"
+          ]
+        },
+        {
+          "taskOrder": 3,
+          "title": "落实场地与设备",
+          "assigneeId": "mem_xu",
+          "assigneeName": "许星河",
+          "dueDateOffsetDays": 3,
+          "sourcePassage": "按参与人数和议程落实场地、网络、音视频设备及现场布置需求。",
+          "checklistItems": [
+            "确认场地预订和进出时间",
+            "核对投影、音响和网络条件",
+            "整理座位安排与现场物资清单"
+          ]
+        },
+        {
+          "taskOrder": 4,
+          "title": "发布邀请并收集报名",
+          "assigneeId": "mem_chen",
+          "assigneeName": "陈予安",
+          "dueDateOffsetDays": 4,
+          "sourcePassage": "发出活动邀请，收集报名信息，并向参与者同步时间、地点和准备事项。",
+          "checklistItems": [
+            "完成邀请文案和报名入口",
+            "发送邀请并跟进报名情况",
+            "整理参与者名单与特殊需求"
+          ]
+        },
+        {
+          "taskOrder": 5,
+          "title": "完成活动当天流程检查",
+          "assigneeId": "mem_lin",
+          "assigneeName": "林知夏",
+          "dueDateOffsetDays": 7,
+          "sourcePassage": "活动当天按议程完成签到、流程衔接和现场问题处理。",
+          "checklistItems": [
+            "检查场地布置和设备状态",
+            "准备签到表及现场指引",
+            "确认各环节负责人到位"
+          ]
+        },
+        {
+          "taskOrder": 6,
+          "title": "整理反馈与活动资料",
+          "assigneeId": "mem_su",
+          "assigneeName": "苏瑾言",
+          "dueDateOffsetDays": 8,
+          "sourcePassage": "活动结束后整理反馈、照片和资料链接，记录后续改进事项。",
+          "checklistItems": [
+            "收集参与者反馈",
+            "归档议程、照片和分享材料",
+            "汇总改进建议与后续行动"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "template_release",
+      "name": "版本发布",
+      "description": "适用于常规产品版本上线；日期以项目开始日为第 0 天。",
+      "tasks": [
+        {
+          "taskOrder": 1,
+          "title": "确认发布范围与验收标准",
+          "assigneeId": "mem_lin",
+          "assigneeName": "林知夏",
+          "dueDateOffsetDays": 0,
+          "sourcePassage": "对齐本次发布内容、负责人和验收条件，明确不在本次范围内的事项。",
+          "checklistItems": [
+            "确认功能与修复清单",
+            "为发布项指定负责人",
+            "写明验收标准和暂缓项"
+          ]
+        },
+        {
+          "taskOrder": 2,
+          "title": "完成代码冻结与变更审查",
+          "assigneeId": "mem_zhou",
+          "assigneeName": "周牧野",
+          "dueDateOffsetDays": 2,
+          "sourcePassage": "冻结本次版本变更，复核合并内容、依赖和已知问题。",
+          "checklistItems": [
+            "确认目标分支与版本号",
+            "检查待合并变更和依赖升级",
+            "登记已知问题及影响范围"
+          ]
+        },
+        {
+          "taskOrder": 3,
+          "title": "执行发布前验证",
+          "assigneeId": "mem_xu",
+          "assigneeName": "许星河",
+          "dueDateOffsetDays": 4,
+          "sourcePassage": "在发布环境完成关键路径验证，确保核心功能和回归检查通过。",
+          "checklistItems": [
+            "运行关键路径测试",
+            "完成影响范围内的回归检查",
+            "记录验证结果并跟进阻塞问题"
+          ]
+        },
+        {
+          "taskOrder": 4,
+          "title": "确认上线与回退准备",
+          "assigneeId": "mem_chen",
+          "assigneeName": "陈予安",
+          "dueDateOffsetDays": 5,
+          "sourcePassage": "确认发布窗口、执行顺序、值守安排和回退步骤，通知相关协作方。",
+          "checklistItems": [
+            "确认发布窗口和执行人",
+            "准备回退步骤并核对恢复条件",
+            "通知客服、运营和相关协作方"
+          ]
+        },
+        {
+          "taskOrder": 5,
+          "title": "执行上线并检查运行状态",
+          "assigneeId": "mem_zhou",
+          "assigneeName": "周牧野",
+          "dueDateOffsetDays": 7,
+          "sourcePassage": "按计划部署版本，检查服务状态、错误告警和核心业务指标。",
+          "checklistItems": [
+            "按发布步骤完成部署",
+            "检查服务健康状态和告警",
+            "验证核心业务流程并记录结果"
+          ]
+        },
+        {
+          "taskOrder": 6,
+          "title": "发布说明并复盘",
+          "assigneeId": "mem_su",
+          "assigneeName": "苏瑾言",
+          "dueDateOffsetDays": 8,
+          "sourcePassage": "整理用户可见的版本说明，复盘上线过程并登记需要后续处理的问题。",
+          "checklistItems": [
+            "整理版本说明与变更记录",
+            "确认发布结果并同步相关团队",
+            "记录复盘结论和后续行动"
+          ]
+        }
+      ]
+    }
+  ]
+}
