@@ -39,19 +39,11 @@ type ActiveTab =
   | 'team-directory'
   | 'time-entries';
 
-const GATEWAY_MODE_STORAGE_KEY = 'orgflow_studio_gateway_mode';
-
-function readStoredGatewayMode(): GatewayMode {
-  try {
-    return window.localStorage.getItem(GATEWAY_MODE_STORAGE_KEY) === 'fastapi' ? 'fastapi' : 'local';
-  } catch {
-    return 'local';
-  }
-}
+const GATEWAY_MODE_KEY = 'orgflow_studio_gateway_mode';
 
 function storeGatewayMode(mode: GatewayMode): void {
   try {
-    window.localStorage.setItem(GATEWAY_MODE_STORAGE_KEY, mode);
+    window.localStorage.setItem(GATEWAY_MODE_KEY, mode);
   } catch {
     // Keep the selected mode for this session when browser storage is unavailable.
   }
@@ -62,7 +54,6 @@ const directoryWorkspaceFromHash = () => {
   return match?.[1] ?? null;
 };
 
-const GATEWAY_MODE_KEY = 'orgflow_studio_gateway_mode';
 const ACTIVE_ACTOR_KEY = 'orgflow_studio_active_actor';
 
 export const App: React.FC = () => {
@@ -80,6 +71,7 @@ export const App: React.FC = () => {
   const [activeActorId, setActiveActorId] = useState<string>(() =>
     window.localStorage.getItem(ACTIVE_ACTOR_KEY) ?? 'mem_lin',
   );
+  const activeActorIdRef = useRef(activeActorId);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
   );
@@ -145,7 +137,7 @@ export const App: React.FC = () => {
       if (!reachable && defaultGateway.getMode() === 'fastapi') {
         defaultGateway.setMode('local');
         setGatewayMode('local');
-        window.localStorage.setItem(GATEWAY_MODE_KEY, 'local');
+        storeGatewayMode('local');
       }
       await refreshWorkspace(currentWorkspaceId);
     })();
@@ -183,7 +175,6 @@ export const App: React.FC = () => {
       }
     }
     defaultGateway.setMode(nextMode);
-    window.localStorage.setItem(GATEWAY_MODE_KEY, nextMode);
     setGatewayMode(nextMode);
     storeGatewayMode(nextMode);
     await refreshWorkspace(currentWorkspaceId);
@@ -191,7 +182,6 @@ export const App: React.FC = () => {
 
   const handleResetDemo = async () => {
     defaultGateway.setMode('local');
-    window.localStorage.setItem(GATEWAY_MODE_KEY, 'local');
     setGatewayMode('local');
     storeGatewayMode('local');
     defaultGateway.resetLocalDemoData();
@@ -338,6 +328,7 @@ export const App: React.FC = () => {
               aria-label="当前成员"
               value={currentActor?.id ?? ''}
               onChange={(e) => {
+                activeActorIdRef.current = e.target.value;
                 setActiveActorId(e.target.value);
                 window.localStorage.setItem(ACTIVE_ACTOR_KEY, e.target.value);
               }}

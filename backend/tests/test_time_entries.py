@@ -33,8 +33,8 @@ def test_week_records_filter_by_date_and_member_with_workspace_scope(
         ("mem_lin", "2026-12-07", 55),
         ("mem_zhou", "2026-12-08", 40),
     }
-    assert all(entry["projectName"] == "平台试点上线协调会" for entry in entries)
-    assert all(entry["taskTitle"] == "确认上线检查清单" for entry in entries)
+    assert all(entry["projectName"] == "平台上线准备会" for entry in entries)
+    assert all(entry["taskTitle"] == "确认上线清单" for entry in entries)
 
     filtered = client.get(
         "/api/workspaces/ws_nebula/time-entries",
