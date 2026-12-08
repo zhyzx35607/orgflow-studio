@@ -31,6 +31,14 @@ from .expression_engine import (
 from .leave_calendar import render_ics, requests_overlap
 from .nl_compiler import compile_policy, openai_policy_adapter
 from .studio_tools import audit_snapshot, schema_diff
+from .time_entries import (
+    create_manual_time_entry,
+    delete_time_entry,
+    list_time_entries,
+    start_time_entry,
+    stop_time_entry,
+    update_time_entry,
+)
 from .workflow_service import (
     WorkflowTransitionError,
     apply_ticket_transition,
@@ -95,6 +103,31 @@ class CreateMeetingActionPayload(BaseModel):
 class UpdateMeetingActionPayload(BaseModel):
     actorId: str
     status: Literal["open", "completed"]
+
+
+class CreateManualTimeEntryPayload(BaseModel):
+    actorId: str
+    taskId: str
+    date: date
+    durationMinutes: int = Field(ge=1, le=1440)
+    description: str
+
+
+class StartTimeEntryPayload(BaseModel):
+    actorId: str
+    taskId: str
+
+
+class StopTimeEntryPayload(BaseModel):
+    actorId: str
+    description: str
+
+
+class UpdateTimeEntryPayload(BaseModel):
+    actorId: str
+    date: date
+    durationMinutes: int = Field(ge=1, le=1440)
+    description: str
 
 
 class CreateLeaveRequestPayload(BaseModel):
@@ -620,6 +653,104 @@ def create_app(db_path: str | None = None) -> FastAPI:
             **meeting_from_row(row),
             "actions": meeting_actions_for_meeting(ws_id, meeting_id, db),
         }
+
+    def time_entry_result(action: Any) -> Any:
+        try:
+            return action()
+        except ValueError as exc:
+            message = str(exc)
+            if "未找到" in message:
+                status_code = 404
+            elif "只能" in message:
+                status_code = 403
+            elif "先停止" in message or "已经停止" in message or "已停止" in message:
+                status_code = 409
+            else:
+                status_code = 422
+            raise HTTPException(status_code=status_code, detail=message) from exc
+
+    @app.get("/api/workspaces/{ws_id}/time-entries")
+    def get_time_entries(
+        ws_id: str,
+        actor_id: str = Query(alias="actorId"),
+        member_id: str | None = Query(default=None, alias="memberId"),
+        start_date: date | None = Query(default=None, alias="startDate"),
+        end_date: date | None = Query(default=None, alias="endDate"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict[str, Any]]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(actor_id, ws_id, db)
+        if member_id:
+            get_member_in_workspace(member_id, ws_id, db)
+        if start_date and end_date and start_date > end_date:
+            raise HTTPException(status_code=422, detail="开始日期须早于或等于结束日期")
+        return time_entry_result(lambda: list_time_entries(
+            db, ws_id, member_id,
+            start_date.isoformat() if start_date else None,
+            end_date.isoformat() if end_date else None,
+        ))
+
+    @app.post("/api/workspaces/{ws_id}/time-entries", status_code=201)
+    def add_manual_time_entry(
+        ws_id: str,
+        body: CreateManualTimeEntryPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        return time_entry_result(lambda: create_manual_time_entry(
+            db, ws_id, body.actorId, body.taskId, body.date.isoformat(),
+            body.durationMinutes, body.description,
+        ))
+
+    @app.post("/api/workspaces/{ws_id}/time-entries/start", status_code=201)
+    def begin_time_entry(
+        ws_id: str,
+        body: StartTimeEntryPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        return time_entry_result(lambda: start_time_entry(db, ws_id, body.actorId, body.taskId))
+
+    @app.post("/api/workspaces/{ws_id}/time-entries/{entry_id}/stop")
+    def finish_time_entry(
+        ws_id: str,
+        entry_id: str,
+        body: StopTimeEntryPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        return time_entry_result(lambda: stop_time_entry(
+            db, ws_id, body.actorId, entry_id, body.description,
+        ))
+
+    @app.put("/api/workspaces/{ws_id}/time-entries/{entry_id}")
+    def edit_time_entry(
+        ws_id: str,
+        entry_id: str,
+        body: UpdateTimeEntryPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        return time_entry_result(lambda: update_time_entry(
+            db, ws_id, body.actorId, entry_id, body.date.isoformat(),
+            body.durationMinutes, body.description,
+        ))
+
+    @app.delete("/api/workspaces/{ws_id}/time-entries/{entry_id}", status_code=204)
+    def remove_time_entry(
+        ws_id: str,
+        entry_id: str,
+        actor_id: str = Query(alias="actorId"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> Response:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(actor_id, ws_id, db)
+        time_entry_result(lambda: delete_time_entry(db, ws_id, actor_id, entry_id))
+        return Response(status_code=204)
 
     @app.get("/api/workspaces/{ws_id}/meetings")
     def list_meetings(

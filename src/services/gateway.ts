@@ -14,6 +14,7 @@ import {
   KnowledgeDocCard,
   Meeting,
   MeetingAction,
+  TimeEntry,
   WorkflowDefinition,
   WorkflowTicket,
   Workspace,
@@ -26,6 +27,7 @@ const HISTORY_KEY = 'orgflow_studio_schema_history_v2';
 const STORAGE_KEY = 'orgflow_studio_state_v1';
 const MEETING_STORAGE_KEY = 'orgflow_studio_meeting_actions_v1';
 const LEAVE_STORAGE_KEY = 'orgflow_studio_leave_requests_v1';
+const TIME_ENTRY_STORAGE_KEY = 'orgflow_studio_time_entries_v1';
 
 function validateLeaveDates(startDate: string, endDate: string): void {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
@@ -45,9 +47,9 @@ function createDefaultMeetingStore(): MeetingStore {
     meetings: [{
       id: 'meeting_platform_launch_sync',
       workspaceId: 'ws_nebula',
-      title: 'Platform launch sync',
+      title: '平台试点上线协调会',
       meetingDate: '2026-12-03',
-      notes: 'Review the pilot rollout.\n周牧野 will confirm the launch checklist by Friday.',
+      notes: '复核试点上线准备。\n周牧野将在周五前确认上线检查清单。',
       createdBy: 'mem_lin',
       createdAt,
       updatedAt: createdAt,
@@ -56,11 +58,11 @@ function createDefaultMeetingStore(): MeetingStore {
       id: 'meeting_action_launch_checklist',
       workspaceId: 'ws_nebula',
       meetingId: 'meeting_platform_launch_sync',
-      title: 'Confirm the launch checklist',
+      title: '确认上线检查清单',
       assigneeId: 'mem_zhou',
       assigneeName: '周牧野',
       dueDate: '2026-12-11',
-      sourcePassage: '周牧野 will confirm the launch checklist by Friday.',
+      sourcePassage: '周牧野将在周五前确认上线检查清单。',
       status: 'open',
       createdAt,
       updatedAt: createdAt,
@@ -157,6 +159,7 @@ export class OrgFlowGateway {
   public resetLocalDemoData(): SeedBundle {
     localStorage.removeItem(HISTORY_KEY);
     localStorage.removeItem(LEAVE_STORAGE_KEY);
+    localStorage.removeItem(TIME_ENTRY_STORAGE_KEY);
     saveMeetingStore(createDefaultMeetingStore());
     const fresh = createDefaultSeedBundle();
     saveLocalBundle(fresh);
@@ -938,6 +941,199 @@ export class OrgFlowGateway {
     };
     saveLocalBundle({ ...bundle, docs: [created, ...bundle.docs] });
     return created;
+  }
+
+  public async listTimeEntries(
+    workspaceId: string,
+    actorId: string,
+    memberId?: string,
+    startDate?: string,
+    endDate?: string,
+  ): Promise<TimeEntry[]> {
+    if (this.mode === 'fastapi') {
+      const query = new URLSearchParams({ actorId });
+      if (memberId) query.set('memberId', memberId);
+      if (startDate) query.set('startDate', startDate);
+      if (endDate) query.set('endDate', endDate);
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/time-entries?${query}`);
+      if (!res.ok) throw new Error(await res.text());
+      return (await res.json()) as TimeEntry[];
+    }
+
+    const bundle = loadLocalBundle();
+    const actor = bundle.members.find((member) =>
+      member.id === actorId && member.workspaceId === workspaceId,
+    );
+    if (!actor) throw new Error('当前成员不属于此工作空间。');
+    const projects = new Map(
+      (await this.listMeetings(workspaceId)).map((meeting) => [meeting.id, meeting.title]),
+    );
+    const tasks = new Map(
+      (await this.listMeetingActions(workspaceId)).map((task) => [task.id, task.title]),
+    );
+    const storedEntries = localStorage.getItem(TIME_ENTRY_STORAGE_KEY);
+    let entries = storedEntries ? JSON.parse(storedEntries) as TimeEntry[] : [];
+    if (storedEntries === null) {
+      entries = [
+        {
+          id: 'time_entry_seed_lin', workspaceId: 'ws_nebula', projectId: 'meeting_platform_launch_sync',
+          projectName: '平台试点上线协调会', taskId: 'meeting_action_launch_checklist',
+          taskTitle: '确认上线检查清单', memberId: 'mem_lin', memberName: '林知夏',
+          date: '2026-12-07', durationMinutes: 55, description: '核对试点上线清单',
+          startedAt: '2026-12-07T09:00:00.000Z', endedAt: '2026-12-07T09:55:00.000Z',
+          status: 'completed', createdAt: '2026-12-07T12:00:00.000Z', updatedAt: '2026-12-07T12:00:00.000Z',
+        },
+        {
+          id: 'time_entry_seed_zhou', workspaceId: 'ws_nebula', projectId: 'meeting_platform_launch_sync',
+          projectName: '平台试点上线协调会', taskId: 'meeting_action_launch_checklist',
+          taskTitle: '确认上线检查清单', memberId: 'mem_zhou', memberName: '周牧野',
+          date: '2026-12-08', durationMinutes: 40, description: '复查发布检查项',
+          startedAt: '2026-12-08T10:00:00.000Z', endedAt: '2026-12-08T10:40:00.000Z',
+          status: 'completed', createdAt: '2026-12-08T12:00:00.000Z', updatedAt: '2026-12-08T12:00:00.000Z',
+        },
+      ];
+      localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify(entries));
+    }
+    return entries
+      .filter((entry) => entry.workspaceId === workspaceId)
+      .filter((entry) => !memberId || entry.memberId === memberId)
+      .filter((entry) => !startDate || entry.date >= startDate)
+      .filter((entry) => !endDate || entry.date <= endDate)
+      .map((entry) => ({
+        ...entry,
+        projectName: projects.get(entry.projectId) ?? entry.projectName,
+        taskTitle: tasks.get(entry.taskId) ?? entry.taskTitle,
+        memberName: bundle.members.find((member) => member.id === entry.memberId)?.name ?? entry.memberName,
+      }));
+  }
+
+  public async startTimeEntry(workspaceId: string, actorId: string, taskId: string): Promise<TimeEntry> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/time-entries/start`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, taskId }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return (await res.json()) as TimeEntry;
+    }
+    const bundle = loadLocalBundle();
+    const member = bundle.members.find((candidate) =>
+      candidate.id === actorId && candidate.workspaceId === workspaceId,
+    );
+    const task = (await this.listMeetingActions(workspaceId)).find((candidate) => candidate.id === taskId);
+    if (!member || !task) throw new Error('找不到此成员或任务。');
+    const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
+    if (entries.some((entry) => entry.workspaceId === workspaceId && entry.memberId === actorId && entry.status === 'running')) {
+      throw new Error('请先停止当前正在计时的任务。');
+    }
+    const now = new Date().toISOString();
+    const project = (await this.listMeetings(workspaceId)).find((meeting) => meeting.id === task.meetingId);
+    if (!project) throw new Error('找不到任务所属项目。');
+    const created: TimeEntry = {
+      id: `time_entry_${Date.now().toString(36)}`, workspaceId, projectId: project.id,
+      projectName: project.title, taskId: task.id, taskTitle: task.title,
+      memberId: member.id, memberName: member.name, date: now.slice(0, 10),
+      durationMinutes: 0, description: '', startedAt: now, endedAt: null,
+      status: 'running', createdAt: now, updatedAt: now,
+    };
+    localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify([created, ...entries]));
+    return created;
+  }
+
+  public async stopTimeEntry(
+    workspaceId: string, actorId: string, entryId: string, description: string,
+  ): Promise<TimeEntry> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/time-entries/${entryId}/stop`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, description }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return (await res.json()) as TimeEntry;
+    }
+    const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
+    const entry = entries.find((item) => item.id === entryId && item.workspaceId === workspaceId);
+    if (!entry || entry.memberId !== actorId || entry.status !== 'running') throw new Error('找不到可停止的计时记录。');
+    const now = new Date();
+    const startedAt = new Date(entry.startedAt ?? now.toISOString());
+    const durationMinutes = Math.max(1, Math.round((now.getTime() - startedAt.getTime()) / 60000));
+    const updated: TimeEntry = {
+      ...entry, durationMinutes, description: description.trim(), endedAt: now.toISOString(),
+      status: 'completed', updatedAt: now.toISOString(),
+    };
+    localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify(entries.map((item) => item.id === entryId ? updated : item)));
+    return updated;
+  }
+
+  public async createManualTimeEntry(
+    workspaceId: string,
+    actorId: string,
+    input: { taskId: string; date: string; durationMinutes: number; description: string },
+  ): Promise<TimeEntry> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/time-entries`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, ...input }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return (await res.json()) as TimeEntry;
+    }
+    const bundle = loadLocalBundle();
+    const member = bundle.members.find((candidate) => candidate.id === actorId && candidate.workspaceId === workspaceId);
+    const task = (await this.listMeetingActions(workspaceId)).find((candidate) => candidate.id === input.taskId);
+    const project = task && (await this.listMeetings(workspaceId)).find((candidate) => candidate.id === task.meetingId);
+    if (!member || !task || !project) throw new Error('找不到此成员或任务。');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !Number.isInteger(input.durationMinutes) || input.durationMinutes < 1 || !input.description.trim()) {
+      throw new Error('请填写有效日期、正整数分钟数和工作说明。');
+    }
+    const now = new Date().toISOString();
+    const created: TimeEntry = {
+      id: `time_entry_${Date.now().toString(36)}`, workspaceId, projectId: project.id,
+      projectName: project.title, taskId: task.id, taskTitle: task.title,
+      memberId: actorId, memberName: member.name, date: input.date,
+      durationMinutes: input.durationMinutes, description: input.description.trim(),
+      startedAt: null, endedAt: null, status: 'completed', createdAt: now, updatedAt: now,
+    };
+    const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
+    localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify([created, ...entries]));
+    return created;
+  }
+
+  public async updateTimeEntry(
+    workspaceId: string,
+    actorId: string,
+    entryId: string,
+    input: { date: string; durationMinutes: number; description: string },
+  ): Promise<TimeEntry> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/time-entries/${entryId}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, ...input }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return (await res.json()) as TimeEntry;
+    }
+    const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
+    const entry = entries.find((item) => item.id === entryId && item.workspaceId === workspaceId);
+    if (!entry || entry.memberId !== actorId || entry.status !== 'completed') throw new Error('只能修改自己的已完成记录。');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !Number.isInteger(input.durationMinutes) || input.durationMinutes < 1 || !input.description.trim()) {
+      throw new Error('请填写有效日期、正整数分钟数和工作说明。');
+    }
+    const updated = { ...entry, date: input.date, durationMinutes: input.durationMinutes, description: input.description.trim(), updatedAt: new Date().toISOString() };
+    localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify(entries.map((item) => item.id === entryId ? updated : item)));
+    return updated;
+  }
+
+  public async deleteTimeEntry(workspaceId: string, actorId: string, entryId: string): Promise<void> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/time-entries/${entryId}?actorId=${encodeURIComponent(actorId)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(await res.text());
+      return;
+    }
+    const entries = JSON.parse(localStorage.getItem(TIME_ENTRY_STORAGE_KEY) ?? '[]') as TimeEntry[];
+    const entry = entries.find((item) => item.id === entryId && item.workspaceId === workspaceId);
+    if (!entry || entry.memberId !== actorId || entry.status !== 'completed') throw new Error('只能删除自己的已完成记录。');
+    localStorage.setItem(TIME_ENTRY_STORAGE_KEY, JSON.stringify(entries.filter((item) => item.id !== entryId)));
   }
 }
 

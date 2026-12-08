@@ -157,6 +157,22 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             completed_at TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS time_entries (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            project_id TEXT NOT NULL,
+            task_id TEXT NOT NULL,
+            member_id TEXT NOT NULL,
+            work_date TEXT NOT NULL,
+            duration_minutes INTEGER NOT NULL,
+            description TEXT NOT NULL,
+            started_at TEXT,
+            ended_at TEXT,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS leave_requests (
             id TEXT PRIMARY KEY,
             workspace_id TEXT NOT NULL,
@@ -172,6 +188,10 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             ON meeting_actions (workspace_id, assignee_id, status, due_date);
         CREATE INDEX IF NOT EXISTS meeting_actions_workspace_meeting
             ON meeting_actions (workspace_id, meeting_id, status, due_date);
+        CREATE INDEX IF NOT EXISTS time_entries_workspace_dates
+            ON time_entries (workspace_id, work_date, member_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS time_entries_one_running_per_member
+            ON time_entries (workspace_id, member_id) WHERE status = 'running';
         CREATE INDEX IF NOT EXISTS leave_requests_workspace_dates
             ON leave_requests (workspace_id, start_date, end_date);
         """
@@ -186,6 +206,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
     if existing > 0:
         seed_member_managers(conn)
         seed_meeting_actions(conn)
+        seed_time_entries(conn)
         conn.commit()
         return
 
@@ -626,6 +647,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             (d["id"], d["workspaceId"], json.dumps(d, ensure_ascii=False), d["updatedAt"]),
         )
     seed_meeting_actions(conn)
+    seed_time_entries(conn)
     conn.commit()
 
 
@@ -648,9 +670,9 @@ def seed_meeting_actions(conn: sqlite3.Connection) -> None:
         (
             "meeting_seed_nebula",
             "ws_nebula",
-            "Platform launch sync",
+            "平台试点上线协调会",
             "2026-12-03",
-            "Review the pilot rollout.\n周牧野 will confirm the launch checklist by Friday.",
+            "复核试点上线准备。\n周牧野将在周五前确认上线检查清单。",
             "mem_lin",
             "2026-12-03T09:00:00Z",
             "2026-12-03T09:00:00Z",
@@ -667,15 +689,62 @@ def seed_meeting_actions(conn: sqlite3.Connection) -> None:
             "meeting_action_seed_nebula",
             "ws_nebula",
             "meeting_seed_nebula",
-            "Confirm the launch checklist",
+            "确认上线检查清单",
             "mem_zhou",
             member_names["mem_zhou"],
             "2026-12-11",
-            "周牧野 will confirm the launch checklist by Friday.",
+            "周牧野将在周五前确认上线检查清单。",
             "2026-12-03T09:00:00Z",
             "2026-12-03T09:00:00Z",
         ),
     )
+
+
+def seed_time_entries(conn: sqlite3.Connection) -> None:
+    """Add two original demo records for the seeded launch project task."""
+    task = conn.execute(
+        "SELECT id FROM meeting_actions WHERE workspace_id = ? AND id = ?",
+        ("ws_nebula", "meeting_action_seed_nebula"),
+    ).fetchone()
+    if not task:
+        return
+    records = (
+        (
+            "time_entry_seed_lin",
+            "ws_nebula",
+            "meeting_seed_nebula",
+            task["id"],
+            "mem_lin",
+            "2026-12-07",
+            55,
+            "核对试点上线清单",
+            "2026-12-07T09:00:00Z",
+            "2026-12-07T09:55:00Z",
+        ),
+        (
+            "time_entry_seed_zhou",
+            "ws_nebula",
+            "meeting_seed_nebula",
+            task["id"],
+            "mem_zhou",
+            "2026-12-08",
+            40,
+            "复查发布检查项",
+            "2026-12-08T10:00:00Z",
+            "2026-12-08T10:40:00Z",
+        ),
+    )
+    for record in records:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO time_entries
+                (id, workspace_id, project_id, task_id, member_id, work_date,
+                 duration_minutes, description, started_at, ended_at, status,
+                 created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?)
+            """,
+            (*record, f"{record[5]}T12:00:00Z", f"{record[5]}T12:00:00Z"),
+        )
 
 
 def persist_ticket_with_audits(conn: sqlite3.Connection, ticket: dict[str, Any]) -> None:

@@ -1,0 +1,257 @@
+.time-entries-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.time-entries-heading,
+.time-report-controls,
+.time-entry-record-meta,
+.time-entry-record-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.time-entries-heading,
+.time-report-header {
+  justify-content: space-between;
+}
+
+.time-entries-heading h2,
+.time-entries-heading p {
+  margin: 0;
+}
+
+.time-entries-heading h2 {
+  margin-bottom: 4px;
+}
+
+.time-report-controls {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.time-report-controls input,
+.time-report-controls select,
+.time-entry-detail input,
+.time-entry-detail select,
+.time-entry-detail textarea,
+.time-entry-create-form input,
+.time-entry-create-form select,
+.time-entry-create-form textarea,
+.time-entry-edit-form input,
+.time-entry-edit-form textarea,
+.time-running-card textarea {
+  width: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  padding: 8px 9px;
+  color: var(--text-main);
+  background: #fff;
+  font: inherit;
+}
+
+.time-report-controls input {
+  width: auto;
+}
+
+.time-report-controls select {
+  width: auto;
+  min-width: 130px;
+}
+
+.time-report-table-wrap {
+  overflow-x: auto;
+}
+
+.time-report-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 620px;
+}
+
+.time-report-table th,
+.time-report-table td {
+  padding: 10px 9px;
+  border-bottom: 1px solid var(--border-color);
+  text-align: left;
+}
+
+.time-report-table th {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.time-report-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.time-entry-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+  font: inherit;
+}
+
+.time-entry-empty {
+  padding: 24px !important;
+  color: var(--text-muted);
+  text-align: center !important;
+}
+
+.time-entry-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(300px, 0.8fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.time-entry-detail > .panel-header {
+  margin-bottom: 12px;
+}
+
+.time-entry-label,
+.time-entry-create-form label,
+.time-entry-edit-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.time-entry-task-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 13px 0;
+}
+
+.time-entry-task-title span,
+.time-entry-record-meta span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.time-running-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #99f6e4;
+  border-radius: 8px;
+  background: #f0fdfa;
+}
+
+.time-running-card > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.time-running-card i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #14b8a6;
+}
+
+.time-entry-subheading {
+  margin: 18px 0 8px;
+}
+
+.time-entry-record {
+  padding: 11px 0;
+  border-top: 1px solid var(--border-color);
+}
+
+.time-entry-record-meta {
+  justify-content: space-between;
+}
+
+.time-entry-record p {
+  margin: 7px 0;
+  color: #475569;
+  white-space: pre-wrap;
+}
+
+.time-entry-record-actions .btn {
+  padding: 5px 9px;
+  font-size: 12px;
+}
+
+.time-entry-create-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.time-entry-create-form .btn {
+  align-self: flex-start;
+}
+
+.time-entry-edit-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 10px;
+  margin-top: 10px;
+}
+
+.time-entry-edit-form label:nth-child(3) {
+  grid-column: 1 / -1;
+}
+
+.time-entry-edit-form .btn {
+  justify-self: start;
+  margin-right: 6px;
+}
+
+.time-entry-message {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 7px;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.time-entry-message.error {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+@media (max-width: 900px) {
+  .time-entry-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .time-report-header {
+    flex-direction: column;
+  }
+
+  .time-report-controls {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 560px) {
+  .time-entries-heading {
+    align-items: flex-start;
+  }
+
+  .time-entries-heading .btn {
+    white-space: nowrap;
+  }
+
+  .time-report-controls > select {
+    min-width: 100%;
+  }
+}

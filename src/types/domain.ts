@@ -307,3 +307,22 @@ export interface MeetingAction {
   updatedAt: string;
   completedAt: string | null;
 }
+
+export interface TimeEntry {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  projectName: string;
+  taskId: string;
+  taskTitle: string;
+  memberId: string;
+  memberName: string;
+  date: string;
+  durationMinutes: number;
+  description: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  status: 'running' | 'completed';
+  createdAt: string;
+  updatedAt: string;
+}

@@ -3,6 +3,7 @@ import {
   Database,
   CalendarDays,
   CalendarClock,
+  Clock3,
   FileSpreadsheet,
   GitPullRequest,
   Layers,
@@ -21,10 +22,11 @@ import { MeetingActionsView } from './components/MeetingActionsView';
 import { MeetingFinderView } from './components/MeetingFinderView';
 import { LeaveCalendarView } from './components/LeaveCalendarView';
 import { TeamDirectoryView } from './components/TeamDirectoryView';
+import { TimeEntriesView } from './components/TimeEntriesView';
 import { createTeamDirectoryProfiles } from './data/teamDirectory';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
-import { FormSchema, FormValues, LeaveRequest, WorkflowDefinition, Workspace } from './types/domain';
+import { FormSchema, FormValues, LeaveRequest, Meeting, MeetingAction, TimeEntry, WorkflowDefinition, Workspace } from './types/domain';
 
 type ActiveTab =
   | 'form-studio'
@@ -34,12 +36,16 @@ type ActiveTab =
   | 'workspace-docs'
   | 'nl-compiler'
   | 'leave-calendar'
-  | 'team-directory';
+  | 'team-directory'
+  | 'time-entries';
 
 const directoryWorkspaceFromHash = () => {
   const match = window.location.hash.match(/^#directory\/([^/]+)/);
   return match?.[1] ?? null;
 };
+
+const GATEWAY_MODE_KEY = 'orgflow_studio_gateway_mode';
+const ACTIVE_ACTOR_KEY = 'orgflow_studio_active_actor';
 
 export const App: React.FC = () => {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -48,11 +54,23 @@ export const App: React.FC = () => {
   );
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
-  const [activeActorId, setActiveActorId] = useState<string>('mem_lin');
+  const [timeEntryData, setTimeEntryData] = useState<{
+    meetings: Meeting[];
+    actions: MeetingAction[];
+    entries: TimeEntry[];
+  }>({ meetings: [], actions: [], entries: [] });
+  const [activeActorId, setActiveActorId] = useState<string>(() =>
+    window.localStorage.getItem(ACTIVE_ACTOR_KEY) ?? 'mem_lin',
+  );
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
   );
-  const [gatewayMode, setGatewayMode] = useState<GatewayMode>('local');
+  const [gatewayMode, setGatewayMode] = useState<GatewayMode>(() => {
+    const savedMode = window.localStorage.getItem(GATEWAY_MODE_KEY);
+    const mode: GatewayMode = savedMode === 'fastapi' ? 'fastapi' : 'local';
+    defaultGateway.setMode(mode);
+    return mode;
+  });
   const [backendAvailable, setBackendAvailable] = useState<boolean>(false);
   const [compilerDraft, setCompilerDraft] = useState<any>(null);
   const [compilerError, setCompilerError] = useState<string>('');
@@ -66,6 +84,7 @@ export const App: React.FC = () => {
       ? activeActorId
       : (snap.members[0]?.id ?? '');
     setActiveActorId(selectedActorId);
+    window.localStorage.setItem(ACTIVE_ACTOR_KEY, selectedActorId);
     const actorRoles = snap.roles.filter((role) =>
       snap.members.find((member) => member.id === selectedActorId)?.roleIds.includes(role.id),
     );
@@ -87,18 +106,41 @@ export const App: React.FC = () => {
   const exportLeaveCalendar = useCallback((startDate: string, endDate: string, departmentId?: string) =>
     defaultGateway.exportLeaveCalendar(currentWorkspaceId, startDate, endDate, departmentId), [currentWorkspaceId]);
 
+  const refreshTimeEntries = useCallback(async () => {
+    if (!activeActorId) return;
+    const [meetings, actions, entries] = await Promise.all([
+      defaultGateway.listMeetings(currentWorkspaceId),
+      defaultGateway.listMeetingActions(currentWorkspaceId),
+      defaultGateway.listTimeEntries(currentWorkspaceId, activeActorId),
+    ]);
+    setTimeEntryData({ meetings, actions, entries });
+  }, [activeActorId, currentWorkspaceId, gatewayMode]);
+
   useEffect(() => {
     let mounted = true;
     (async () => {
       const reachable = await defaultGateway.probeBackend();
       if (!mounted) return;
       setBackendAvailable(reachable);
+      if (!reachable && defaultGateway.getMode() === 'fastapi') {
+        defaultGateway.setMode('local');
+        setGatewayMode('local');
+        window.localStorage.setItem(GATEWAY_MODE_KEY, 'local');
+      }
       await refreshWorkspace(currentWorkspaceId);
     })();
     return () => {
       mounted = false;
     };
   }, [currentWorkspaceId, refreshWorkspace]);
+
+  useEffect(() => {
+    if (activeTab === 'time-entries' && activeActorId) {
+      void refreshTimeEntries().catch((error) => {
+        console.error('工时记录加载失败', error);
+      });
+    }
+  }, [activeActorId, activeTab, refreshTimeEntries]);
 
   useEffect(() => {
     const openDirectoryFromHash = () => {
@@ -121,12 +163,14 @@ export const App: React.FC = () => {
       }
     }
     defaultGateway.setMode(nextMode);
+    window.localStorage.setItem(GATEWAY_MODE_KEY, nextMode);
     setGatewayMode(nextMode);
     await refreshWorkspace(currentWorkspaceId);
   };
 
   const handleResetDemo = async () => {
     defaultGateway.setMode('local');
+    window.localStorage.setItem(GATEWAY_MODE_KEY, 'local');
     setGatewayMode('local');
     defaultGateway.resetLocalDemoData();
     await refreshWorkspace(currentWorkspaceId);
@@ -242,6 +286,13 @@ export const App: React.FC = () => {
           >
             <UsersRound size={16} /> Team Directory
           </button>
+          <button
+            type="button"
+            className={activeTab === 'time-entries' ? 'active' : ''}
+            onClick={() => setActiveTab('time-entries')}
+          >
+            <Clock3 size={16} /> 项目工时与周报
+          </button>
         </nav>
 
         <div className="context-controls">
@@ -264,7 +315,10 @@ export const App: React.FC = () => {
             <select
               aria-label="当前成员"
               value={currentActor?.id ?? ''}
-              onChange={(e) => setActiveActorId(e.target.value)}
+              onChange={(e) => {
+                setActiveActorId(e.target.value);
+                window.localStorage.setItem(ACTIVE_ACTOR_KEY, e.target.value);
+              }}
             >
               {snapshot.members.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -420,6 +474,33 @@ export const App: React.FC = () => {
           <TeamDirectoryView
             workspaceId={currentWorkspaceId}
             profiles={directoryProfiles}
+          />
+        )}
+        {activeTab === 'time-entries' && currentActor && (
+          <TimeEntriesView
+            key={`${currentWorkspaceId}:${currentActor.id}`}
+            workspaceId={currentWorkspaceId}
+            currentActor={currentActor}
+            members={snapshot.members}
+            meetings={timeEntryData.meetings}
+            actions={timeEntryData.actions}
+            entries={timeEntryData.entries}
+            onStart={async (taskId) => {
+              await defaultGateway.startTimeEntry(currentWorkspaceId, currentActor.id, taskId);
+            }}
+            onStop={async (entryId, description) => {
+              await defaultGateway.stopTimeEntry(currentWorkspaceId, currentActor.id, entryId, description);
+            }}
+            onCreate={async (input) => {
+              await defaultGateway.createManualTimeEntry(currentWorkspaceId, currentActor.id, input);
+            }}
+            onUpdate={async (entryId, input) => {
+              await defaultGateway.updateTimeEntry(currentWorkspaceId, currentActor.id, entryId, input);
+            }}
+            onDelete={async (entryId) => {
+              await defaultGateway.deleteTimeEntry(currentWorkspaceId, currentActor.id, entryId);
+            }}
+            onRefresh={refreshTimeEntries}
           />
         )}
       </main>
