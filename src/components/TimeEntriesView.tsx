@@ -108,15 +108,18 @@ export const TimeEntriesView: React.FC<TimeEntriesViewProps> = ({
   const taskById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const memberById = useMemo(() => new Map(members.map((member) => [member.id, member])), [members]);
   const taskOptions = useMemo(() => tasks.filter((task) => task.workspaceId === workspaceId), [tasks, workspaceId]);
-  const projectOptions = useMemo(() => {
-    const projects = new Map<string, string>();
-    for (const task of taskOptions) projects.set(task.meetingId, task.meetingTitle);
-    return [...projects].map(([id, name]) => ({ id, name }));
-  }, [taskOptions]);
   const workspaceEntries = useMemo(
     () => entries.filter((entry) => entry.workspaceId === workspaceId),
     [entries, workspaceId],
   );
+  const projectOptions = useMemo(() => {
+    const projects = new Map<string, string>();
+    for (const task of taskOptions) projects.set(task.meetingId, task.meetingTitle);
+    for (const entry of workspaceEntries) {
+      if (!projects.has(entry.projectId)) projects.set(entry.projectId, entry.projectName);
+    }
+    return [...projects].map(([id, name]) => ({ id, name }));
+  }, [taskOptions, workspaceEntries]);
   const weekEntries = useMemo(() => workspaceEntries.filter((entry) =>
     entry.date >= weekStart && entry.date < weekEnd &&
     (memberFilter === 'all' || entry.memberId === memberFilter) &&

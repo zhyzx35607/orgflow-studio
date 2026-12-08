@@ -2,6 +2,6 @@
 
 DEMO_WORKSPACE_ID = "ws_nebula"
 DEMO_PROJECT_ID = "meeting_seed_nebula"
-DEMO_TASK_ID = "meeting_action_seed_nebula"
+DEMO_TASK_ID = "project_task_seed_nebula"
 DEMO_PROJECT_NAME = "平台上线准备会"
 DEMO_TASK_TITLE = "确认上线清单"

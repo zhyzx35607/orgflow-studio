@@ -758,13 +758,33 @@ def seed_meeting_actions(conn: sqlite3.Connection) -> None:
             "ws_nebula",
         ),
     )
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO project_tasks
+            (id, workspace_id, meeting_id, title, assignee_id, assignee_name,
+             due_date, start_date, end_date, source_passage, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 'open', ?, ?)
+        """,
+        (
+            "project_task_seed_nebula",
+            "ws_nebula",
+            "meeting_seed_nebula",
+            "确认上线清单",
+            "mem_zhou",
+            member_names["mem_zhou"],
+            "2026-12-11",
+            "周牧野将在 2026-12-11 前确认上线清单。",
+            "2026-12-03T09:00:00Z",
+            "2026-12-03T09:00:00Z",
+        ),
+    )
 
 
 def seed_time_entries(conn: sqlite3.Connection) -> None:
     """Add two original demo records for the seeded launch project task."""
     task = conn.execute(
-        "SELECT id FROM meeting_actions WHERE workspace_id = ? AND id = ?",
-        ("ws_nebula", "meeting_action_seed_nebula"),
+        "SELECT id FROM project_tasks WHERE workspace_id = ? AND id = ?",
+        ("ws_nebula", "project_task_seed_nebula"),
     ).fetchone()
     if not task:
         return

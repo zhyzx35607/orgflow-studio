@@ -81,7 +81,22 @@ function createDefaultMeetingStore(): MeetingStore {
       updatedAt: createdAt,
       completedAt: null,
     }],
-    projectTasks: [],
+    projectTasks: [{
+      id: 'project_task_seed_nebula',
+      workspaceId: 'ws_nebula',
+      meetingId: 'meeting_platform_launch_sync',
+      meetingTitle: '平台上线准备会',
+      title: '确认上线清单',
+      assigneeId: 'mem_zhou',
+      assigneeName: '周牧野',
+      dueDate: '2026-12-11',
+      startDate: null,
+      endDate: null,
+      sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。',
+      status: 'open',
+      createdAt,
+      updatedAt: createdAt,
+    }],
   };
 }
 
@@ -1155,7 +1170,7 @@ export class OrgFlowGateway {
       entries = [
         {
           id: 'time_entry_seed_lin', workspaceId: 'ws_nebula', projectId: 'meeting_platform_launch_sync',
-          projectName: '平台上线准备会', taskId: 'meeting_action_launch_checklist',
+          projectName: '平台上线准备会', taskId: 'project_task_seed_nebula',
           taskTitle: '确认上线清单', memberId: 'mem_lin', memberName: '林知夏',
           date: '2026-12-07', durationMinutes: 55, description: '核对试点上线清单',
           startedAt: '2026-12-07T09:00:00.000Z', endedAt: '2026-12-07T09:55:00.000Z',
@@ -1163,7 +1178,7 @@ export class OrgFlowGateway {
         },
         {
           id: 'time_entry_seed_zhou', workspaceId: 'ws_nebula', projectId: 'meeting_platform_launch_sync',
-          projectName: '平台上线准备会', taskId: 'meeting_action_launch_checklist',
+          projectName: '平台上线准备会', taskId: 'project_task_seed_nebula',
           taskTitle: '确认上线清单', memberId: 'mem_zhou', memberName: '周牧野',
           date: '2026-12-08', durationMinutes: 40, description: '复查发布检查项',
           startedAt: '2026-12-08T10:00:00.000Z', endedAt: '2026-12-08T10:40:00.000Z',

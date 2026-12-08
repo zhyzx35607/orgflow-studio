@@ -7,8 +7,8 @@ import csv
 import io
 import json
 import os
-import signal
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -304,8 +304,10 @@ async def run_browser_flow(
                 ],
             )
             await page.get_by_role("button", name="打开任务").first.click()
-            await page.get_by_text(DEMO_TASK_TITLE, exact=True).first.wait_for()
-            if await page.get_by_text(DEMO_PROJECT_NAME, exact=True).count() == 0:
+            original_task = page.locator(f"#project-task-{DEMO_TASK_ID}")
+            await original_task.wait_for()
+            original_task_text = await original_task.inner_text()
+            if DEMO_TASK_TITLE not in original_task_text or DEMO_PROJECT_NAME not in original_task_text:
                 raise RuntimeError("汇总行没有导航到对应项目任务")
 
             stage = "开始任务计时"
@@ -452,7 +454,7 @@ async def run_browser_flow(
                 f"手工记录 {manual['id']}：{manual['date']}，37 分钟；"
                 f"本人修改为 41 分钟后已删除，后端已确认记录不存在。"
             )
-        except Exception as exc:  # noqa: BLE001 - add the active browser step to Playwright failures
+        except Exception as exc:
             raise RuntimeError(f"步骤“{stage}”失败：{exc}") from exc
         finally:
             await context.close()
