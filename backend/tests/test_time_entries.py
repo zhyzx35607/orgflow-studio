@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import sys
 from pathlib import Path
 
@@ -56,6 +58,56 @@ def test_week_records_filter_by_date_and_member_with_workspace_scope(
         params={"actorId": "mem_gu"},
     )
     assert denied.status_code == 403
+
+
+def test_report_groups_actual_time_and_exports_matching_csv(
+    time_app: tuple[TestClient, Path],
+) -> None:
+    client, _ = time_app
+    params = {
+        "actorId": "mem_lin",
+        "projectId": "meeting_seed_nebula",
+        "startDate": "2026-12-07",
+        "endDate": "2026-12-08",
+    }
+    report = client.get("/api/workspaces/ws_nebula/time-entries/report", params=params)
+    assert report.status_code == 200
+    payload = report.json()
+    assert payload["totalRecords"] == 2
+    assert payload["totalMinutes"] == 95
+    assert [
+        (row["projectId"], row["memberId"], row["taskId"], row["recordCount"], row["durationMinutes"])
+        for row in payload["groups"]
+    ] == [
+        ("meeting_seed_nebula", "mem_zhou", "project_task_seed_nebula", 1, 40),
+        ("meeting_seed_nebula", "mem_lin", "project_task_seed_nebula", 1, 55),
+    ]
+
+    filtered = client.get(
+        "/api/workspaces/ws_nebula/time-entries/report",
+        params={**params, "memberId": "mem_lin"},
+    )
+    assert filtered.status_code == 200
+    assert filtered.json()["totalMinutes"] == 55
+    assert len(filtered.json()["groups"]) == 1
+
+    csv_response = client.get("/api/workspaces/ws_nebula/time-entries/report.csv", params=params)
+    assert csv_response.status_code == 200
+    assert "text/csv" in csv_response.headers["content-type"]
+    rows = list(csv.reader(io.StringIO(csv_response.text.lstrip("\ufeff"))))
+    assert rows[0] == ["项目", "项目ID", "成员", "成员ID", "任务", "任务ID", "记录数", "实际用时（分钟）", "实际用时（小时）"]
+    assert [(row[3], row[5], row[6], row[7]) for row in rows[1:3]] == [
+        ("mem_zhou", "project_task_seed_nebula", "1", "40"),
+        ("mem_lin", "project_task_seed_nebula", "1", "55"),
+    ]
+    assert rows[-1][0] == "合计"
+    assert rows[-1][6:9] == ["2", "95", "1.58"]
+
+    cross_workspace = client.get(
+        "/api/workspaces/ws_nebula/time-entries/report",
+        params={**params, "actorId": "mem_gu"},
+    )
+    assert cross_workspace.status_code == 403
 
 
 def test_timer_manual_entry_personal_edits_and_restart_persistence(

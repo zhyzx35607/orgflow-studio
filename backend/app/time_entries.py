@@ -120,6 +120,7 @@ def list_time_entries(
     member_id: str | None = None,
     start_date: str | None = None,
     end_date: str | None = None,
+    project_id: str | None = None,
 ) -> list[dict[str, Any]]:
     clauses = ["entry.workspace_id = ?"]
     values: list[Any] = [workspace_id]
@@ -132,6 +133,9 @@ def list_time_entries(
     if end_date:
         clauses.append("entry.work_date <= ?")
         values.append(_valid_date(end_date))
+    if project_id:
+        clauses.append("entry.project_id = ?")
+        values.append(project_id)
 
     rows = conn.execute(
         f"""
@@ -155,6 +159,80 @@ def list_time_entries(
         values,
     ).fetchall()
     return [_to_dict(row) for row in rows]
+
+
+def summarize_time_entries(
+    conn: sqlite3.Connection,
+    workspace_id: str,
+    member_id: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    project_id: str | None = None,
+) -> dict[str, Any]:
+    """Summarize completed actual records by project, member, and task."""
+    clauses = ["entry.workspace_id = ?", "entry.status = 'completed'"]
+    values: list[Any] = [workspace_id]
+    if member_id:
+        clauses.append("entry.member_id = ?")
+        values.append(member_id)
+    if start_date:
+        clauses.append("entry.work_date >= ?")
+        values.append(_valid_date(start_date))
+    if end_date:
+        clauses.append("entry.work_date <= ?")
+        values.append(_valid_date(end_date))
+    if project_id:
+        clauses.append("entry.project_id = ?")
+        values.append(project_id)
+
+    rows = conn.execute(
+        f"""
+        SELECT entry.project_id, project.title AS project_name,
+               entry.member_id, member.name AS member_name,
+               entry.task_id, task.title AS task_title,
+               COUNT(*) AS record_count,
+               SUM(entry.duration_minutes) AS duration_minutes
+        FROM time_entries AS entry
+        JOIN meetings AS project
+          ON project.id = entry.project_id AND project.workspace_id = entry.workspace_id
+        JOIN (
+            SELECT id, workspace_id, meeting_id, title FROM project_tasks
+            UNION ALL
+            SELECT id, workspace_id, meeting_id, title FROM meeting_actions
+        ) AS task
+          ON task.id = entry.task_id AND task.workspace_id = entry.workspace_id
+             AND task.meeting_id = entry.project_id
+        JOIN members AS member
+          ON member.id = entry.member_id AND member.workspace_id = entry.workspace_id
+        WHERE {' AND '.join(clauses)}
+        GROUP BY entry.project_id, project.title, entry.member_id, member.name,
+                 entry.task_id, task.title
+        ORDER BY project.title, member.name, task.title, entry.project_id, entry.member_id, entry.task_id
+        """,
+        values,
+    ).fetchall()
+    groups = [
+        {
+            "projectId": row["project_id"],
+            "projectName": row["project_name"],
+            "memberId": row["member_id"],
+            "memberName": row["member_name"],
+            "taskId": row["task_id"],
+            "taskTitle": row["task_title"],
+            "recordCount": row["record_count"],
+            "durationMinutes": row["duration_minutes"],
+        }
+        for row in rows
+    ]
+    return {
+        "startDate": _valid_date(start_date) if start_date else None,
+        "endDate": _valid_date(end_date) if end_date else None,
+        "memberId": member_id,
+        "projectId": project_id,
+        "totalRecords": sum(group["recordCount"] for group in groups),
+        "totalMinutes": sum(group["durationMinutes"] for group in groups),
+        "groups": groups,
+    }
 
 
 def create_manual_time_entry(

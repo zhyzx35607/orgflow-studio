@@ -43,6 +43,7 @@ from .time_entries import (
     list_time_entries,
     start_time_entry,
     stop_time_entry,
+    summarize_time_entries,
     update_time_entry,
 )
 from .workflow_service import (
@@ -763,6 +764,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ws_id: str,
         actor_id: str = Query(alias="actorId"),
         member_id: str | None = Query(default=None, alias="memberId"),
+        project_id: str | None = Query(default=None, alias="projectId"),
         start_date: date | None = Query(default=None, alias="startDate"),
         end_date: date | None = Query(default=None, alias="endDate"),
         db: sqlite3.Connection = Depends(get_conn),
@@ -771,13 +773,88 @@ def create_app(db_path: str | None = None) -> FastAPI:
         get_member_in_workspace(actor_id, ws_id, db)
         if member_id:
             get_member_in_workspace(member_id, ws_id, db)
+        if project_id and not db.execute(
+            "SELECT 1 FROM meetings WHERE id = ? AND workspace_id = ?",
+            (project_id, ws_id),
+        ).fetchone():
+            raise HTTPException(status_code=404, detail="当前工作空间中找不到此项目")
         if start_date and end_date and start_date > end_date:
             raise HTTPException(status_code=422, detail="开始日期须早于或等于结束日期")
         return time_entry_result(lambda: list_time_entries(
             db, ws_id, member_id,
             start_date.isoformat() if start_date else None,
             end_date.isoformat() if end_date else None,
+            project_id,
         ))
+
+    def time_entry_report(
+        ws_id: str,
+        actor_id: str,
+        member_id: str | None,
+        project_id: str | None,
+        start_date: date | None,
+        end_date: date | None,
+        db: sqlite3.Connection,
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(actor_id, ws_id, db)
+        if member_id:
+            get_member_in_workspace(member_id, ws_id, db)
+        if project_id and not db.execute(
+            "SELECT 1 FROM meetings WHERE id = ? AND workspace_id = ?",
+            (project_id, ws_id),
+        ).fetchone():
+            raise HTTPException(status_code=404, detail="当前工作空间中找不到此项目")
+        if start_date and end_date and start_date > end_date:
+            raise HTTPException(status_code=422, detail="开始日期须早于或等于结束日期")
+        return time_entry_result(lambda: summarize_time_entries(
+            db,
+            ws_id,
+            member_id,
+            start_date.isoformat() if start_date else None,
+            end_date.isoformat() if end_date else None,
+            project_id,
+        ))
+
+    @app.get("/api/workspaces/{ws_id}/time-entries/report")
+    def get_time_entry_report(
+        ws_id: str,
+        actor_id: str = Query(alias="actorId"),
+        member_id: str | None = Query(default=None, alias="memberId"),
+        project_id: str | None = Query(default=None, alias="projectId"),
+        start_date: date | None = Query(default=None, alias="startDate"),
+        end_date: date | None = Query(default=None, alias="endDate"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        return time_entry_report(ws_id, actor_id, member_id, project_id, start_date, end_date, db)
+
+    @app.get("/api/workspaces/{ws_id}/time-entries/report.csv")
+    def download_time_entry_report(
+        ws_id: str,
+        actor_id: str = Query(alias="actorId"),
+        member_id: str | None = Query(default=None, alias="memberId"),
+        project_id: str | None = Query(default=None, alias="projectId"),
+        start_date: date | None = Query(default=None, alias="startDate"),
+        end_date: date | None = Query(default=None, alias="endDate"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> Response:
+        report = time_entry_report(ws_id, actor_id, member_id, project_id, start_date, end_date, db)
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(("项目", "项目ID", "成员", "成员ID", "任务", "任务ID", "记录数", "实际用时（分钟）", "实际用时（小时）"))
+        for group in report["groups"]:
+            writer.writerow((
+                group["projectName"], group["projectId"], group["memberName"], group["memberId"],
+                group["taskTitle"], group["taskId"], group["recordCount"], group["durationMinutes"],
+                f'{group["durationMinutes"] / 60:.2f}',
+            ))
+        writer.writerow(("合计", "", "", "", "", "", report["totalRecords"], report["totalMinutes"], f'{report["totalMinutes"] / 60:.2f}'))
+        body = "\ufeff" + output.getvalue()
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="project-time-report.csv"'},
+        )
 
     @app.post("/api/workspaces/{ws_id}/time-entries", status_code=201)
     def add_manual_time_entry(
