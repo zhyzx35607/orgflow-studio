@@ -342,7 +342,7 @@ def project_tasks_for_workspace(
         LEFT JOIN meetings AS meeting
           ON meeting.id = task.meeting_id AND meeting.workspace_id = task.workspace_id
         WHERE task.workspace_id = ?
-        ORDER BY task.created_at, task.id
+        ORDER BY task.task_order, task.created_at, task.id
         """,
         (workspace_id,),
     ).fetchall()
@@ -1232,18 +1232,27 @@ def create_app(db_path: str | None = None) -> FastAPI:
         now = utc_now_iso()
         created_ids = []
         db.execute("BEGIN IMMEDIATE")
-        for title, passage, due_date, assignee in confirmed:
+        current_order = db.execute(
+            """
+            SELECT COALESCE(MAX(task_order), 0)
+            FROM project_tasks
+            WHERE workspace_id = ? AND meeting_id = ?
+            """,
+            (ws_id, meeting_id),
+        ).fetchone()[0]
+        for task_index, (title, passage, due_date, assignee) in enumerate(confirmed, start=1):
             task_id = f"task_{uuid.uuid4().hex[:12]}"
             db.execute(
                 """
                 INSERT INTO project_tasks
                     (id, workspace_id, meeting_id, title, assignee_id, assignee_name,
-                     due_date, start_date, end_date, source_passage, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 'open', ?, ?)
+                     due_date, start_date, end_date, source_passage, task_order,
+                     status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, 'open', ?, ?)
                 """,
                 (
                     task_id, ws_id, meeting_id, title, assignee["id"], assignee["name"],
-                    due_date, passage, now, now,
+                    due_date, passage, current_order + task_index, now, now,
                 ),
             )
             created_ids.append(task_id)
@@ -1426,7 +1435,15 @@ def create_app(db_path: str | None = None) -> FastAPI:
         created_ids = []
         db.execute("BEGIN IMMEDIATE")
         try:
-            for task in tasks:
+            current_order = db.execute(
+                """
+                SELECT COALESCE(MAX(task_order), 0)
+                FROM project_tasks
+                WHERE workspace_id = ? AND meeting_id = ?
+                """,
+                (ws_id, body.projectId),
+            ).fetchone()[0]
+            for task_index, task in enumerate(tasks, start=1):
                 task_id = f"task_{uuid.uuid4().hex[:12]}"
                 db.execute(
                     """
@@ -1440,7 +1457,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                         task_id, ws_id, body.projectId, task["title"], task["assigneeId"],
                         task["assigneeName"], task["dueDate"] or None, task["sourcePassage"],
                         json.dumps(task["checklistItems"], ensure_ascii=False),
-                        task["taskOrder"], now, now,
+                        current_order + task_index, now, now,
                     ),
                 )
                 created_ids.append(task_id)

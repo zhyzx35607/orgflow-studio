@@ -63,12 +63,14 @@ interface ProjectChecklistTemplateStore {
   items: ProjectChecklistTemplate[];
 }
 
-function addDateOffset(date: string, offsetDays: number): string {
+function addDateOffset(date: string, offsetDays: number | null): string {
+  if (offsetDays === null) return '';
   const [year, month, day] = date.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, day + offsetDays)).toISOString().slice(0, 10);
 }
 
-function differenceInDays(startDate: string, endDate: string): number {
+function differenceInDays(startDate: string, endDate: string): number | null {
+  if (!endDate) return null;
   const start = Date.parse(`${startDate}T00:00:00.000Z`);
   const end = Date.parse(`${endDate}T00:00:00.000Z`);
   return Math.round((end - start) / 86_400_000);

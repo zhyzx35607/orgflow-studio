@@ -3,6 +3,7 @@ import { ArrowUpRight, CalendarDays, Check, Clock3, FilePlus2, ListChecks, Save,
 import { defaultGateway } from '../services/gateway';
 import { Meeting, MeetingActionSuggestion, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { TaskTimeEntryPanel } from './TaskTimeEntryPanel';
+import { ProjectChecklistTemplateSelection, ProjectTemplatePicker } from './ProjectTemplatePicker';
 import './MeetingActionsView.css';
 
 interface TimeEntryInput {
@@ -96,6 +97,19 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [newMeetingOpen, setNewMeetingOpen] = useState(false);
   const [newMeetingTitle, setNewMeetingTitle] = useState('');
   const [newMeetingDate, setNewMeetingDate] = useState(today());
+  const [newMeetingTemplateSelection, setNewMeetingTemplateSelection] = useState<ProjectChecklistTemplateSelection | null>(null);
+  const [taskProjectId, setTaskProjectId] = useState('');
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+  const [templateSourceProjectId, setTemplateSourceProjectId] = useState('');
+  const [templateName, setTemplateName] = useState('');
+  const [templateTaskIds, setTemplateTaskIds] = useState<string[]>([]);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState('');
+  const [taskEditTitle, setTaskEditTitle] = useState('');
+  const [taskEditAssigneeId, setTaskEditAssigneeId] = useState('');
+  const [taskEditDescription, setTaskEditDescription] = useState('');
+  const [taskEditChecklist, setTaskEditChecklist] = useState('');
+  const [savingTask, setSavingTask] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -139,6 +153,8 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       setMeetings(nextMeetings);
       setTasks(nextTasks);
       setSelectedMeetingId(nextSelectedId);
+      setTaskProjectId((current) => nextMeetings.some((meeting) => meeting.id === current) ? current : nextSelectedId);
+      setTemplateSourceProjectId((current) => nextMeetings.some((meeting) => meeting.id === current) ? current : nextSelectedId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -226,6 +242,14 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const createMeeting = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!newMeetingTitle.trim()) return;
+    if (newMeetingTemplateSelection?.tasks.some((task) => !task.title.trim() || !task.assigneeId)) {
+      setError('请先在模板预览中填写任务名称并为每项任务选择负责人。');
+      return;
+    }
+    if (newMeetingTemplateSelection && newMeetingTemplateSelection.projectStartDate !== newMeetingDate) {
+      setError('项目开始日期已更改，请等待模板预览更新后再创建。');
+      return;
+    }
     setError('');
     try {
       const created = await defaultGateway.createMeeting(workspaceId, {
@@ -238,9 +262,26 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       setSelectedMeetingId(created.id);
       setNewMeetingTitle('');
       setNewMeetingDate(today());
+      setNewMeetingTemplateSelection(null);
       setNewMeetingOpen(false);
       setPage('meetings');
-      setNotice('会议纪要已创建，请粘贴标题和正文。');
+      if (newMeetingTemplateSelection?.tasks.length) {
+        const createdTasks = await defaultGateway.applyProjectChecklistTemplate(
+          workspaceId,
+          currentActor.id,
+          created.id,
+          newMeetingTemplateSelection.templateId,
+          created.meetingDate,
+          newMeetingTemplateSelection.tasks.map(({ id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays }) => ({
+            id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays,
+          })),
+        );
+        setTasks((current) => [...createdTasks, ...current]);
+        setCreatedResults(createdTasks);
+        setNotice(`项目已创建，并从模板生成 ${createdTasks.length} 项任务。`);
+      } else {
+        setNotice('项目已创建，请粘贴标题和正文。');
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -398,7 +439,82 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     }
   };
 
-  const visibleTasks = useMemo(() => tasks, [tasks]);
+  const saveTemplate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!templateName.trim() || !templateSourceProjectId || !templateTaskIds.length || savingTemplate) return;
+    setSavingTemplate(true);
+    setError('');
+    setNotice('');
+    try {
+      const saved = await defaultGateway.saveProjectChecklistTemplate(
+        workspaceId, currentActor.id, templateName.trim(), templateSourceProjectId, templateTaskIds,
+      );
+      setTemplateName('');
+      setTemplateTaskIds([]);
+      setSaveTemplateOpen(false);
+      setNotice(`模板“${saved.name}”已保存，共 ${saved.taskCount ?? saved.tasks?.length ?? templateTaskIds.length} 项任务。`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  const startTaskEdit = (task: ProjectTask) => {
+    setEditingTaskId(task.id);
+    setTaskEditTitle(task.title);
+    setTaskEditAssigneeId(task.assigneeId);
+    setTaskEditDescription(task.sourcePassage);
+    setTaskEditChecklist((task.checklistItems ?? []).join('\n'));
+    setError('');
+    setNotice('');
+  };
+
+  const saveTaskEdits = async (task: ProjectTask) => {
+    if (!taskEditTitle.trim() || !taskEditAssigneeId || savingTask) return;
+    setSavingTask(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await defaultGateway.updateProjectTask(workspaceId, task.id, currentActor.id, {
+        title: taskEditTitle.trim(),
+        assigneeId: taskEditAssigneeId,
+        sourcePassage: taskEditDescription,
+        checklistItems: taskEditChecklist.split('\n').map((item) => item.trim()).filter(Boolean),
+      });
+      setTasks((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
+      setCreatedResults((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
+      setEditingTaskId('');
+      setNotice('任务已保存。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSavingTask(false);
+    }
+  };
+
+  const toggleTaskCompleted = async (task: ProjectTask) => {
+    try {
+      const updated = await defaultGateway.updateProjectTask(workspaceId, task.id, currentActor.id, {
+        status: task.status === 'completed' ? 'open' : 'completed',
+      });
+      setTasks((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
+      setCreatedResults((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
+      setNotice(updated.status === 'completed' ? '任务已完成。' : '任务已重新打开。');
+      setError('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const selectedTaskProject = meetings.find((meeting) => meeting.id === taskProjectId);
+  const templateSourceTasks = tasks
+    .filter((task) => task.meetingId === templateSourceProjectId)
+    .sort((left, right) => (left.taskOrder ?? 0) - (right.taskOrder ?? 0));
+  const visibleTasks = useMemo(
+    () => tasks.filter((task) => !taskProjectId || task.meetingId === taskProjectId),
+    [taskProjectId, tasks],
+  );
 
   return (
     <section className="meeting-actions-view">
@@ -426,15 +542,23 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
           <aside className="panel meeting-list-panel">
             <div className="panel-header">
               <h3>会议纪要</h3>
-              <button type="button" className="icon-btn" title="新建会议纪要" aria-label="新建会议纪要" onClick={() => setNewMeetingOpen((open) => !open)}>
+              <button type="button" className="icon-btn" title="新建项目" aria-label="新建项目" onClick={() => setNewMeetingOpen((open) => !open)}>
                 <FilePlus2 size={17} />
               </button>
             </div>
             {newMeetingOpen && (
               <form className="meeting-create-form" onSubmit={createMeeting}>
-                <label>新纪要标题<input aria-label="新纪要标题" type="text" value={newMeetingTitle} onChange={(event) => setNewMeetingTitle(event.target.value)} required /></label>
-                <label>会议日期<input aria-label="新纪要日期" type="date" value={newMeetingDate} onChange={(event) => setNewMeetingDate(event.target.value)} required /></label>
-                <button type="submit" className="btn btn-primary">创建会议纪要</button>
+                <label>新项目名称<input aria-label="新项目名称" type="text" value={newMeetingTitle} onChange={(event) => setNewMeetingTitle(event.target.value)} required /></label>
+                <label>项目开始日<input aria-label="项目开始日" type="date" value={newMeetingDate} onChange={(event) => setNewMeetingDate(event.target.value)} required /></label>
+                <ProjectTemplatePicker
+                  workspaceId={workspaceId}
+                  projectStartDate={newMeetingDate}
+                  actorId={currentActor.id}
+                  members={members}
+                  value={newMeetingTemplateSelection}
+                  onChange={setNewMeetingTemplateSelection}
+                />
+                <button type="submit" className="btn btn-primary">创建项目</button>
               </form>
             )}
             {meetings.map((meeting) => (
@@ -574,18 +698,89 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       ) : (
         <section className="panel meeting-task-list">
           <div className="panel-header">
-            <div><h3>项目任务列表</h3><span className="muted">当前空间共 {visibleTasks.length} 项任务；会议行动项保留关联纪要和原文。</span></div>
-            <button type="button" className="btn btn-outline" onClick={() => void refreshData()} disabled={loading}>刷新列表</button>
+            <div><h3>项目任务列表</h3><span className="muted">当前项目共 {visibleTasks.length} 项任务。</span></div>
+            <div className="meeting-task-list-tools">
+              <label>当前项目
+                <select aria-label="筛选项目" value={taskProjectId} onChange={(event) => setTaskProjectId(event.target.value)}>
+                  {meetings.map((meeting) => <option key={meeting.id} value={meeting.id}>{meeting.title}</option>)}
+                </select>
+              </label>
+              <button type="button" className="btn btn-outline" onClick={() => void refreshData()} disabled={loading}>刷新列表</button>
+            </div>
           </div>
+          <div className="meeting-task-template-tools">
+            <ProjectTemplatePicker
+              workspaceId={workspaceId}
+              projectId={taskProjectId || undefined}
+              projectStartDate={selectedTaskProject?.meetingDate ?? ''}
+              actorId={currentActor.id}
+              members={members}
+              onApplied={(created) => {
+                setTasks((current) => [...created, ...current]);
+                setCreatedResults(created);
+                setNotice(`已创建 ${created.length} 项任务，可在下方任务列表中编辑。`);
+              }}
+            />
+            <button type="button" className="btn btn-outline" onClick={() => {
+              setSaveTemplateOpen((open) => !open);
+              setTemplateSourceProjectId(taskProjectId);
+              setTemplateTaskIds([]);
+              setError('');
+              setNotice('');
+            }}>
+              {saveTemplateOpen ? '取消保存模板' : '保存所选任务为模板'}
+            </button>
+          </div>
+          {saveTemplateOpen && <form className="meeting-save-template" onSubmit={saveTemplate}>
+            <div className="meeting-save-template-fields">
+              <label>来源项目
+                <select aria-label="来源项目" value={templateSourceProjectId} onChange={(event) => {
+                  setTemplateSourceProjectId(event.target.value);
+                  setTemplateTaskIds([]);
+                }}>
+                  {meetings.map((meeting) => <option key={meeting.id} value={meeting.id}>{meeting.title}</option>)}
+                </select>
+              </label>
+              <label>模板名称
+                <input aria-label="模板名称" value={templateName} onChange={(event) => setTemplateName(event.target.value)} placeholder="例如：活动筹备" required />
+              </label>
+            </div>
+            <p className="muted">勾选要保存的任务；任务说明、检查项和顺序会保留，完成状态与讨论不会带入模板。</p>
+            <div className="meeting-save-template-tasks">
+              {templateSourceTasks.map((task, index) => <label key={task.id}>
+                <input
+                  type="checkbox"
+                  aria-label={`选择任务 ${index + 1}`}
+                  checked={templateTaskIds.includes(task.id)}
+                  onChange={(event) => setTemplateTaskIds((current) => event.target.checked
+                    ? [...current, task.id]
+                    : current.filter((id) => id !== task.id))}
+                />
+                <span>{task.title}<small>{task.assigneeName} · {task.dueDate}</small></span>
+              </label>)}
+              {!templateSourceTasks.length && <span className="muted">来源项目还没有任务。</span>}
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={!templateName.trim() || !templateTaskIds.length || savingTemplate}>
+              {savingTemplate ? '正在保存…' : '保存模板'}
+            </button>
+          </form>}
           {visibleTasks.length ? visibleTasks.map((task) => (
             <article className="meeting-task-row" key={task.id} id={`project-task-${task.id}`} data-testid="project-task">
               <div className="meeting-task-copy">
                 <a className="meeting-task-title" href={`#project-task-${task.id}`} onClick={() => setFocusedTaskId(task.id)}>{task.title}</a>
-                <div className="muted">负责人：{task.assigneeName} · 截止日期：{task.dueDate} · 任务排期：{task.startDate && task.endDate ? `${task.startDate} 至 ${task.endDate}` : '未安排'} · 状态：{task.status === 'open' ? '进行中' : '已完成'}</div>
+                <div className="muted">负责人：{task.assigneeName} · 截止日期：{task.dueDate || '未设置'} · 任务排期：{task.startDate && task.endDate ? `${task.startDate} 至 ${task.endDate}` : '未安排'} · 状态：{task.status === 'open' ? '进行中' : '已完成'}</div>
                 <div className="muted">会议纪要：{task.meetingTitle}</div>
-                <blockquote className="meeting-source-passage">{task.sourcePassage}</blockquote>
+                {task.sourcePassage && <blockquote className="meeting-source-passage">{task.sourcePassage}</blockquote>}
+                {!!task.checklistItems?.length && <div className="meeting-task-checklist"><strong>检查项</strong><ul>{task.checklistItems.map((item, index) => <li key={`${task.id}-check-${index}`}>{item}</li>)}</ul></div>}
               </div>
               <div className="meeting-task-actions">
+                <button type="button" className="btn btn-outline" aria-expanded={editingTaskId === task.id}
+                  onClick={() => editingTaskId === task.id ? setEditingTaskId('') : startTaskEdit(task)}>
+                  {editingTaskId === task.id ? '取消编辑' : '编辑任务'}
+                </button>
+                <button type="button" className="btn btn-outline" onClick={() => void toggleTaskCompleted(task)}>
+                  {task.status === 'completed' ? '重新打开任务' : '标记为已完成'}
+                </button>
                 <button type="button" className="btn btn-outline" aria-expanded={scheduleEditorTaskId === task.id}
                   aria-controls={`task-schedule-${task.id}`} onClick={() => toggleScheduleEditor(task)}>
                   {canEditTaskSchedule ? '调整任务日期' : '查看排期'}
@@ -596,6 +791,29 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                 </button>
                 <button type="button" className="btn btn-outline" onClick={() => openTaskSource(task)}>查看纪要原文</button>
               </div>
+              {editingTaskId === task.id && <form className="meeting-task-edit" onSubmit={(event) => {
+                event.preventDefault();
+                void saveTaskEdits(task);
+              }}>
+                <label>任务名称
+                  <input aria-label="任务名称" value={taskEditTitle} onChange={(event) => setTaskEditTitle(event.target.value)} required />
+                </label>
+                <label>任务负责人
+                  <select aria-label="任务负责人" value={taskEditAssigneeId} onChange={(event) => setTaskEditAssigneeId(event.target.value)} required>
+                    <option value="">请选择负责人</option>
+                    {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+                  </select>
+                </label>
+                <label>任务说明
+                  <textarea aria-label="任务说明" value={taskEditDescription} onChange={(event) => setTaskEditDescription(event.target.value)} rows={3} />
+                </label>
+                <label>检查项
+                  <textarea aria-label="检查项" value={taskEditChecklist} onChange={(event) => setTaskEditChecklist(event.target.value)} rows={3} placeholder="每行一项" />
+                </label>
+                <button type="submit" className="btn btn-primary" disabled={!taskEditTitle.trim() || !taskEditAssigneeId || savingTask}>
+                  {savingTask ? '正在保存…' : '保存任务'}
+                </button>
+              </form>}
               {scheduleEditorTaskId === task.id && <form className="meeting-task-schedule" id={`task-schedule-${task.id}`} onSubmit={(event) => {
                 event.preventDefault();
                 void saveTaskSchedule(task);

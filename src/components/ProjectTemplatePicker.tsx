@@ -10,7 +10,7 @@ export interface ProjectChecklistTemplateDraftTask {
   sourcePassage: string;
   checklistItems: string[];
   assigneeId: string;
-  dueDateOffsetDays: number;
+  dueDateOffsetDays: number | null;
 }
 
 export interface ProjectChecklistTemplateSelection {
@@ -100,7 +100,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
         sourcePassage: task.sourcePassage,
         checklistItems: [...task.checklistItems],
         assigneeId: members.some((member) => member.id === task.assigneeId) ? task.assigneeId : '',
-        dueDateOffsetDays: task.dueDateOffsetDays ?? 0,
+        dueDateOffsetDays: task.dueDateOffsetDays ?? null,
       }));
     if (!tasksToPreview.length || tasksToPreview.some((task) => !task.id)) {
       setError('模板任务数据不完整，暂时无法生成预览。');
@@ -129,7 +129,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
             sourcePassage: task.sourcePassage,
             checklistItems: [...task.checklistItems],
             assigneeId: members.some((member) => member.id === task.assigneeId) ? task.assigneeId : '',
-            dueDateOffsetDays: task.dueDateOffsetDays ?? 0,
+            dueDateOffsetDays: task.dueDateOffsetDays ?? null,
           })),
         };
         publishSelection(next);
@@ -217,8 +217,8 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
                 </label>
                 <label>截止日期（项目开始后天数）
                   <div className="project-template-due-editor">
-                    <input aria-label={`截止日期偏移 ${index + 1}`} type="number" step="1" value={task.dueDateOffsetDays} onChange={(event) => updateTask(index, { dueDateOffsetDays: Number.parseInt(event.target.value, 10) || 0 })} />
-                    <span>天 · {addDays(projectStartDate, task.dueDateOffsetDays)}</span>
+                    <input aria-label={`截止日期偏移 ${index + 1}`} type="number" step="1" value={task.dueDateOffsetDays ?? ''} onChange={(event) => updateTask(index, { dueDateOffsetDays: event.target.value === '' ? null : Number.parseInt(event.target.value, 10) || 0 })} />
+                    <span>{task.dueDateOffsetDays === null ? '无截止日期' : `天 · ${addDays(projectStartDate, task.dueDateOffsetDays)}`}</span>
                   </div>
                 </label>
                 {task.sourcePassage && <p className="project-template-task-description"><strong>任务说明</strong>{task.sourcePassage}</p>}

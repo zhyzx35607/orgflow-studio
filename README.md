@@ -149,7 +149,7 @@ ORGFLOW_URL=http://127.0.0.1:8000 python -m orgflow_studio.meeting_actions.smoke
 
 ## 自动化验证
 
-持续集成检查前端测试、类型检查、生产构建、后端测试和代码风格，并运行休假、团队目录、会议时间建议等浏览器冒烟流程。与 CI 对应的主要命令如下：
+GitHub Actions 除前端测试、类型检查、生产构建、后端测试和代码风格外，也会在 Chromium 中运行项目时间线与清单模板冒烟。主要检查命令如下：
 
 ```bash
 npm ci
@@ -158,10 +158,10 @@ npx tsc --noEmit -p tsconfig.app.json
 npm run build
 
 python -m pip install -r backend/requirements.txt
-python -m pip install -r examples/team_time_off/requirements.txt
-python -m pip install -r examples/meeting_finder/requirements.txt
+python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
+python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_checklist_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
@@ -169,9 +169,11 @@ python examples/team_time_off/smoke.py
 python -m orgflow_studio.team_directory.smoke
 python scripts/smoke-meeting-finder.py
 python -m orgflow_studio.time_entries.smoke
+python -m orgflow_studio.task_timeline.smoke
+python scripts/smoke_project_checklist_templates.py
 ```
 
-浏览器冒烟需要安装 Playwright 和 Chromium。Python 环境可放在 `.tmp/venv`，浏览器缓存可放在 `.tmp/playwright-browsers`。
+浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境可放在 `$TMPDIR/venv`，浏览器缓存可放在 `.tmp/playwright-browsers`。会议行动项的 CI 冒烟会重启 FastAPI 后再次验证持久化；浏览器流程使用临时数据库和本地前端服务。
 
 ## 项目结构
 

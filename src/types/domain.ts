@@ -342,7 +342,7 @@ export interface ProjectChecklistTemplateTask {
   checklistItems: string[];
   assigneeId: string;
   assigneeName?: string;
-  dueDateOffsetDays: number;
+  dueDateOffsetDays: number | null;
   dueDate?: string;
   taskOrder: number;
 }
