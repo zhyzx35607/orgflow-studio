@@ -460,6 +460,7 @@ export const App: React.FC = () => {
             workspaceId={currentWorkspaceId}
             members={snapshot.members}
             currentActor={currentActor}
+            canEditTaskSchedule={canEditTaskSchedule}
             initialFocusedTaskId={originalTaskFocusId}
             timeEntries={timeEntryData.entries}
             onStartTimeEntry={async (taskId) => {

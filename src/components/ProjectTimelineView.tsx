@@ -13,8 +13,6 @@ interface ProjectTimelineViewProps {
 
 type TimelinePeriod = 'two-weeks' | 'month';
 
-const today = () => new Date().toISOString().slice(0, 10);
-
 function dateFromString(value: string): Date {
   const [year, month, day] = value.split('-').map(Number);
   return new Date(year, month - 1, day);
@@ -23,6 +21,8 @@ function dateFromString(value: string): Date {
 function dateString(value: Date): string {
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
 }
+
+const today = () => dateString(new Date());
 
 function addDays(value: string, count: number): string {
   const next = dateFromString(value);

@@ -122,7 +122,7 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
         "周牧野复核上线清单。",
         "许星河归档验收记录。",
     ]
-    today = await page.evaluate("() => new Date().toISOString().slice(0, 10)")
+    today = await page.evaluate("() => { const value = new Date(); return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`; }")
     due_date = plus_days(today, 20)
 
     await page.get_by_role("button", name="会议纪要行动项").click()
@@ -186,6 +186,23 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     await detail.get_by_role("button", name="保存日期").click()
     await page.get_by_role("status").filter(has_text="任务排期已保存").wait_for()
 
+    # 再安排第二条任务，确认恰有一条任务留在未排期侧栏。
+    second_unscheduled = unscheduled.filter(has_text=task_titles[1])
+    await second_unscheduled.click()
+    second_detail = page.get_by_role("region", name="任务详情")
+    second_start = plus_days(today, 2)
+    second_end = plus_days(today, 3)
+    await second_detail.get_by_label("排期开始日期").fill(second_start)
+    await second_detail.get_by_label("排期结束日期").fill(second_end)
+    await second_detail.get_by_role("button", name="保存日期").click()
+    await page.get_by_role("status").filter(has_text="任务排期已保存").wait_for()
+    if await unscheduled.count() != 1 or task_titles[2] not in await unscheduled.first.inner_text():
+        raise RuntimeError("安排两条任务后，未排期侧栏应只保留第三条任务。")
+    second_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[1])
+    await second_bar.wait_for()
+    if f"{second_start} 至 {second_end}" not in (await second_bar.get_attribute("aria-label") or ""):
+        raise RuntimeError("第二条已排期任务没有按日期显示在时间线上。")
+
     # 将任务条跨日拖动，保持原有跨度。
     dragged_start = plus_days(today, 4)
     bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
@@ -237,6 +254,31 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     original_text = await original_row.inner_text()
     if f"任务排期：{final_start} 至 {final_end}" not in original_text:
         raise RuntimeError("原项目任务详情没有显示相同的排期日期。")
+    await original_row.get_by_role("button", name="调整任务日期").click()
+    original_schedule = original_row.locator(".meeting-task-schedule")
+    original_final_start = plus_days(today, 9)
+    original_final_end = plus_days(today, 11)
+    await original_schedule.get_by_label(f"开始日期 {task_titles[0]}").fill(original_final_start)
+    await original_schedule.get_by_label(f"结束日期 {task_titles[0]}").fill(original_final_end)
+    await original_schedule.get_by_role("button", name="保存排期").click()
+    await page.get_by_role("status").filter(has_text="任务排期已保存").wait_for()
+    if f"任务排期：{original_final_start} 至 {original_final_end}" not in await original_row.inner_text():
+        raise RuntimeError("原项目任务日期表单保存后未显示新日期。")
+
+    await page.get_by_role("button", name="项目时间线").click()
+    await page.get_by_label("按项目筛选").locator(f'option[value="{meeting_id}"]').wait_for(state="attached")
+    await page.get_by_label("按项目筛选").select_option(meeting_id)
+    final_original_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
+    await final_original_bar.wait_for()
+    if f"{original_final_start} 至 {original_final_end}" not in (await final_original_bar.get_attribute("aria-label") or ""):
+        raise RuntimeError("原任务表单保存后的日期没有同步到项目时间线。")
+    final_original_task = next(
+        task for task in api_request(api_url, task_path) if task["id"] == task_ids[0]
+    )
+    if (final_original_task["startDate"], final_original_task["endDate"]) != (
+        original_final_start, original_final_end,
+    ):
+        raise RuntimeError("原任务详情保存后的日期没有持久化到后端。")
 
     # 只读成员既看不到可编辑日期表单，API 也拒绝保存日期。
     await page.locator('.ctx-select select[aria-label="当前成员"]').select_option("mem_xu")
@@ -264,10 +306,12 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
         raise RuntimeError("只读成员的后端日期保存请求未被拒绝。")
     latest = api_request(api_url, task_path)
     latest_task = next(task for task in latest if task["id"] == task_ids[0])
-    if (latest_task["startDate"], latest_task["endDate"]) != (final_start, final_end):
+    if (latest_task["startDate"], latest_task["endDate"]) != (
+        original_final_start, original_final_end,
+    ):
         raise RuntimeError("只读成员的请求意外改变了任务日期。")
 
-    print("已验证纪要手工建任务、未排期列表、负责人筛选、任务条跨日拖动、详情改期、刷新持久化及只读权限。")
+    print("已验证纪要手工建三条任务、两条排期及一条未排期、负责人筛选、任务条跨日拖动、原任务日期表单改期、刷新持久化及只读权限。")
 
 
 def main() -> int:

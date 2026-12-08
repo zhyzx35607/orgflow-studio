@@ -48,6 +48,16 @@ def test_project_task_schedule_persists_and_uses_existing_edit_permission(tmp_pa
             json={"actorId": "mem_xu", "startDate": "2026-12-11", "endDate": "2026-12-12"},
         )
         assert denied.status_code == 403
+        missing_actor = client.patch(
+            f"/api/workspaces/ws_nebula/tasks/{task['id']}",
+            json={"actorId": "", "startDate": "2026-12-11", "endDate": "2026-12-12"},
+        )
+        assert missing_actor.status_code == 403
+        partial = client.patch(
+            f"/api/workspaces/ws_nebula/tasks/{task['id']}",
+            json={"actorId": "mem_lin", "startDate": "2026-12-11", "endDate": None},
+        )
+        assert partial.status_code == 422
         invalid = client.patch(
             f"/api/workspaces/ws_nebula/tasks/{task['id']}",
             json={"actorId": "mem_lin", "startDate": "2026-12-13", "endDate": "2026-12-12"},
@@ -55,7 +65,8 @@ def test_project_task_schedule_persists_and_uses_existing_edit_permission(tmp_pa
         assert invalid.status_code == 422
 
     with TestClient(create_app(str(db_path))) as restarted_client:
-        task = restarted_client.get("/api/workspaces/ws_nebula/tasks").json()[0]
-        assert (task["startDate"], task["endDate"], task["dueDate"]) == (
+        tasks = restarted_client.get("/api/workspaces/ws_nebula/tasks").json()
+        persisted_task = next(item for item in tasks if item["id"] == task["id"])
+        assert (persisted_task["startDate"], persisted_task["endDate"], persisted_task["dueDate"]) == (
             "2026-12-10", "2026-12-12", "2026-12-18"
         )

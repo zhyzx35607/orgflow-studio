@@ -1081,6 +1081,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         db: sqlite3.Connection = Depends(get_conn),
     ) -> dict[str, Any]:
         ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
         verify_permission(body.actorId, ws_id, "schema:edit", db)
         task = db.execute(
             "SELECT id FROM project_tasks WHERE workspace_id = ? AND id = ?",
@@ -1088,6 +1089,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ).fetchone()
         if not task:
             raise HTTPException(status_code=404, detail="在当前工作空间中找不到这条项目任务。")
+        if (body.startDate is None) != (body.endDate is None):
+            raise HTTPException(status_code=422, detail="开始日期和结束日期必须同时填写或同时清空。")
         if body.startDate and body.endDate and body.startDate > body.endDate:
             raise HTTPException(status_code=422, detail="开始日期不能晚于结束日期。")
 

@@ -14,6 +14,10 @@ const addDays = (date: string, days: number) => {
   value.setDate(value.getDate() + days);
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
 };
+const localToday = () => {
+  const value = new Date();
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+};
 
 it('schedules an existing unscheduled project task by dragging, saves exact dates, and renders it read-only without edit permission', async () => {
   defaultGateway.setMode('local');
@@ -21,7 +25,7 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
   const seed = createDefaultSeedBundle();
   const members = seed.members.filter((member) => member.workspaceId === 'ws_nebula');
   const currentActor = members.find((member) => member.id === 'mem_lin')!;
-  const dueDate = addDays(new Date().toISOString().slice(0, 10), 5);
+  const dueDate = addDays(localToday(), 5);
   const created = await defaultGateway.createProjectTasks('ws_nebula', 'meeting_platform_launch_sync', currentActor.id, [
     { title: '待排期任务', assigneeId: 'mem_zhou', dueDate, sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
     { title: '第二条任务', assigneeId: 'mem_lin', dueDate, sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
@@ -35,9 +39,14 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
   />;
   const view = render(editable(true));
   expect(await screen.findByLabelText('未排期任务')).toBeTruthy();
+  // The demo dataset already contains one unscheduled task for this project.
+  expect(screen.getAllByTestId('timeline-unscheduled-task')).toHaveLength(3);
+  fireEvent.change(screen.getByLabelText('按负责人筛选'), { target: { value: 'mem_zhou' } });
   expect(screen.getAllByTestId('timeline-unscheduled-task')).toHaveLength(2);
+  expect(screen.getByText('待排期任务')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('按负责人筛选'), { target: { value: 'all' } });
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const dataTransfer = {
     getData: (format: string) => format === 'text/plain' ? created[0].id : created[0].id,
   };

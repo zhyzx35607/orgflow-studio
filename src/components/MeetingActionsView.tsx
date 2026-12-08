@@ -3,6 +3,7 @@ import { ArrowUpRight, CalendarDays, Check, Clock3, FilePlus2, ListChecks, Save,
 import { defaultGateway } from '../services/gateway';
 import { Meeting, MeetingActionSuggestion, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { TaskTimeEntryPanel } from './TaskTimeEntryPanel';
+import './MeetingActionsView.css';
 
 interface TimeEntryInput {
   taskId: string;
@@ -21,6 +22,7 @@ interface MeetingActionsViewProps {
   workspaceId: string;
   members: WorkspaceMember[];
   currentActor: WorkspaceMember;
+  canEditTaskSchedule: boolean;
   initialFocusedTaskId?: string;
   timeEntries: TimeEntry[];
   onStartTimeEntry(taskId: string): Promise<void>;
@@ -71,6 +73,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   workspaceId,
   members,
   currentActor,
+  canEditTaskSchedule,
   initialFocusedTaskId,
   timeEntries,
   onStartTimeEntry,
@@ -100,6 +103,10 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [createdResults, setCreatedResults] = useState<ProjectTask[]>([]);
   const [focusedTaskId, setFocusedTaskId] = useState('');
   const [expandedTaskId, setExpandedTaskId] = useState('');
+  const [scheduleEditorTaskId, setScheduleEditorTaskId] = useState('');
+  const [scheduleStartDate, setScheduleStartDate] = useState('');
+  const [scheduleEndDate, setScheduleEndDate] = useState('');
+  const [scheduleSaving, setScheduleSaving] = useState(false);
   const [sourceToFocus, setSourceToFocus] = useState<{ meetingId: string; passage: string } | null>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const selectedMeetingRef = useRef('');
@@ -347,6 +354,50 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     setSourceToFocus({ meetingId: task.meetingId, passage: task.sourcePassage });
   };
 
+  const toggleScheduleEditor = (task: ProjectTask) => {
+    if (scheduleEditorTaskId === task.id) {
+      setScheduleEditorTaskId('');
+      return;
+    }
+    setScheduleEditorTaskId(task.id);
+    setScheduleStartDate(task.startDate ?? '');
+    setScheduleEndDate(task.endDate ?? '');
+    setError('');
+    setNotice('');
+  };
+
+  const saveTaskSchedule = async (task: ProjectTask) => {
+    if (!canEditTaskSchedule || scheduleSaving) return;
+    if (Boolean(scheduleStartDate) !== Boolean(scheduleEndDate)) {
+      setError('请同时填写开始日期和结束日期，或同时清空。');
+      return;
+    }
+    if (scheduleStartDate && scheduleEndDate && scheduleStartDate > scheduleEndDate) {
+      setError('结束日期不能早于开始日期。');
+      return;
+    }
+
+    setScheduleSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await defaultGateway.updateProjectTaskSchedule(
+        workspaceId,
+        task.id,
+        currentActor.id,
+        scheduleStartDate || null,
+        scheduleEndDate || null,
+      );
+      setTasks((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
+      setCreatedResults((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
+      setNotice('任务排期已保存。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setScheduleSaving(false);
+    }
+  };
+
   const visibleTasks = useMemo(() => tasks, [tasks]);
 
   return (
@@ -535,12 +586,40 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                 <blockquote className="meeting-source-passage">{task.sourcePassage}</blockquote>
               </div>
               <div className="meeting-task-actions">
+                <button type="button" className="btn btn-outline" aria-expanded={scheduleEditorTaskId === task.id}
+                  aria-controls={`task-schedule-${task.id}`} onClick={() => toggleScheduleEditor(task)}>
+                  {canEditTaskSchedule ? '调整任务日期' : '查看排期'}
+                </button>
                 <button type="button" className="btn btn-outline" aria-expanded={expandedTaskId === task.id}
                   aria-controls={`task-time-${task.id}`} onClick={() => setExpandedTaskId((id) => id === task.id ? '' : task.id)}>
                   <Clock3 size={14} /> {expandedTaskId === task.id ? '收起实际用时' : '记录实际用时'}
                 </button>
                 <button type="button" className="btn btn-outline" onClick={() => openTaskSource(task)}>查看纪要原文</button>
               </div>
+              {scheduleEditorTaskId === task.id && <form className="meeting-task-schedule" id={`task-schedule-${task.id}`} onSubmit={(event) => {
+                event.preventDefault();
+                void saveTaskSchedule(task);
+              }}>
+                <div className="meeting-task-schedule-fields">
+                  <label>开始日期
+                    <input aria-label={`开始日期 ${task.title}`} type="date" value={scheduleStartDate} disabled={!canEditTaskSchedule}
+                      onChange={(event) => setScheduleStartDate(event.target.value)} />
+                  </label>
+                  <label>结束日期
+                    <input aria-label={`结束日期 ${task.title}`} type="date" value={scheduleEndDate} disabled={!canEditTaskSchedule}
+                      onChange={(event) => setScheduleEndDate(event.target.value)} />
+                  </label>
+                </div>
+                {canEditTaskSchedule ? <div className="meeting-task-schedule-actions">
+                  <button type="submit" className="btn btn-primary" disabled={scheduleSaving}>
+                    {scheduleSaving ? '正在保存…' : '保存排期'}
+                  </button>
+                  <button type="button" className="btn btn-outline" disabled={scheduleSaving || (!scheduleStartDate && !scheduleEndDate)}
+                    onClick={() => { setScheduleStartDate(''); setScheduleEndDate(''); }}>
+                    清除日期
+                  </button>
+                </div> : <p className="muted">当前账号仅有查看权限，无法调整任务日期。</p>}
+              </form>}
               {expandedTaskId === task.id && <div className="meeting-task-time" id={`task-time-${task.id}`}>
                 <TaskTimeEntryPanel
                   workspaceId={workspaceId}
