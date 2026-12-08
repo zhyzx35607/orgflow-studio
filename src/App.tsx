@@ -54,7 +54,6 @@ const directoryWorkspaceFromHash = () => {
   return match?.[1] ?? null;
 };
 
-const GATEWAY_MODE_KEY = 'orgflow_studio_gateway_mode';
 const ACTIVE_ACTOR_KEY = 'orgflow_studio_active_actor';
 
 export const App: React.FC = () => {
@@ -139,7 +138,7 @@ export const App: React.FC = () => {
       if (!reachable && defaultGateway.getMode() === 'fastapi') {
         defaultGateway.setMode('local');
         setGatewayMode('local');
-        window.localStorage.setItem(GATEWAY_MODE_KEY, 'local');
+        storeGatewayMode('local');
       }
       await refreshWorkspace(currentWorkspaceId);
     })();
@@ -177,7 +176,6 @@ export const App: React.FC = () => {
       }
     }
     defaultGateway.setMode(nextMode);
-    window.localStorage.setItem(GATEWAY_MODE_KEY, nextMode);
     setGatewayMode(nextMode);
     storeGatewayMode(nextMode);
     await refreshWorkspace(currentWorkspaceId);
@@ -185,7 +183,6 @@ export const App: React.FC = () => {
 
   const handleResetDemo = async () => {
     defaultGateway.setMode('local');
-    window.localStorage.setItem(GATEWAY_MODE_KEY, 'local');
     setGatewayMode('local');
     storeGatewayMode('local');
     defaultGateway.resetLocalDemoData();

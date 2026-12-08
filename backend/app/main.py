@@ -728,6 +728,21 @@ def create_app(db_path: str | None = None) -> FastAPI:
             "actions": meeting_actions_for_meeting(ws_id, meeting_id, db),
         }
 
+    def project_tasks_for_workspace(ws_id: str, db: sqlite3.Connection) -> list[dict[str, Any]]:
+        rows = db.execute(
+            """
+            SELECT tasks.*, meetings.title AS meeting_title
+            FROM project_tasks AS tasks
+            JOIN meetings ON meetings.id = tasks.meeting_id
+                AND meetings.workspace_id = tasks.workspace_id
+            WHERE tasks.workspace_id = ?
+            ORDER BY CASE tasks.status WHEN 'open' THEN 0 ELSE 1 END,
+                tasks.due_date, tasks.created_at
+            """,
+            (ws_id,),
+        ).fetchall()
+        return [project_task_from_row(row) for row in rows]
+
     def time_entry_result(action: Any) -> Any:
         try:
             return action()

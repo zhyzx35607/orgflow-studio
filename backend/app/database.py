@@ -173,6 +173,20 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             completed_at TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS project_tasks (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            meeting_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            assignee_id TEXT NOT NULL,
+            assignee_name TEXT NOT NULL,
+            due_date TEXT NOT NULL,
+            source_passage TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS time_entries (
             id TEXT PRIMARY KEY,
             workspace_id TEXT NOT NULL,
