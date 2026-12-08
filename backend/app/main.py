@@ -10,6 +10,7 @@ import csv
 import io
 import json
 import os
+import re
 import sqlite3
 import threading
 import uuid
@@ -54,6 +55,12 @@ from .workflow_service import (
     utc_now_iso,
 )
 from .workflow_verifier import verify_workflow
+
+
+def _safe_csv_text(value: str) -> str:
+    if re.match(r"^[\x00-\x20]*[=+\-@]", value):
+        return f"'{value}"
+    return value
 
 
 class SubmitTicketPayload(BaseModel):
@@ -844,8 +851,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
         writer.writerow(("项目", "项目ID", "成员", "成员ID", "任务", "任务ID", "记录数", "实际用时（分钟）", "实际用时（小时）"))
         for group in report["groups"]:
             writer.writerow((
-                group["projectName"], group["projectId"], group["memberName"], group["memberId"],
-                group["taskTitle"], group["taskId"], group["recordCount"], group["durationMinutes"],
+                _safe_csv_text(group["projectName"]), _safe_csv_text(group["projectId"]),
+                _safe_csv_text(group["memberName"]), _safe_csv_text(group["memberId"]),
+                _safe_csv_text(group["taskTitle"]), _safe_csv_text(group["taskId"]),
+                group["recordCount"], group["durationMinutes"],
                 f'{group["durationMinutes"] / 60:.2f}',
             ))
         writer.writerow(("合计", "", "", "", "", "", report["totalRecords"], report["totalMinutes"], f'{report["totalMinutes"] / 60:.2f}'))

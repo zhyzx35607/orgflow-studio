@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -63,7 +64,12 @@ def test_week_records_filter_by_date_and_member_with_workspace_scope(
 def test_report_groups_actual_time_and_exports_matching_csv(
     time_app: tuple[TestClient, Path],
 ) -> None:
-    client, _ = time_app
+    client, db_path = time_app
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "UPDATE project_tasks SET title = ? WHERE id = ?",
+            ("=1+1", "project_task_seed_nebula"),
+        )
     params = {
         "actorId": "mem_lin",
         "projectId": "meeting_seed_nebula",
@@ -100,6 +106,7 @@ def test_report_groups_actual_time_and_exports_matching_csv(
         ("mem_zhou", "project_task_seed_nebula", "1", "40"),
         ("mem_lin", "project_task_seed_nebula", "1", "55"),
     ]
+    assert all(row[4] == "'=1+1" for row in rows[1:3])
     assert rows[-1][0] == "合计"
     assert rows[-1][6:9] == ["2", "95", "1.58"]
 
