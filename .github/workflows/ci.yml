@@ -35,7 +35,7 @@ jobs:
           pip install -r backend/requirements.txt
           pip install ruff
       - run: ruff check backend --ignore B008,B023,TRY004,F841
-      - run: ruff check orgflow_studio/time_entries orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py
+      - run: ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py
       - name: Run pytest
         run: pytest backend/tests -v
       - name: Run Meeting Actions persistence and export tests
@@ -130,6 +130,10 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python -m orgflow_studio.time_entries.smoke
+      - name: Exercise project task scheduling in Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
+        run: python -m orgflow_studio.task_timeline.smoke
 
   pages:
     name: Deploy GitHub Pages demo

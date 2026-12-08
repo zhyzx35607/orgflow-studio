@@ -106,9 +106,27 @@ class CreateMeetingActionPayload(BaseModel):
     actorId: str
 
 
+class ConfirmProjectTaskPayload(BaseModel):
+    title: str = Field(min_length=1)
+    assigneeId: str
+    dueDate: date
+    sourcePassage: str = Field(min_length=1)
+
+
+class ConfirmMeetingTasksPayload(BaseModel):
+    actorId: str
+    tasks: list[ConfirmProjectTaskPayload] = Field(min_length=1)
+
+
 class UpdateMeetingActionPayload(BaseModel):
     actorId: str
     status: Literal["open", "completed"]
+
+
+class UpdateProjectTaskSchedulePayload(BaseModel):
+    actorId: str
+    startDate: date | None
+    endDate: date | None
 
 
 class CreateManualTimeEntryPayload(BaseModel):
@@ -188,6 +206,8 @@ def project_task_from_row(row: sqlite3.Row) -> dict[str, Any]:
         "assigneeId": row["assignee_id"],
         "assigneeName": row["assignee_name"],
         "dueDate": row["due_date"],
+        "startDate": row["start_date"],
+        "endDate": row["end_date"],
         "meetingId": row["meeting_id"],
         "meetingTitle": row["meeting_title"],
         "sourcePassage": row["source_passage"],
@@ -195,6 +215,24 @@ def project_task_from_row(row: sqlite3.Row) -> dict[str, Any]:
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
     }
+
+
+def project_tasks_for_workspace(
+    workspace_id: str,
+    db: sqlite3.Connection,
+) -> list[dict[str, Any]]:
+    rows = db.execute(
+        """
+        SELECT task.*, meeting.title AS meeting_title
+        FROM project_tasks AS task
+        LEFT JOIN meetings AS meeting
+          ON meeting.id = task.meeting_id AND meeting.workspace_id = task.workspace_id
+        WHERE task.workspace_id = ?
+        ORDER BY task.created_at, task.id
+        """,
+        (workspace_id,),
+    ).fetchall()
+    return [project_task_from_row(row) for row in rows]
 
 
 def create_app(db_path: str | None = None) -> FastAPI:
@@ -993,8 +1031,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 """
                 INSERT INTO project_tasks
                     (id, workspace_id, meeting_id, title, assignee_id, assignee_name,
-                     due_date, source_passage, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)
+                     due_date, start_date, end_date, source_passage, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 'open', ?, ?)
                 """,
                 (
                     task_id, ws_id, meeting_id, title, assignee["id"], assignee["name"],
@@ -1004,11 +1042,12 @@ def create_app(db_path: str | None = None) -> FastAPI:
             created_ids.append(task_id)
         db.commit()
 
-        created = [
-            task
+        created_by_id = {
+            task["id"]: task
             for task in project_tasks_for_workspace(ws_id, db)
             if task["id"] in created_ids
-        ]
+        }
+        created = [created_by_id[task_id] for task_id in created_ids]
         return {"created": created}
 
     @app.get("/api/workspaces/{ws_id}/tasks")
@@ -1018,6 +1057,44 @@ def create_app(db_path: str | None = None) -> FastAPI:
     ) -> list[dict[str, Any]]:
         ensure_workspace(ws_id, db)
         return project_tasks_for_workspace(ws_id, db)
+
+    @app.patch("/api/workspaces/{ws_id}/tasks/{task_id}")
+    def update_project_task_schedule(
+        ws_id: str,
+        task_id: str,
+        body: UpdateProjectTaskSchedulePayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        verify_permission(body.actorId, ws_id, "schema:edit", db)
+        task = db.execute(
+            "SELECT id FROM project_tasks WHERE workspace_id = ? AND id = ?",
+            (ws_id, task_id),
+        ).fetchone()
+        if not task:
+            raise HTTPException(status_code=404, detail="在当前工作空间中找不到这条项目任务。")
+        if body.startDate and body.endDate and body.startDate > body.endDate:
+            raise HTTPException(status_code=422, detail="开始日期不能晚于结束日期。")
+
+        db.execute(
+            """
+            UPDATE project_tasks
+            SET start_date = ?, end_date = ?, updated_at = ?
+            WHERE workspace_id = ? AND id = ?
+            """,
+            (
+                body.startDate.isoformat() if body.startDate else None,
+                body.endDate.isoformat() if body.endDate else None,
+                utc_now_iso(),
+                ws_id,
+                task_id,
+            ),
+        )
+        db.commit()
+        updated = next(
+            task for task in project_tasks_for_workspace(ws_id, db) if task["id"] == task_id
+        )
+        return updated
 
     @app.get("/api/workspaces/{ws_id}/meeting-actions")
     def list_member_meeting_actions(

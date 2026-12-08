@@ -142,6 +142,22 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             updated_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS project_tasks (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            meeting_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            assignee_id TEXT NOT NULL,
+            assignee_name TEXT NOT NULL,
+            due_date TEXT,
+            start_date TEXT,
+            end_date TEXT,
+            source_passage TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS meeting_actions (
             id TEXT PRIMARY KEY,
             workspace_id TEXT NOT NULL,
@@ -188,6 +204,10 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             ON meeting_actions (workspace_id, assignee_id, status, due_date);
         CREATE INDEX IF NOT EXISTS meeting_actions_workspace_meeting
             ON meeting_actions (workspace_id, meeting_id, status, due_date);
+        CREATE INDEX IF NOT EXISTS project_tasks_workspace_assignee
+            ON project_tasks (workspace_id, assignee_id, status, due_date);
+        CREATE INDEX IF NOT EXISTS project_tasks_workspace_meeting
+            ON project_tasks (workspace_id, meeting_id, status, due_date);
         CREATE INDEX IF NOT EXISTS time_entries_workspace_dates
             ON time_entries (workspace_id, work_date, member_id);
         CREATE UNIQUE INDEX IF NOT EXISTS time_entries_one_running_per_member
@@ -196,6 +216,14 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             ON leave_requests (workspace_id, start_date, end_date);
         """
     )
+
+    project_task_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(project_tasks)").fetchall()
+    }
+    if "start_date" not in project_task_columns:
+        conn.execute("ALTER TABLE project_tasks ADD COLUMN start_date TEXT")
+    if "end_date" not in project_task_columns:
+        conn.execute("ALTER TABLE project_tasks ADD COLUMN end_date TEXT")
 
     member_columns = {row["name"] for row in conn.execute("PRAGMA table_info(members)").fetchall()}
     if "manager_id" not in member_columns:

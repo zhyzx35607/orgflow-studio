@@ -23,6 +23,7 @@ import { MeetingFinderView } from './components/MeetingFinderView';
 import { LeaveCalendarView } from './components/LeaveCalendarView';
 import { TeamDirectoryView } from './components/TeamDirectoryView';
 import { TimeEntriesView } from './components/TimeEntriesView';
+import { ProjectTimelineView } from './components/ProjectTimelineView';
 import { createTeamDirectoryProfiles } from './data/teamDirectory';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
@@ -32,6 +33,7 @@ type ActiveTab =
   | 'form-studio'
   | 'workflow-center'
   | 'meeting-actions'
+  | 'project-timeline'
   | 'meeting-finder'
   | 'workspace-docs'
   | 'nl-compiler'
@@ -39,19 +41,9 @@ type ActiveTab =
   | 'team-directory'
   | 'time-entries';
 
-const GATEWAY_MODE_STORAGE_KEY = 'orgflow_studio_gateway_mode';
-
-function readStoredGatewayMode(): GatewayMode {
-  try {
-    return window.localStorage.getItem(GATEWAY_MODE_STORAGE_KEY) === 'fastapi' ? 'fastapi' : 'local';
-  } catch {
-    return 'local';
-  }
-}
-
 function storeGatewayMode(mode: GatewayMode): void {
   try {
-    window.localStorage.setItem(GATEWAY_MODE_STORAGE_KEY, mode);
+    window.localStorage.setItem(GATEWAY_MODE_KEY, mode);
   } catch {
     // Keep the selected mode for this session when browser storage is unavailable.
   }
@@ -80,6 +72,8 @@ export const App: React.FC = () => {
   const [activeActorId, setActiveActorId] = useState<string>(() =>
     window.localStorage.getItem(ACTIVE_ACTOR_KEY) ?? 'mem_lin',
   );
+  const activeActorIdRef = useRef(activeActorId);
+  const [originalTaskFocusId, setOriginalTaskFocusId] = useState('');
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
   );
@@ -230,6 +224,12 @@ export const App: React.FC = () => {
     currentWorkspaceId,
     'doc:edit',
   );
+  const canEditTaskSchedule = hasWorkspacePermission(
+    currentActor,
+    snapshot.roles,
+    currentWorkspaceId,
+    'schema:edit',
+  );
 
   const pendingForActor = snapshot.tickets.filter((t) =>
     t.currentAssignees.includes(currentActor?.id ?? ''),
@@ -249,6 +249,13 @@ export const App: React.FC = () => {
         </div>
 
         <nav className="main-tabs">
+          <button
+            type="button"
+            className={activeTab === 'project-timeline' ? 'active' : ''}
+            onClick={() => setActiveTab('project-timeline')}
+          >
+            <CalendarDays size={16} /> 项目时间线
+          </button>
           <button
             type="button"
             className={activeTab === 'form-studio' ? 'active' : ''}
@@ -338,6 +345,7 @@ export const App: React.FC = () => {
               aria-label="当前成员"
               value={currentActor?.id ?? ''}
               onChange={(e) => {
+                activeActorIdRef.current = e.target.value;
                 setActiveActorId(e.target.value);
                 window.localStorage.setItem(ACTIVE_ACTOR_KEY, e.target.value);
               }}
@@ -456,6 +464,20 @@ export const App: React.FC = () => {
             workspaceId={currentWorkspaceId}
             members={snapshot.members}
             currentActor={currentActor}
+            initialFocusedTaskId={originalTaskFocusId}
+          />
+        )}
+        {activeTab === 'project-timeline' && currentActor && (
+          <ProjectTimelineView
+            key={`${currentWorkspaceId}:${currentActor.id}`}
+            workspaceId={currentWorkspaceId}
+            members={snapshot.members}
+            currentActor={currentActor}
+            canEdit={canEditTaskSchedule}
+            onOpenOriginalTask={(taskId) => {
+              setOriginalTaskFocusId(taskId);
+              setActiveTab('meeting-actions');
+            }}
           />
         )}
         {activeTab === 'meeting-finder' && currentActor && (

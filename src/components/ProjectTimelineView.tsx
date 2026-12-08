@@ -1,0 +1,375 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, CalendarDays, ExternalLink, RefreshCw, Save } from 'lucide-react';
+import { defaultGateway } from '../services/gateway';
+import { ProjectTask, WorkspaceMember } from '../types/domain';
+
+interface ProjectTimelineViewProps {
+  workspaceId: string;
+  members: WorkspaceMember[];
+  currentActor: WorkspaceMember;
+  canEdit: boolean;
+  onOpenOriginalTask: (taskId: string) => void;
+}
+
+type TimelinePeriod = 'two-weeks' | 'month';
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+function dateFromString(value: string): Date {
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function dateString(value: Date): string {
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+}
+
+function addDays(value: string, count: number): string {
+  const next = dateFromString(value);
+  next.setDate(next.getDate() + count);
+  return dateString(next);
+}
+
+function daysBetween(start: string, end: string): number {
+  return Math.round((dateFromString(end).getTime() - dateFromString(start).getTime()) / 86_400_000);
+}
+
+function getDates(anchor: string, period: TimelinePeriod): string[] {
+  const anchorDate = dateFromString(anchor);
+  const start = new Date(anchorDate);
+  if (period === 'month') {
+    start.setDate(1);
+  } else {
+    const mondayOffset = (start.getDay() + 6) % 7;
+    start.setDate(start.getDate() - mondayOffset);
+  }
+  const count = period === 'month'
+    ? new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()
+    : 14;
+  return Array.from({ length: count }, (_, index) => {
+    const day = new Date(start);
+    day.setDate(start.getDate() + index);
+    return dateString(day);
+  });
+}
+
+function formatRange(dates: string[], period: TimelinePeriod): string {
+  const first = dateFromString(dates[0]);
+  if (period === 'month') return `${first.getFullYear()} 年 ${first.getMonth() + 1} 月`;
+  const last = dateFromString(dates[dates.length - 1]);
+  return `${first.getFullYear()}年${first.getMonth() + 1}月${first.getDate()}日 – ${last.getMonth() + 1}月${last.getDate()}日`;
+}
+
+export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
+  workspaceId,
+  members,
+  currentActor,
+  canEdit,
+  onOpenOriginalTask,
+}) => {
+  const [tasks, setTasks] = useState<ProjectTask[]>([]);
+  const [period, setPeriod] = useState<TimelinePeriod>('two-weeks');
+  const [anchorDate, setAnchorDate] = useState(today);
+  const [projectId, setProjectId] = useState('all');
+  const [assigneeId, setAssigneeId] = useState('all');
+  const [selectedTaskId, setSelectedTaskId] = useState('');
+  const [draftStartDate, setDraftStartDate] = useState('');
+  const [draftEndDate, setDraftEndDate] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const refreshTasks = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      setTasks(await defaultGateway.listProjectTasks(workspaceId));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [workspaceId]);
+
+  useEffect(() => { void refreshTasks(); }, [refreshTasks]);
+
+  const dates = useMemo(() => getDates(anchorDate, period), [anchorDate, period]);
+  const projects = useMemo(() => {
+    const seen = new Map<string, string>();
+    tasks.forEach((task) => seen.set(task.meetingId, task.meetingTitle));
+    return [...seen].map(([id, title]) => ({ id, title }));
+  }, [tasks]);
+  const visibleTasks = useMemo(() => tasks.filter((task) =>
+    (projectId === 'all' || task.meetingId === projectId) &&
+    (assigneeId === 'all' || task.assigneeId === assigneeId)), [tasks, assigneeId, projectId]);
+  const unscheduledTasks = visibleTasks.filter((task) => !task.startDate || !task.endDate);
+  const scheduledTasks = visibleTasks
+    .filter((task) => task.startDate && task.endDate && task.endDate >= dates[0] && task.startDate <= dates[dates.length - 1])
+    .sort((left, right) => (left.startDate ?? '').localeCompare(right.startDate ?? '') || left.title.localeCompare(right.title, 'zh-CN'));
+  const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
+  const draftInvalid = Boolean(draftStartDate) !== Boolean(draftEndDate) ||
+    Boolean(draftStartDate && draftEndDate && draftStartDate > draftEndDate);
+  const draftChanged = selectedTask && (
+    (selectedTask.startDate ?? '') !== draftStartDate || (selectedTask.endDate ?? '') !== draftEndDate
+  );
+
+  const openTask = (task: ProjectTask) => {
+    setSelectedTaskId(task.id);
+    setDraftStartDate(task.startDate ?? '');
+    setDraftEndDate(task.endDate ?? '');
+    setError('');
+    setNotice('');
+  };
+
+  const saveSchedule = async (task: ProjectTask, startDate: string | null, endDate: string | null, successNotice: string) => {
+    if (!canEdit) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await defaultGateway.updateProjectTaskSchedule(
+        workspaceId, task.id, currentActor.id, startDate, endDate,
+      );
+      setTasks((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
+      if (selectedTaskId === task.id) {
+        setDraftStartDate(updated.startDate ?? '');
+        setDraftEndDate(updated.endDate ?? '');
+      }
+      setNotice(successNotice);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveDraft = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedTask || draftInvalid) return;
+    await saveSchedule(selectedTask, draftStartDate || null, draftEndDate || null, '任务排期已保存。');
+  };
+
+  const handleDrop = (event: React.DragEvent, date: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const taskId = event.dataTransfer.getData('application/x-orgflow-task') || event.dataTransfer.getData('text/plain');
+    const draggedTask = tasks.find((task) => task.id === taskId);
+    if (!draggedTask || !canEdit) return;
+    const duration = draggedTask.startDate && draggedTask.endDate
+      ? daysBetween(draggedTask.startDate, draggedTask.endDate)
+      : 0;
+    const endDate = addDays(date, duration);
+    setSelectedTaskId(draggedTask.id);
+    setDraftStartDate(date);
+    setDraftEndDate(endDate);
+    void saveSchedule(draggedTask, date, endDate, `“${draggedTask.title}”已调整至 ${date}。`);
+  };
+
+  const handleRowDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    const row = event.currentTarget;
+    const bounds = row.getBoundingClientRect();
+    const label = row.querySelector<HTMLElement>('.timeline-task-label, .timeline-empty-label');
+    const labelWidth = label?.getBoundingClientRect().width ?? 0;
+    const dayWidth = (bounds.width - labelWidth) / dates.length;
+    if (dayWidth <= 0) return;
+    const index = Math.max(0, Math.min(dates.length - 1, Math.floor((event.clientX - bounds.left - labelWidth) / dayWidth)));
+    handleDrop(event, dates[index]);
+  };
+
+  const movePeriod = (direction: number) => {
+    const next = dateFromString(anchorDate);
+    if (period === 'month') next.setMonth(next.getMonth() + direction);
+    else next.setDate(next.getDate() + direction * 14);
+    setAnchorDate(dateString(next));
+  };
+
+  const periodStart = dates[0];
+  const periodEnd = dates[dates.length - 1];
+  const gridTemplateColumns = `minmax(190px, 230px) repeat(${dates.length}, minmax(36px, 1fr))`;
+  const dateHeaders = dates.map((date) => {
+    const value = dateFromString(date);
+    const isWeekend = value.getDay() === 0 || value.getDay() === 6;
+    return <div key={date} className={`timeline-day-heading ${isWeekend ? 'weekend' : ''} ${date === today() ? 'today' : ''}`}>
+      <span>{['日', '一', '二', '三', '四', '五', '六'][value.getDay()]}</span>
+      <strong>{value.getDate()}</strong>
+    </div>;
+  });
+
+  return (
+    <section className="project-timeline-view" aria-label="项目时间线">
+      <div className="timeline-page-header">
+        <div>
+          <h2>项目时间线</h2>
+          <p className="muted">查看任务起止日期和负责人；拖动任务条即可调整排期。</p>
+        </div>
+        <div className="timeline-filters">
+          <label>项目
+            <select aria-label="按项目筛选" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+              <option value="all">全部项目</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+            </select>
+          </label>
+          <label>负责人
+            <select aria-label="按负责人筛选" value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}>
+              <option value="all">全部成员</option>
+              {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+            </select>
+          </label>
+          <button type="button" className="btn btn-outline" onClick={() => void refreshTasks()} disabled={loading}>
+            <RefreshCw size={14} /> 刷新
+          </button>
+        </div>
+      </div>
+
+      {error && <p className="timeline-message error" role="alert">{error}</p>}
+      {notice && <p className="timeline-message" role="status">{notice}</p>}
+
+      <div className="timeline-period-toolbar">
+        <div className="timeline-period-switch" aria-label="时间线范围">
+          <button type="button" className={period === 'two-weeks' ? 'active' : ''} onClick={() => setPeriod('two-weeks')}>两周</button>
+          <button type="button" className={period === 'month' ? 'active' : ''} onClick={() => setPeriod('month')}>月度</button>
+        </div>
+        <div className="timeline-range-controls">
+          <button type="button" className="icon-btn" title="上一时间段" aria-label="上一时间段" onClick={() => movePeriod(-1)}><ArrowLeft size={16} /></button>
+          <strong>{formatRange(dates, period)}</strong>
+          <button type="button" className="icon-btn" title="下一时间段" aria-label="下一时间段" onClick={() => movePeriod(1)}><ArrowRight size={16} /></button>
+          <button type="button" className="btn btn-outline" onClick={() => setAnchorDate(today())}><CalendarDays size={14} /> 今天</button>
+        </div>
+      </div>
+
+      {!canEdit && <p className="timeline-readonly-note">当前账号仅有查看权限，无法调整任务日期。</p>}
+
+      <div className="timeline-content-grid">
+        <section className="panel timeline-board-panel" aria-label="任务日历">
+          <div className="timeline-board-scroll">
+            <div className="timeline-board" style={{ minWidth: `${230 + dates.length * 36}px` }}>
+              <div className="timeline-grid-row timeline-grid-heading" style={{ gridTemplateColumns }}>
+                <div className="timeline-task-heading">任务 · 负责人</div>
+                {dateHeaders}
+              </div>
+              {scheduledTasks.map((task) => {
+                const visibleStart = task.startDate! < periodStart ? periodStart : task.startDate!;
+                const visibleEnd = task.endDate! > periodEnd ? periodEnd : task.endDate!;
+                const firstDayIndex = daysBetween(periodStart, visibleStart);
+                const lastDayIndex = daysBetween(periodStart, visibleEnd);
+                const taskGridColumn = `${firstDayIndex + 2} / ${lastDayIndex + 3}`;
+                return <div
+                  key={task.id}
+                  className="timeline-grid-row timeline-task-row"
+                  style={{ gridTemplateColumns }}
+                  onDragOver={(event) => { if (canEdit) event.preventDefault(); }}
+                  onDrop={handleRowDrop}
+                >
+                  <div className="timeline-task-label">
+                    <button type="button" className="timeline-task-name" onClick={() => openTask(task)}>{task.title}</button>
+                    <span>{task.assigneeName} · {task.status === 'completed' ? '已完成' : '进行中'}</span>
+                    <small>{task.startDate} 至 {task.endDate}</small>
+                  </div>
+                  {dates.map((date, index) => <div
+                    key={date}
+                    className={`timeline-day-cell ${date === today() ? 'today' : ''}`}
+                    data-testid="timeline-drop-day"
+                    aria-label={`${date} 排期放置区`}
+                    style={{ gridColumn: index + 2, gridRow: 1 }}
+                    onDragOver={(event) => { if (canEdit) event.preventDefault(); }}
+                    onDrop={(event) => handleDrop(event, date)}
+                  />)}
+                  <button
+                    type="button"
+                    className={`timeline-task-bar ${task.status === 'completed' ? 'completed' : ''}`}
+                    data-testid="timeline-task-bar"
+                    style={{ gridColumn: taskGridColumn }}
+                    title={`${task.title} · ${task.assigneeName} · ${task.startDate} 至 ${task.endDate}`}
+                    draggable={canEdit}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData('application/x-orgflow-task', task.id);
+                      event.dataTransfer.setData('text/plain', task.id);
+                      event.dataTransfer.effectAllowed = 'move';
+                    }}
+                    onClick={() => openTask(task)}
+                    aria-label={`${task.title}，${task.assigneeName}，${task.startDate} 至 ${task.endDate}${task.status === 'completed' ? '，已完成' : '，进行中'}`}
+                  >
+                    {task.title}
+                  </button>
+                </div>;
+              })}
+              {!loading && scheduledTasks.length === 0 && <div
+                className="timeline-grid-row timeline-task-row timeline-empty-drop-row"
+                style={{ gridTemplateColumns }}
+                onDragOver={(event) => { if (canEdit) event.preventDefault(); }}
+                onDrop={handleRowDrop}
+              >
+                <div className="timeline-empty-label">当前时间段没有已排期任务<br /><small>可将未排期任务拖到日期上</small></div>
+                {dates.map((date, index) => <div
+                  key={date}
+                  className={`timeline-day-cell ${date === today() ? 'today' : ''}`}
+                  data-testid="timeline-drop-day"
+                  aria-label={`${date} 排期放置区`}
+                  style={{ gridColumn: index + 2, gridRow: 1 }}
+                  onDragOver={(event) => { if (canEdit) event.preventDefault(); }}
+                  onDrop={(event) => handleDrop(event, date)}
+                />)}
+              </div>}
+            </div>
+          </div>
+        </section>
+
+        <aside className="timeline-sidebar">
+          <section className="panel timeline-unscheduled-panel" aria-label="未排期任务">
+            <div className="panel-header">
+              <div><h3>未排期</h3><span className="muted">{unscheduledTasks.length} 项 · 可拖至日历</span></div>
+            </div>
+            {unscheduledTasks.length ? unscheduledTasks.map((task) => <button
+              key={task.id}
+              type="button"
+              className="timeline-unscheduled-task"
+              data-testid="timeline-unscheduled-task"
+              draggable={canEdit}
+              onDragStart={(event) => {
+                event.dataTransfer.setData('application/x-orgflow-task', task.id);
+                event.dataTransfer.setData('text/plain', task.id);
+                event.dataTransfer.effectAllowed = 'move';
+              }}
+              onClick={() => openTask(task)}
+              title={canEdit ? '拖到日期上设置开始和结束日期' : task.title}
+            >
+              <strong>{task.title}</strong>
+              <span>{task.assigneeName} · {task.status === 'completed' ? '已完成' : '进行中'}</span>
+              <small>截止日期：{task.dueDate}</small>
+            </button>) : <p className="muted timeline-empty-note">所有任务都已排期。</p>}
+          </section>
+
+          {selectedTask && <section className="panel timeline-task-details" aria-label="任务详情">
+            <div className="panel-header">
+              <div><h3>任务详情</h3><span className="muted">{selectedTask.assigneeName} · {selectedTask.status === 'completed' ? '已完成' : '进行中'}</span></div>
+              <button type="button" className="icon-btn" title="关闭详情" aria-label="关闭任务详情" onClick={() => setSelectedTaskId('')}>×</button>
+            </div>
+            <h4>{selectedTask.title}</h4>
+            <p className="muted">项目：{selectedTask.meetingTitle}</p>
+            <p className="muted">原截止日期：{selectedTask.dueDate}</p>
+            {canEdit ? <form onSubmit={saveDraft}>
+              <label>开始日期
+                <input aria-label="排期开始日期" type="date" value={draftStartDate} disabled={saving} onChange={(event) => setDraftStartDate(event.target.value)} />
+              </label>
+              <label>结束日期
+                <input aria-label="排期结束日期" type="date" value={draftEndDate} disabled={saving} onChange={(event) => setDraftEndDate(event.target.value)} />
+              </label>
+              {draftInvalid && <p className="timeline-field-error" role="alert">请同时填写两个日期，且结束日期不能早于开始日期。</p>}
+              <div className="timeline-detail-actions">
+                <button type="submit" className="btn btn-primary" disabled={!draftChanged || draftInvalid || saving}><Save size={14} /> 保存日期</button>
+                <button type="button" className="btn btn-outline" disabled={saving || (!draftStartDate && !draftEndDate)} onClick={() => { setDraftStartDate(''); setDraftEndDate(''); }}>
+                  清除日期
+                </button>
+              </div>
+            </form> : <p className="timeline-readonly-dates">排期日期：{selectedTask.startDate && selectedTask.endDate
+              ? `${selectedTask.startDate} 至 ${selectedTask.endDate}` : '尚未安排'}</p>}
+            <button type="button" className="btn btn-outline timeline-original-task" onClick={() => onOpenOriginalTask(selectedTask.id)}>
+              打开原任务 <ExternalLink size={14} />
+            </button>
+          </section>}
+        </aside>
+      </div>
+    </section>
+  );
+};

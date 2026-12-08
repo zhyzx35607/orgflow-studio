@@ -15,6 +15,7 @@ import {
   Meeting,
   MeetingActionSuggestion,
   MeetingAction,
+  ProjectTask,
   TimeEntry,
   WorkflowDefinition,
   WorkflowTicket,
@@ -489,6 +490,8 @@ export class OrgFlowGateway {
         assigneeName: assignee.name,
         meetingId,
         meetingTitle: meeting.title,
+        startDate: null,
+        endDate: null,
         status: 'open' as const,
         createdAt: now,
         updatedAt: now,
@@ -507,6 +510,67 @@ export class OrgFlowGateway {
     return (loadMeetingStore().projectTasks ?? []).filter(
       (task) => task.workspaceId === workspaceId,
     );
+  }
+
+  public async updateProjectTaskSchedule(
+    workspaceId: string,
+    taskId: string,
+    actorId: string,
+    startDate: string | null,
+    endDate: string | null,
+  ): Promise<ProjectTask> {
+    if (Boolean(startDate) !== Boolean(endDate)) {
+      throw new Error('请同时填写开始日期和结束日期，或同时清空。');
+    }
+    if (startDate && endDate && startDate > endDate) {
+      throw new Error('结束日期不能早于开始日期。');
+    }
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks/${taskId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, startDate, endDate }),
+      });
+      if (!response.ok) {
+        const rawDetail = await response.text();
+        let detail = '保存任务排期失败。';
+        try {
+          const body = JSON.parse(rawDetail) as { detail?: unknown };
+          if (typeof body.detail === 'string') detail = body.detail;
+        } catch {
+          // Keep the concise Chinese fallback for a non-JSON error response.
+        }
+        throw new Error(detail);
+      }
+      return (await response.json()) as ProjectTask;
+    }
+
+    const bundle = loadLocalBundle();
+    const actor = bundle.members.find(
+      (member) => member.id === actorId && member.workspaceId === workspaceId,
+    );
+    const canEdit = actor?.roleIds.some((roleId) => {
+      const role = bundle.roles.find((item) => item.id === roleId && item.workspaceId === workspaceId);
+      return role?.permissions.includes('schema:edit') || role?.permissions.includes('org:admin');
+    });
+    if (!canEdit) throw new Error('当前成员没有编辑任务排期的权限。');
+
+    const store = loadMeetingStore();
+    const existing = (store.projectTasks ?? []).find(
+      (task) => task.id === taskId && task.workspaceId === workspaceId,
+    );
+    if (!existing) throw new Error('未找到当前项目任务。');
+    const updated: ProjectTask = {
+      ...existing,
+      startDate,
+      endDate,
+      updatedAt: new Date().toISOString(),
+    };
+    saveMeetingStore({
+      ...store,
+      projectTasks: (store.projectTasks ?? []).map((task) => task.id === taskId ? updated : task),
+    });
+    return updated;
   }
 
   public async saveFormSchema(workspaceId: string, schema: FormSchema): Promise<FormSchema> {

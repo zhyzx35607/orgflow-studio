@@ -308,6 +308,30 @@ export interface MeetingAction {
   completedAt: string | null;
 }
 
+export interface MeetingActionSuggestion {
+  title: string;
+  sourcePassage: string;
+  assigneeId?: string | null;
+  dueDate?: string | null;
+}
+
+export interface ProjectTask {
+  id: string;
+  workspaceId: string;
+  meetingId: string;
+  title: string;
+  assigneeId: string;
+  assigneeName: string;
+  meetingTitle: string;
+  dueDate: string;
+  sourcePassage: string;
+  status: 'open' | 'completed';
+  startDate?: string | null;
+  endDate?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface TimeEntry {
   id: string;
   workspaceId: string;

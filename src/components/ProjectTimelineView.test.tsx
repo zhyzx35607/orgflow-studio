@@ -1,0 +1,60 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createDefaultSeedBundle } from '../data/seedData';
+import { defaultGateway } from '../services/gateway';
+import { ProjectTimelineView } from './ProjectTimelineView';
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+const addDays = (date: string, days: number) => {
+  const value = new Date(`${date}T00:00:00`);
+  value.setDate(value.getDate() + days);
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+};
+
+it('schedules an existing unscheduled project task by dragging, saves exact dates, and renders it read-only without edit permission', async () => {
+  defaultGateway.setMode('local');
+  defaultGateway.resetLocalDemoData();
+  const seed = createDefaultSeedBundle();
+  const members = seed.members.filter((member) => member.workspaceId === 'ws_nebula');
+  const currentActor = members.find((member) => member.id === 'mem_lin')!;
+  const dueDate = addDays(new Date().toISOString().slice(0, 10), 5);
+  const created = await defaultGateway.createProjectTasks('ws_nebula', 'meeting_platform_launch_sync', currentActor.id, [
+    { title: '待排期任务', assigneeId: 'mem_zhou', dueDate, sourcePassage: '周牧野将在周五前确认上线检查清单。' },
+    { title: '第二条任务', assigneeId: 'mem_lin', dueDate, sourcePassage: '周牧野将在周五前确认上线检查清单。' },
+  ]);
+  const editable = (canEdit: boolean) => <ProjectTimelineView
+    workspaceId="ws_nebula"
+    members={members}
+    currentActor={currentActor}
+    canEdit={canEdit}
+    onOpenOriginalTask={vi.fn()}
+  />;
+  const view = render(editable(true));
+  expect(await screen.findByLabelText('未排期任务')).toBeTruthy();
+  expect(screen.getAllByTestId('timeline-unscheduled-task')).toHaveLength(2);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const dataTransfer = {
+    getData: (format: string) => format === 'text/plain' ? created[0].id : created[0].id,
+  };
+  fireEvent.drop(screen.getByLabelText(`${today} 排期放置区`), { dataTransfer });
+  const taskBar = await screen.findByRole('button', { name: new RegExp(`待排期任务，周牧野，${today}`) });
+  fireEvent.click(taskBar);
+  fireEvent.change(screen.getByLabelText('排期结束日期'), { target: { value: addDays(today, 2) } });
+  fireEvent.click(screen.getByRole('button', { name: '保存日期' }));
+  await screen.findByRole('status');
+  await waitFor(async () => {
+    const tasks = await defaultGateway.listProjectTasks('ws_nebula');
+    expect(tasks.find((task) => task.id === created[0].id)).toMatchObject({ startDate: today, endDate: addDays(today, 2) });
+  });
+
+  view.rerender(editable(false));
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`待排期任务，周牧野，${today}`) }));
+  expect(screen.queryByLabelText('排期开始日期')).toBeNull();
+  expect(screen.getByText('当前账号仅有查看权限，无法调整任务日期。')).toBeTruthy();
+  expect(screen.getByText(`排期日期：${today} 至 ${addDays(today, 2)}`)).toBeTruthy();
+});

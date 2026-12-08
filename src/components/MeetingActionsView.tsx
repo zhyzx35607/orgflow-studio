@@ -7,6 +7,7 @@ interface MeetingActionsViewProps {
   workspaceId: string;
   members: WorkspaceMember[];
   currentActor: WorkspaceMember;
+  initialFocusedTaskId?: string;
 }
 
 type Page = 'meetings' | 'tasks';
@@ -49,6 +50,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   workspaceId,
   members,
   currentActor,
+  initialFocusedTaskId,
 }) => {
   const [page, setPage] = useState<Page>('meetings');
   const [meetings, setMeetings] = useState<Meeting[]>([]);
@@ -131,9 +133,20 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
 
   useEffect(() => {
     if (!focusedTaskId || page !== 'tasks') return;
-    document.getElementById(`project-task-${focusedTaskId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    setFocusedTaskId('');
-  }, [focusedTaskId, page, tasks]);
+    const row = document.getElementById(`project-task-${focusedTaskId}`);
+    if (row) {
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setFocusedTaskId('');
+    } else if (!loading) {
+      setFocusedTaskId('');
+    }
+  }, [focusedTaskId, page, tasks, loading]);
+
+  useEffect(() => {
+    if (!initialFocusedTaskId) return;
+    setPage('tasks');
+    setFocusedTaskId(initialFocusedTaskId);
+  }, [initialFocusedTaskId]);
 
   useEffect(() => {
     if (!sourceToFocus || page !== 'meetings' || selectedMeetingId !== sourceToFocus.meetingId) return;
@@ -477,7 +490,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
             <article className="meeting-task-row" key={task.id} id={`project-task-${task.id}`} data-testid="project-task">
               <div className="meeting-task-copy">
                 <a className="meeting-task-title" href={`#project-task-${task.id}`} onClick={() => setFocusedTaskId(task.id)}>{task.title}</a>
-                <div className="muted">负责人：{task.assigneeName} · 截止日期：{task.dueDate} · 状态：{task.status === 'open' ? '进行中' : '已完成'}</div>
+                <div className="muted">负责人：{task.assigneeName} · 截止日期：{task.dueDate} · 任务排期：{task.startDate && task.endDate ? `${task.startDate} 至 ${task.endDate}` : '未安排'} · 状态：{task.status === 'open' ? '进行中' : '已完成'}</div>
                 <div className="muted">会议纪要：{task.meetingTitle}</div>
                 <blockquote className="meeting-source-passage">{task.sourcePassage}</blockquote>
               </div>
