@@ -91,12 +91,15 @@ async def run_browser_flow(frontend_url: str, api_url: str, run_dir: Path) -> No
         page = await context.new_page()
         browser_diagnostics: list[str] = []
         page.on("console", lambda message: browser_diagnostics.append(
-            f"console.{message.type}: {message.text}" if message.type == "error" else ""
+            f"console.{message.type}: {message.text}"
         ))
         page.on("pageerror", lambda error: browser_diagnostics.append(f"pageerror: {error}"))
         page.on("requestfailed", lambda request: browser_diagnostics.append(
             f"requestfailed: {request.method} {request.url} ({request.failure})"
         ))
+        page.on("response", lambda response: browser_diagnostics.append(
+            f"response.{response.status}: {response.request.method} {response.url}"
+        ) if response.status >= 400 else None)
 
         async def accept_dialog(dialog: Any) -> None:
             browser_diagnostics.append(f"dialog.{dialog.type}: {dialog.message}")
@@ -130,7 +133,12 @@ async def run_browser_flow(frontend_url: str, api_url: str, run_dir: Path) -> No
                 if response.status != 200:
                     raise RuntimeError(f"切换 FastAPI 网关失败：HTTP {response.status}")
 
-            await run_timeline_flow(page, api_url, run_dir)
+            try:
+                await run_timeline_flow(page, api_url, run_dir)
+            except Exception:
+                print("Chromium 浏览器诊断日志：", file=sys.stderr)
+                print("\n".join(browser_diagnostics) or "（无浏览器诊断事件）", file=sys.stderr)
+                raise
         finally:
             await page.close()
             await context.close()
@@ -151,11 +159,11 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     due_date = plus_days(today, 20)
 
     await page.get_by_role("button", name="会议纪要行动项").click()
-    await page.get_by_role("button", name="新建会议纪要").click()
-    await page.get_by_label("新纪要标题").fill(project_title)
-    await page.get_by_label("新纪要日期").fill(today)
-    await page.get_by_role("button", name="创建会议纪要").click()
-    await page.get_by_role("status").filter(has_text="会议纪要已创建，请粘贴标题和正文。").wait_for()
+    await page.get_by_role("button", name="新建项目").click()
+    await page.get_by_label("新项目名称").fill(project_title)
+    await page.get_by_label("项目开始日").fill(today)
+    await page.get_by_role("button", name="创建项目").click()
+    await page.get_by_role("status").filter(has_text="项目已创建，请粘贴标题和正文。").wait_for()
     await page.wait_for_function(
         "title => document.querySelector('[aria-label=\"纪要标题\"]')?.value === title",
         arg=project_title,
@@ -409,6 +417,10 @@ def main() -> int:
         return 0
     except Exception as exc:  # noqa: BLE001 - report startup and browser failures as smoke results
         print(f"项目时间线浏览器冒烟失败：{exc}", file=sys.stderr)
+        for service_name, log_path in (("FastAPI", locals().get("api_log")), ("Vite", locals().get("web_log"))):
+            if log_path is not None and log_path.exists():
+                print(f"{service_name} 完整日志：", file=sys.stderr)
+                print(log_path.read_text(errors="replace"), file=sys.stderr)
         return 1
     finally:
         stop(web_process)
