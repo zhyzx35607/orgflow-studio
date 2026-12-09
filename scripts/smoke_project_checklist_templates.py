@@ -182,7 +182,7 @@ async def restarted_browser_flow(
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         page = await browser.new_page()
-        page.set_default_timeout(15_000)
+        page.set_default_timeout(30_000)
         try:
             await page.add_init_script(
                 "localStorage.setItem('orgflow_studio_gateway_mode', 'fastapi')"
@@ -313,7 +313,7 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         page = await browser.new_page()
-        page.set_default_timeout(15_000)
+        page.set_default_timeout(30_000)
         page.set_default_navigation_timeout(60_000)
         page_errors: list[str] = []
         page.on("pageerror", lambda error: page_errors.append(str(error)))

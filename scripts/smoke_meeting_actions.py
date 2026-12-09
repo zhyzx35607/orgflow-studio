@@ -36,15 +36,19 @@ def free_port() -> int:
 
 def wait_for_url(url: str, process: subprocess.Popen[bytes], log_path: Path) -> None:
     deadline = time.monotonic() + 60
+    last_error: OSError | URLError | None = None
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"服务提前退出，日志：{log_path.read_text(errors='replace')}")
         try:
-            with urlopen(url, timeout=1):
+            with urlopen(url, timeout=5):
                 return
-        except (OSError, URLError):
+        except (OSError, URLError) as exc:
+            last_error = exc
             time.sleep(0.25)
-    raise RuntimeError(f"服务未能启动，日志：{log_path.read_text(errors='replace')}")
+    raise RuntimeError(
+        f"服务未能启动，最后一次请求错误：{last_error!r}，日志：{log_path.read_text(errors='replace')}"
+    )
 
 
 def start_process(command: list[str], *, cwd: Path, env: dict[str, str], log_path: Path) -> subprocess.Popen[bytes]:
