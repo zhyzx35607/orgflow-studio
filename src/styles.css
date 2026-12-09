@@ -1462,6 +1462,11 @@ textarea {
   white-space: nowrap;
 }
 
+.timeline-task-label small.timeline-due-label.urgent {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
 .timeline-day-cell {
   z-index: 0;
   min-width: 0;
@@ -1508,6 +1513,10 @@ textarea {
 
 .timeline-task-bar.completed {
   background: #64748b;
+}
+
+.timeline-task-bar.due-soon {
+  background: #dc2626;
 }
 
 .timeline-sidebar {

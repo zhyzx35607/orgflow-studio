@@ -27,19 +27,21 @@ it('wires task scheduling through timeline navigation and respects the read-only
   defaultGateway.resetLocalDemoData();
 
   const { container } = render(<App />);
-  fireEvent.click(await screen.findByRole('button', { name: '项目时间线' }));
-  await screen.findByRole('region', { name: '项目时间线' });
+  fireEvent.click(await screen.findByRole('button', { name: '项目日历' }));
+  await screen.findByRole('region', { name: '项目日历' });
 
-  const unscheduled = await screen.findByRole('button', { name: /确认上线清单/ });
+  const unscheduledPanel = screen.getByRole('region', { name: '未排期任务' });
+  const unscheduled = await within(unscheduledPanel).findByRole('button', { name: /确认上线清单/ });
   fireEvent.click(unscheduled);
   const timePanel = await screen.findByRole('region', { name: /工时记录/ });
   fireEvent.click(within(timePanel).getByRole('button', { name: /开始计时/ }));
   await within(timePanel).findByRole('button', { name: '停止并保存' });
 
   fireEvent.click(screen.getByRole('button', { name: /Form Studio 设计器/ }));
-  fireEvent.click(screen.getByRole('button', { name: /项目时间线/ }));
-  await screen.findByRole('region', { name: '项目时间线' });
-  fireEvent.click(await screen.findByRole('button', { name: /确认上线清单/ }));
+  fireEvent.click(screen.getByRole('button', { name: /项目日历/ }));
+  await screen.findByRole('region', { name: '项目日历' });
+  fireEvent.click(await within(screen.getByRole('region', { name: '未排期任务' }))
+    .findByRole('button', { name: /确认上线清单/ }));
   const restoredTimePanel = await screen.findByRole('region', { name: /工时记录/ });
   await within(restoredTimePanel).findByRole('button', { name: '停止并保存' });
   fireEvent.change(within(restoredTimePanel).getByLabelText('停止计时工作说明'), {
@@ -83,14 +85,14 @@ it('wires task scheduling through timeline navigation and respects the read-only
   expect(within(readonlyRow).queryByRole('button', { name: '保存排期' })).toBeNull();
   expect(within(readonlyRow).getByText('当前账号仅有查看权限，无法调整任务日期。')).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: '项目时间线' }));
+  fireEvent.click(screen.getByRole('button', { name: '项目日历' }));
   await screen.findByText('当前账号仅有查看权限，无法调整任务日期。');
   const scheduledBar = await screen.findByRole('button', {
     name: new RegExp(`${task.title}，.*${startDate} 至 ${endDate}`),
   });
   expect((scheduledBar as HTMLButtonElement).draggable).toBe(false);
   fireEvent.click(scheduledBar);
-  expect(screen.getByText(`排期日期：${startDate} 至 ${endDate}`)).toBeTruthy();
+  expect(screen.getByRole('region', { name: '任务详情' }).textContent).toContain(`排期日期：${startDate} 至 ${endDate}`);
   expect(screen.queryByLabelText('排期开始日期')).toBeNull();
 
   const taskDetails = screen.getByRole('region', { name: '任务详情' });

@@ -374,6 +374,7 @@ export interface ProjectTaskEdits {
   title?: string;
   assigneeId?: string;
   status?: ProjectTask['status'];
+  dueDate?: string;
   sourcePassage?: string;
   checklistItems?: string[];
   startDate?: string | null;

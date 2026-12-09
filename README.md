@@ -17,7 +17,7 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 - **休假与团队日历**：成员可提交休假申请，具备现有审批权限的经理可审批。可查看团队日历和日期可用情况，并下载 ICS 与 CSV。
 - **团队目录**：搜索成员、查看汇报关系与团队资料，并通过链接打开相应团队筛选。
 - **项目工时与周报**：会议作为项目、会议行动项作为任务。成员在任务详情中开始或停止计时，也可补录历史记录，并修改或删除本人记录。计时状态会保存，刷新后仍可继续。负责人可从项目导航按自然周和成员查看项目、成员及任务汇总，下载 CSV，并从汇总行打开原任务。沿用项目所在空间的可见范围，工时只记录实际投入，不用于推断绩效，也不涉及考勤或薪资。
-- **项目任务时间线**：把已有项目任务排入两周或月度视图，按负责人筛选，查看任务日期与完成状态；拖动任务调整日期，也可在任务详情中精确填写。未排期任务集中显示，并可跳转回原任务。
+- **项目任务日历**：按周或月查看有截止日期的项目任务，展示标题、负责人和截止日期，并醒目标记已逾期或三天内到期的未完成任务。可按项目和负责人筛选，在日历中调整排期，或打开任务侧栏修改截止日期并跳转到原任务详情。
 - **项目成员任务负载**：从顶栏按项目和成员查看未完成任务数，以及已逾期和未来 14 天内到期的任务；可筛选成员并从任务链接打开现有详情，调整负责人或状态后查看更新后的负载。
 - **项目任务清单模板**：从现有项目勾选任务保存模板，保留说明、检查项与顺序，不复制完成状态或讨论记录；新建项目时或已有项目的任务页均可预览并套用模板，调整任务名称、负责人映射和相对截止日期后一次生成普通项目任务。
 - **项目任务前置关系**：在任务详情中指定一个或多个前置任务；项目任务列表展示依赖与可开始状态，并可切换到按依赖顺序排列的视图。
@@ -96,11 +96,11 @@ python -m orgflow_studio.time_entries.smoke
 
 冒烟脚本会启动临时 SQLite 后端和前端，通过真实浏览器执行完整工时流程，并核对页面操作对应的 API 响应、数据库记录、筛选结果和 CSV 明细及合计。脚本结束时会确认手工记录已修改并删除，计时记录仍保留有效时长；无权访问其他组织空间的成员不应看到该空间的工时。
 
-## 项目任务时间线
+## 项目任务日历
 
-打开顶栏的「项目时间线」，选择项目后即可查看已有任务。切换两周或月度视图，并可按负责人筛选；有日期的任务条展示起止日期、负责人和完成状态，没有日期的任务集中列在未排期侧栏。时间线不会创建新的任务，会议行动项仍由「会议行动项」模块维护。
+从项目导航打开「项目日历」，选择项目后可在周视图和月视图间切换，也可按负责人筛选。日历展示任务标题、负责人和截止日期；未完成且已逾期或三天内到期的任务会醒目标记。任务有开始和结束日期时，日历同时显示排期范围；尚未安排的任务会列在侧栏。
 
-拥有现有 `schema:edit` 权限（或 `org:admin`）的成员可直接拖动任务条调整日期，也可点选任务，在详情侧栏同时填写开始和结束日期后保存；结束日期不能早于开始日期。需要取消排期时，可在详情侧栏清除日期。保存后，时间线和原任务详情会显示相同日期；详情中的「打开原任务」入口可返回会议行动项里的原任务。只有查看权限的成员仍可查看任务，无法拖动或保存日期。任务日期属于排期信息，与项目工时记录的实际投入相互独立。
+点击日历任务会打开任务侧栏，可修改截止日期、开始日期和结束日期。保存后日历会立即显示更新后的日期。拥有现有 `schema:edit` 权限（或 `org:admin`）的成员可拖动任务调整排期；结束日期不能早于开始日期，需要取消排期时可在侧栏清除开始和结束日期。选择「打开原任务」会进入项目任务列表中的现有任务详情，任务列表和日历共用同一保存流程。任务日期属于排期信息，与项目工时记录的实际投入相互独立。
 
 要在真实 Chromium 浏览器中创建三条项目任务、拖动改期、刷新核对日期，并检查只读成员权限，可安装浏览器依赖后运行：
 
@@ -112,10 +112,10 @@ python3 -m venv "$TMPDIR/venv"
 python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
 npm ci
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright install chromium
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studio.task_timeline.smoke
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studio.project_timeline.smoke
 ```
 
-冒烟流程通过会议纪要页面新建项目任务，再进入时间线检查负责人筛选、未排期列表、跨日拖动、详情表单、刷新持久化和只读账号。它使用临时 SQLite 数据库，不会改动演示数据。
+冒烟流程通过会议纪要页面新建项目任务，再进入项目日历检查周/月视图、负责人筛选、临近截止标记、截止日期修改后的即时更新、原任务详情跳转、未排期列表、跨日拖动、刷新持久化和只读账号。它使用临时 SQLite 数据库，不会改动演示数据。
 
 ## 项目成员任务负载
 
@@ -148,7 +148,7 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studi
 
 系统提供「活动筹备」和「版本发布」两份中文示例模板。
 
-清单模板可独立使用，无需启用项目时间线或工时模块。
+清单模板可独立使用，无需启用项目日历或工时模块。
 
 真实浏览器冒烟会从演示项目保存模板，在另一项目预览并套用，打开生成任务核对说明和检查项，修改并完成任务，确认模板和来源任务保持不变，再重启应用后重新套用：
 
@@ -200,7 +200,7 @@ ORGFLOW_URL=http://127.0.0.1:8000 python -m orgflow_studio.meeting_actions.smoke
 
 ## 自动化验证
 
-GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及时间线、清单模板和成员任务负载等 Chromium 冒烟。主要检查命令如下：
+GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及项目日历、清单模板和成员任务负载等 Chromium 冒烟。主要检查命令如下：
 
 ```bash
 npm ci
@@ -212,7 +212,7 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/task_dependencies orgflow_studio/assignee_workload orgflow_studio/project_checklist_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/task_dependencies orgflow_studio/assignee_workload orgflow_studio/project_checklist_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
@@ -220,7 +220,7 @@ python examples/team_time_off/smoke.py
 python -m orgflow_studio.team_directory.smoke
 python scripts/smoke-meeting-finder.py
 python -m orgflow_studio.time_entries.smoke
-python -m orgflow_studio.task_timeline.smoke
+python -m orgflow_studio.project_timeline.smoke
 python -m orgflow_studio.assignee_workload.smoke
 python scripts/smoke_project_checklist_templates.py
 ```

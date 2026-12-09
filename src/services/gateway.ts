@@ -789,6 +789,9 @@ export class OrgFlowGateway {
     actorId: string,
     edits: ProjectTaskEdits,
   ): Promise<ProjectTask> {
+    if (edits.dueDate !== undefined && !isValidTimeEntryDate(edits.dueDate)) {
+      throw new Error('请选择有效的截止日期。');
+    }
     if (this.mode === 'fastapi') {
       const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks/${taskId}`, {
         method: 'PATCH',
@@ -857,6 +860,7 @@ export class OrgFlowGateway {
     const updated: ProjectTask = {
       ...existing,
       ...edits,
+      dueDate: edits.dueDate ?? existing.dueDate,
       ...(assignee ? { assigneeName: assignee.name } : {}),
       updatedAt: new Date().toISOString(),
     };

@@ -274,7 +274,7 @@ export const App: React.FC = () => {
             className={activeTab === 'project-timeline' ? 'active' : ''}
             onClick={() => setActiveTab('project-timeline')}
           >
-            <CalendarDays size={16} /> 项目时间线
+            <CalendarDays size={16} /> 项目日历
           </button>
           <button
             type="button"

@@ -109,7 +109,7 @@ async def run_browser_flow(frontend_url: str, api_url: str, run_dir: Path) -> No
         page.set_default_timeout(60_000)
         page.set_default_navigation_timeout(60_000)
         try:
-            await page.goto(frontend_url, wait_until="domcontentloaded")
+            await page.goto(frontend_url, wait_until="commit")
             await page.locator(".app-shell").wait_for()
             gateway = page.locator(".gateway-switch select")
             if await gateway.input_value() != "fastapi":
@@ -156,7 +156,11 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
         "许星河归档验收记录。",
     ]
     today = await page.evaluate("() => { const value = new Date(); return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`; }")
+    today_date = date.fromisoformat(today)
+    week_start = today_date - timedelta(days=today_date.weekday())
+    urgent_due_date = today
     due_date = plus_days(today, 20)
+    task_due_dates = [urgent_due_date, due_date, due_date]
 
     await page.get_by_role("button", name="会议纪要行动项").click()
     await page.get_by_role("button", name="新建项目").click()
@@ -194,7 +198,7 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
         await page.get_by_label(f"行动项标题 {index + 1}").fill(task_titles[index])
         owner_id = ("mem_lin", "mem_zhou", "mem_xu")[index]
         await page.get_by_label(f"负责人 {index + 1}").select_option(owner_id)
-        await page.get_by_label(f"截止日期 {index + 1}").fill(due_date)
+        await page.get_by_label(f"截止日期 {index + 1}").fill(task_due_dates[index])
 
     for index in range(1, 4):
         await page.get_by_role("checkbox", name=f"选择行动项 {index}").check()
@@ -212,9 +216,28 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     task_ids = [task["id"] for task in tasks]
     meeting_id = tasks[0]["meetingId"]
 
-    await page.get_by_role("button", name="项目时间线").click()
+    await page.get_by_role("button", name="项目日历").click()
     await page.get_by_label("按项目筛选").locator(f'option[value="{meeting_id}"]').wait_for(state="attached")
     await page.get_by_label("按项目筛选").select_option(meeting_id)
+    week = page.locator(".timeline-day-heading")
+    if await week.count() != 7:
+        raise RuntimeError("项目日历周视图没有显示七个日期列。")
+    first_task_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
+    await first_task_bar.wait_for()
+    if "due-soon" not in (await first_task_bar.get_attribute("class") or ""):
+        raise RuntimeError("临近截止任务没有在周视图中醒目标记。")
+    first_task_row = page.locator(".timeline-task-row").filter(has_text=task_titles[0])
+    first_task_row_text = await first_task_row.inner_text()
+    if task_due_dates[0] not in first_task_row_text or "林知夏" not in first_task_row_text:
+        raise RuntimeError("周视图未显示任务截止日期和负责人。")
+
+    await page.get_by_role("button", name="月", exact=True).click()
+    if await week.count() < 28:
+        raise RuntimeError("项目日历月视图没有显示完整月份日期。")
+    await page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0]).wait_for()
+    await page.get_by_role("button", name="周", exact=True).click()
+    if await week.count() != 7:
+        raise RuntimeError("从月视图切回周视图失败。")
     await page.get_by_role("region", name="未排期任务").get_by_test_id("timeline-unscheduled-task").nth(2).wait_for()
     unscheduled = page.get_by_role("region", name="未排期任务").get_by_test_id("timeline-unscheduled-task")
     if await unscheduled.count() != 3:
@@ -228,19 +251,37 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     first_unscheduled = unscheduled.filter(has_text=task_titles[0])
     await first_unscheduled.click()
     detail = page.get_by_role("region", name="任务详情")
-    first_start = plus_days(today, 1)
-    first_end = plus_days(today, 2)
+    first_start = (week_start + timedelta(days=1)).isoformat()
+    first_end = (week_start + timedelta(days=2)).isoformat()
     await detail.get_by_label("排期开始日期").fill(first_start)
     await detail.get_by_label("排期结束日期").fill(first_end)
     await detail.get_by_role("button", name="保存日期").click()
     await page.get_by_role("status").filter(has_text="任务排期已保存").wait_for()
+    first_task_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
+    expected_first_label = f"{task_titles[0]}，林知夏，截止 {task_due_dates[0]}，排期 {first_start} 至 {first_end}，进行中"
+    if await first_task_bar.get_attribute("aria-label") != expected_first_label:
+        raise RuntimeError("日历任务没有显示标题、负责人、截止日期和排期。")
+
+    # 从日历任务详情修改截止日期，并立即核对日历与后端数据。
+    updated_due_date = (week_start + timedelta(days=(today_date.weekday() + 1) % 7)).isoformat()
+    await first_task_bar.click()
+    await detail.get_by_label("任务截止日期").fill(updated_due_date)
+    await detail.get_by_role("button", name="保存日期").click()
+    await page.get_by_role("status").filter(has_text="截止日期和排期已更新").wait_for()
+    expected_updated_label = f"{task_titles[0]}，林知夏，截止 {updated_due_date}，排期 {first_start} 至 {first_end}，进行中"
+    if await first_task_bar.get_attribute("aria-label") != expected_updated_label:
+        raise RuntimeError("修改截止日期后，周视图没有立即更新任务排期。")
+    updated_tasks = api_request(api_url, task_path)
+    updated_task = next(task for task in updated_tasks if task["id"] == task_ids[0])
+    if updated_task["dueDate"] != updated_due_date:
+        raise RuntimeError("从日历修改的截止日期没有写入后端数据库。")
 
     # 再安排第二条任务，确认恰有一条任务留在未排期侧栏。
     second_unscheduled = unscheduled.filter(has_text=task_titles[1])
     await second_unscheduled.click()
     second_detail = page.get_by_role("region", name="任务详情")
-    second_start = plus_days(today, 2)
-    second_end = plus_days(today, 3)
+    second_start = (week_start + timedelta(days=3)).isoformat()
+    second_end = (week_start + timedelta(days=4)).isoformat()
     await second_detail.get_by_label("排期开始日期").fill(second_start)
     await second_detail.get_by_label("排期结束日期").fill(second_end)
     await second_detail.get_by_role("button", name="保存日期").click()
@@ -253,7 +294,7 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
         raise RuntimeError("第二条已排期任务没有按日期显示在时间线上。")
 
     # 将任务条跨日拖动，保持原有跨度。
-    dragged_start = plus_days(today, 4)
+    dragged_start = (week_start + timedelta(days=5)).isoformat()
     bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
     drop_zone = page.get_by_label(f"{dragged_start} 排期放置区").first
     await drop_zone.evaluate("element => element.scrollIntoView({ block: 'center' })")
@@ -261,14 +302,17 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     await page.get_by_role("status").filter(has_text=f"已调整至 {dragged_start}").wait_for()
     expected_after_drag_end = plus_days(dragged_start, 1)
     await bar.wait_for()
-    expected_drag_label = f"{task_titles[0]}，林知夏，{dragged_start} 至 {expected_after_drag_end}，进行中"
+    expected_drag_label = (
+        f"{task_titles[0]}，林知夏，截止 {updated_due_date}，排期 "
+        f"{dragged_start} 至 {expected_after_drag_end}，进行中"
+    )
     if await bar.get_attribute("aria-label") != expected_drag_label:
         raise RuntimeError("拖动任务条后任务日期没有按原跨度跨日更新。")
 
     # 在任务详情表单中再精确改期，并刷新确认状态仍与 API 持久化值一致。
     await bar.click()
-    final_start = plus_days(today, 6)
-    final_end = plus_days(today, 8)
+    final_start = (week_start + timedelta(days=2)).isoformat()
+    final_end = (week_start + timedelta(days=4)).isoformat()
     await detail.get_by_label("排期开始日期").fill(final_start)
     await detail.get_by_label("排期结束日期").fill(final_end)
     await detail.get_by_role("button", name="保存日期").click()
@@ -276,7 +320,10 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     await page.get_by_role("button", name="刷新").click()
     final_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
     await final_bar.wait_for()
-    expected_label = f"{task_titles[0]}，林知夏，{final_start} 至 {final_end}，进行中"
+    expected_label = (
+        f"{task_titles[0]}，林知夏，截止 {updated_due_date}，排期 "
+        f"{final_start} 至 {final_end}，进行中"
+    )
     if await final_bar.get_attribute("aria-label") != expected_label:
         raise RuntimeError("刷新后时间线没有显示通过日期表单保存的起止日期。")
 
@@ -287,7 +334,7 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
 
     await page.reload(wait_until="domcontentloaded")
     await page.locator(".app-shell").wait_for()
-    await page.get_by_role("button", name="项目时间线").click()
+    await page.get_by_role("button", name="项目日历").click()
     await page.get_by_label("按项目筛选").locator(f'option[value="{meeting_id}"]').wait_for(state="attached")
     await page.get_by_label("按项目筛选").select_option(meeting_id)
     reloaded_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
@@ -302,12 +349,14 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     original_row = page.locator(f"#project-task-{task_ids[0]}")
     await original_row.wait_for()
     original_text = await original_row.inner_text()
+    if f"截止日期：{updated_due_date}" not in original_text:
+        raise RuntimeError("原项目任务详情没有显示日历中保存的截止日期。")
     if f"任务排期：{final_start} 至 {final_end}" not in original_text:
         raise RuntimeError("原项目任务详情没有显示相同的排期日期。")
     await original_row.get_by_role("button", name="调整任务日期").click()
     original_schedule = original_row.locator(".meeting-task-schedule")
-    original_final_start = plus_days(today, 9)
-    original_final_end = plus_days(today, 11)
+    original_final_start = (week_start + timedelta(days=3)).isoformat()
+    original_final_end = (week_start + timedelta(days=5)).isoformat()
     await original_schedule.get_by_label(f"开始日期 {task_titles[0]}").fill(original_final_start)
     await original_schedule.get_by_label(f"结束日期 {task_titles[0]}").fill(original_final_end)
     await original_schedule.get_by_role("button", name="保存排期").click()
@@ -315,13 +364,15 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     if f"任务排期：{original_final_start} 至 {original_final_end}" not in await original_row.inner_text():
         raise RuntimeError("原项目任务日期表单保存后未显示新日期。")
 
-    await page.get_by_role("button", name="项目时间线").click()
+    await page.get_by_role("button", name="项目日历").click()
     await page.get_by_label("按项目筛选").locator(f'option[value="{meeting_id}"]').wait_for(state="attached")
     await page.get_by_label("按项目筛选").select_option(meeting_id)
     final_original_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
     await final_original_bar.wait_for()
     if f"{original_final_start} 至 {original_final_end}" not in (await final_original_bar.get_attribute("aria-label") or ""):
         raise RuntimeError("原任务表单保存后的日期没有同步到项目时间线。")
+    if f"截止 {updated_due_date}" not in (await final_original_bar.get_attribute("aria-label") or ""):
+        raise RuntimeError("从原任务详情返回项目日历后，修改的截止日期没有保留。")
     final_original_task = next(
         task for task in api_request(api_url, task_path) if task["id"] == task_ids[0]
     )
@@ -332,7 +383,7 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
 
     # 只读成员既看不到可编辑日期表单，API 也拒绝保存日期。
     await page.locator('.ctx-select select[aria-label="当前成员"]').select_option("mem_xu")
-    await page.get_by_role("button", name="项目时间线").click()
+    await page.get_by_role("button", name="项目日历").click()
     await page.get_by_label("按项目筛选").locator(f'option[value="{meeting_id}"]').wait_for(state="attached")
     await page.get_by_label("按项目筛选").select_option(meeting_id)
     await page.get_by_text("当前账号仅有查看权限，无法调整任务日期。", exact=True).wait_for()
@@ -361,7 +412,7 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     ):
         raise RuntimeError("只读成员的请求意外改变了任务日期。")
 
-    print("已验证纪要手工建三条任务、两条排期及一条未排期、负责人筛选、任务条跨日拖动、原任务日期表单改期、刷新持久化及只读权限。")
+    print("已验证项目周/月视图、临近截止标记、标题和负责人展示、日历改截止日期即时更新及持久化、原任务详情跳转、排期拖动和只读权限。")
 
 
 def main() -> int:

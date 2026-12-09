@@ -19,7 +19,7 @@ interface ProjectTimelineViewProps {
   onOpenOriginalTask: (taskId: string) => void;
 }
 
-type TimelinePeriod = 'two-weeks' | 'month';
+type TimelinePeriod = 'week' | 'month';
 
 function dateFromString(value: string): Date {
   const [year, month, day] = value.split('-').map(Number);
@@ -53,7 +53,7 @@ function getDates(anchor: string, period: TimelinePeriod): string[] {
   }
   const count = period === 'month'
     ? new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()
-    : 14;
+    : 7;
   return Array.from({ length: count }, (_, index) => {
     const day = new Date(start);
     day.setDate(start.getDate() + index);
@@ -83,13 +83,14 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   onOpenOriginalTask,
 }) => {
   const [tasks, setTasks] = useState<ProjectTask[]>([]);
-  const [period, setPeriod] = useState<TimelinePeriod>('two-weeks');
+  const [period, setPeriod] = useState<TimelinePeriod>('week');
   const [anchorDate, setAnchorDate] = useState(today);
   const [projectId, setProjectId] = useState('all');
   const [assigneeId, setAssigneeId] = useState('all');
   const [selectedTaskId, setSelectedTaskId] = useState('');
   const [draftStartDate, setDraftStartDate] = useState('');
   const [draftEndDate, setDraftEndDate] = useState('');
+  const [draftDueDate, setDraftDueDate] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -120,19 +121,25 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
     (assigneeId === 'all' || task.assigneeId === assigneeId)), [tasks, assigneeId, projectId]);
   const unscheduledTasks = visibleTasks.filter((task) => !task.startDate || !task.endDate);
   const scheduledTasks = visibleTasks
-    .filter((task) => task.startDate && task.endDate && task.endDate >= dates[0] && task.startDate <= dates[dates.length - 1])
-    .sort((left, right) => (left.startDate ?? '').localeCompare(right.startDate ?? '') || left.title.localeCompare(right.title, 'zh-CN'));
+    .filter((task) => {
+      const dueInPeriod = task.dueDate >= dates[0] && task.dueDate <= dates[dates.length - 1];
+      const scheduleInPeriod = Boolean(task.startDate && task.endDate && task.endDate >= dates[0] && task.startDate <= dates[dates.length - 1]);
+      return dueInPeriod || scheduleInPeriod;
+    })
+    .sort((left, right) => left.dueDate.localeCompare(right.dueDate) || left.title.localeCompare(right.title, 'zh-CN'));
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
-  const draftInvalid = Boolean(draftStartDate) !== Boolean(draftEndDate) ||
+  const draftInvalid = !draftDueDate || Boolean(draftStartDate) !== Boolean(draftEndDate) ||
     Boolean(draftStartDate && draftEndDate && draftStartDate > draftEndDate);
   const draftChanged = selectedTask && (
-    (selectedTask.startDate ?? '') !== draftStartDate || (selectedTask.endDate ?? '') !== draftEndDate
+    (selectedTask.startDate ?? '') !== draftStartDate || (selectedTask.endDate ?? '') !== draftEndDate ||
+    selectedTask.dueDate !== draftDueDate
   );
 
   const openTask = (task: ProjectTask) => {
     setSelectedTaskId(task.id);
     setDraftStartDate(task.startDate ?? '');
     setDraftEndDate(task.endDate ?? '');
+    setDraftDueDate(task.dueDate ?? '');
     setError('');
     setNotice('');
   };
@@ -162,7 +169,25 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   const saveDraft = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedTask || draftInvalid) return;
-    await saveSchedule(selectedTask, draftStartDate || null, draftEndDate || null, '任务排期已保存。');
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await defaultGateway.updateProjectTask(workspaceId, selectedTask.id, currentActor.id, {
+        dueDate: draftDueDate,
+        startDate: draftStartDate || null,
+        endDate: draftEndDate || null,
+      });
+      setTasks((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
+      setDraftStartDate(updated.startDate ?? '');
+      setDraftEndDate(updated.endDate ?? '');
+      setDraftDueDate(updated.dueDate);
+      setNotice('截止日期和排期已更新。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleDrop = (event: React.DragEvent, date: string) => {
@@ -194,8 +219,12 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
 
   const movePeriod = (direction: number) => {
     const next = dateFromString(anchorDate);
-    if (period === 'month') next.setMonth(next.getMonth() + direction);
-    else next.setDate(next.getDate() + direction * 14);
+    if (period === 'month') {
+      next.setDate(1);
+      next.setMonth(next.getMonth() + direction);
+    } else {
+      next.setDate(next.getDate() + direction * 7);
+    }
     setAnchorDate(dateString(next));
   };
 
@@ -212,11 +241,11 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   });
 
   return (
-    <section className="project-timeline-view" aria-label="项目时间线">
+    <section className="project-timeline-view" aria-label="项目日历">
       <div className="timeline-page-header">
         <div>
-          <h2>项目时间线</h2>
-          <p className="muted">查看任务起止日期和负责人；拖动任务条即可调整排期。</p>
+          <h2>项目日历</h2>
+          <p className="muted">按截止日期查看任务和负责人，临近交付的任务会醒目标记。</p>
         </div>
         <div className="timeline-filters">
           <label>项目
@@ -241,9 +270,9 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
       {notice && <p className="timeline-message" role="status">{notice}</p>}
 
       <div className="timeline-period-toolbar">
-        <div className="timeline-period-switch" aria-label="时间线范围">
-          <button type="button" className={period === 'two-weeks' ? 'active' : ''} onClick={() => setPeriod('two-weeks')}>两周</button>
-          <button type="button" className={period === 'month' ? 'active' : ''} onClick={() => setPeriod('month')}>月度</button>
+        <div className="timeline-period-switch" aria-label="日历视图">
+          <button type="button" className={period === 'week' ? 'active' : ''} onClick={() => setPeriod('week')}>周</button>
+          <button type="button" className={period === 'month' ? 'active' : ''} onClick={() => setPeriod('month')}>月</button>
         </div>
         <div className="timeline-range-controls">
           <button type="button" className="icon-btn" title="上一时间段" aria-label="上一时间段" onClick={() => movePeriod(-1)}><ArrowLeft size={16} /></button>
@@ -264,11 +293,18 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                 {dateHeaders}
               </div>
               {scheduledTasks.map((task) => {
-                const visibleStart = task.startDate! < periodStart ? periodStart : task.startDate!;
-                const visibleEnd = task.endDate! > periodEnd ? periodEnd : task.endDate!;
+                const hasVisibleSchedule = Boolean(task.startDate && task.endDate && task.endDate >= periodStart && task.startDate <= periodEnd);
+                const visibleStart = hasVisibleSchedule
+                  ? (task.startDate! < periodStart ? periodStart : task.startDate!)
+                  : task.dueDate;
+                const visibleEnd = hasVisibleSchedule
+                  ? (task.endDate! > periodEnd ? periodEnd : task.endDate!)
+                  : task.dueDate;
                 const firstDayIndex = daysBetween(periodStart, visibleStart);
                 const lastDayIndex = daysBetween(periodStart, visibleEnd);
                 const taskGridColumn = `${firstDayIndex + 2} / ${lastDayIndex + 3}`;
+                const daysUntilDue = daysBetween(today(), task.dueDate);
+                const isDueSoon = task.status !== 'completed' && daysUntilDue <= 3;
                 return <div
                   key={task.id}
                   className="timeline-grid-row timeline-task-row"
@@ -279,7 +315,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                   <div className="timeline-task-label">
                     <button type="button" className="timeline-task-name" onClick={() => openTask(task)}>{task.title}</button>
                     <span>{task.assigneeName} · {task.status === 'completed' ? '已完成' : '进行中'}</span>
-                    <small>{task.startDate} 至 {task.endDate}</small>
+                    <small className={isDueSoon ? 'timeline-due-label urgent' : 'timeline-due-label'}>截止：{task.dueDate}</small>
                   </div>
                   {dates.map((date, index) => <div
                     key={date}
@@ -292,10 +328,10 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                   />)}
                   <button
                     type="button"
-                    className={`timeline-task-bar ${task.status === 'completed' ? 'completed' : ''}`}
+                    className={`timeline-task-bar ${task.status === 'completed' ? 'completed' : ''} ${isDueSoon ? 'due-soon' : ''} ${!hasVisibleSchedule ? 'deadline-only' : ''}`}
                     data-testid="timeline-task-bar"
                     style={{ gridColumn: taskGridColumn }}
-                    title={`${task.title} · ${task.assigneeName} · ${task.startDate} 至 ${task.endDate}`}
+                    title={`${task.title} · ${task.assigneeName} · 截止 ${task.dueDate}${hasVisibleSchedule ? ` · 排期 ${task.startDate} 至 ${task.endDate}` : ''}`}
                     draggable={canEdit}
                     onDragStart={(event) => {
                       event.dataTransfer.setData('application/x-orgflow-task', task.id);
@@ -303,9 +339,9 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                       event.dataTransfer.effectAllowed = 'move';
                     }}
                     onClick={() => openTask(task)}
-                    aria-label={`${task.title}，${task.assigneeName}，${task.startDate} 至 ${task.endDate}${task.status === 'completed' ? '，已完成' : '，进行中'}`}
+                    aria-label={`${task.title}，${task.assigneeName}，截止 ${task.dueDate}${hasVisibleSchedule ? `，排期 ${task.startDate} 至 ${task.endDate}` : ''}${task.status === 'completed' ? '，已完成' : '，进行中'}`}
                   >
-                    {task.title}
+                    {hasVisibleSchedule ? task.title : `截止 · ${task.title}`}
                   </button>
                 </div>;
               })}
@@ -362,22 +398,24 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
             </div>
             <h4>{selectedTask.title}</h4>
             <p className="muted">项目：{selectedTask.meetingTitle}</p>
-            <p className="muted">原截止日期：{selectedTask.dueDate}</p>
             {canEdit ? <form onSubmit={saveDraft}>
+              <label>截止日期
+                <input aria-label="任务截止日期" type="date" value={draftDueDate} required disabled={saving} onChange={(event) => setDraftDueDate(event.target.value)} />
+              </label>
               <label>开始日期
                 <input aria-label="排期开始日期" type="date" value={draftStartDate} disabled={saving} onChange={(event) => setDraftStartDate(event.target.value)} />
               </label>
               <label>结束日期
                 <input aria-label="排期结束日期" type="date" value={draftEndDate} disabled={saving} onChange={(event) => setDraftEndDate(event.target.value)} />
               </label>
-              {draftInvalid && <p className="timeline-field-error" role="alert">请同时填写两个日期，且结束日期不能早于开始日期。</p>}
+              {draftInvalid && <p className="timeline-field-error" role="alert">请填写截止日期；排期开始和结束日期需同时填写，且结束日期不能早于开始日期。</p>}
               <div className="timeline-detail-actions">
                 <button type="submit" className="btn btn-primary" disabled={!draftChanged || draftInvalid || saving}><Save size={14} /> 保存日期</button>
                 <button type="button" className="btn btn-outline" disabled={saving || (!draftStartDate && !draftEndDate)} onClick={() => { setDraftStartDate(''); setDraftEndDate(''); }}>
                   清除日期
                 </button>
               </div>
-            </form> : <p className="timeline-readonly-dates">排期日期：{selectedTask.startDate && selectedTask.endDate
+            </form> : <p className="timeline-readonly-dates">截止日期：{selectedTask.dueDate}<br />排期日期：{selectedTask.startDate && selectedTask.endDate
               ? `${selectedTask.startDate} 至 ${selectedTask.endDate}` : '尚未安排'}</p>}
             <button type="button" className="btn btn-outline timeline-original-task" onClick={() => onOpenOriginalTask(selectedTask.id)}>
               打开原任务 <ExternalLink size={14} />

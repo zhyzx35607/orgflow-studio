@@ -141,6 +141,7 @@ class UpdateProjectTaskSchedulePayload(BaseModel):
     title: str | None = Field(default=None, min_length=1)
     assigneeId: str | None = None
     status: Literal["open", "completed"] | None = None
+    dueDate: date | None = None
     sourcePassage: str | None = None
     checklistItems: list[str] | None = None
     dependsOnTaskIds: list[str] | None = None
@@ -1498,6 +1499,11 @@ def create_app(db_path: str | None = None) -> FastAPI:
         provided = body.model_fields_set - {"actorId"}
         start_date = body.startDate.isoformat() if "startDate" in provided and body.startDate else task["start_date"]
         end_date = body.endDate.isoformat() if "endDate" in provided and body.endDate else task["end_date"]
+        due_date = task["due_date"]
+        if "dueDate" in provided:
+            if body.dueDate is None:
+                raise HTTPException(status_code=422, detail="截止日期不能为空。")
+            due_date = body.dueDate.isoformat()
         if "startDate" in provided and body.startDate is None:
             start_date = None
         if "endDate" in provided and body.endDate is None:
@@ -1576,12 +1582,12 @@ def create_app(db_path: str | None = None) -> FastAPI:
         db.execute(
             """
             UPDATE project_tasks
-            SET title = ?, assignee_id = ?, assignee_name = ?, status = ?, source_passage = ?,
+            SET title = ?, assignee_id = ?, assignee_name = ?, due_date = ?, status = ?, source_passage = ?,
                 checklist_items_json = ?, dependency_ids_json = ?, start_date = ?, end_date = ?, updated_at = ?
             WHERE workspace_id = ? AND id = ?
             """,
             (
-                title, assignee_id, assignee_name, status, source_passage,
+                title, assignee_id, assignee_name, due_date, status, source_passage,
                 json.dumps(checklist_items, ensure_ascii=False),
                 json.dumps(dependency_ids, ensure_ascii=False), start_date, end_date,
                 utc_now_iso(),
