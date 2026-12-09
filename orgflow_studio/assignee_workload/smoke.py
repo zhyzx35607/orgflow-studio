@@ -71,8 +71,6 @@ async def run_browser_flow(
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Playwright 浏览器目录须位于工作区内：{browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
@@ -80,8 +78,8 @@ async def run_browser_flow(
             browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         except Exception as exc:
             raise RuntimeError(
-                "未找到 Chromium，请在工作区 .tmp/playwright-browsers 下运行 "
-                "python -m playwright install chromium"
+                "未找到可用 Chromium。请运行 `python -m playwright install chromium`，"
+                "或将 PLAYWRIGHT_BROWSERS_PATH 指向已安装的 Playwright 浏览器缓存。"
             ) from exc
         context = await browser.new_context()
         page = await context.new_page()

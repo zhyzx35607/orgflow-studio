@@ -217,7 +217,7 @@ python -m orgflow_studio.assignee_workload.smoke
 python scripts/smoke_project_checklist_templates.py
 ```
 
-浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境可放在 `$TMPDIR/venv`，浏览器缓存可放在 `.tmp/playwright-browsers`。会议行动项的 CI 冒烟会重启 FastAPI 后再次验证持久化；浏览器流程使用临时数据库和本地前端服务。
+浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境可放在 `$TMPDIR/venv`，浏览器缓存可放在 `.tmp/playwright-browsers`；若机器已有 Playwright 浏览器缓存，可将 `PLAYWRIGHT_BROWSERS_PATH` 指向该目录以复用并避免下载。会议行动项的 CI 冒烟会重启 FastAPI 后再次验证持久化；浏览器流程使用临时数据库和本地前端服务。
 
 ## 项目结构
 
