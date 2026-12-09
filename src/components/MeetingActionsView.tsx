@@ -197,9 +197,12 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   useEffect(() => {
     if (!initialFocusedTaskId) return;
     setPage('tasks');
+    const task = tasks.find((candidate) => candidate.id === initialFocusedTaskId);
+    if (!task) return;
+    setTaskProjectId(task.meetingId);
     setFocusedTaskId(initialFocusedTaskId);
     setExpandedTaskId(initialFocusedTaskId);
-  }, [initialFocusedTaskId]);
+  }, [initialFocusedTaskId, tasks]);
 
   useEffect(() => {
     const runningEntry = timeEntries.find((entry) =>
@@ -385,6 +388,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
 
   const openTask = (task: ProjectTask) => {
     setPage('tasks');
+    setTaskProjectId(task.meetingId);
     setFocusedTaskId(task.id);
     setExpandedTaskId(task.id);
   };

@@ -22,6 +22,16 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 
 ## 快速运行
 
+### 一键启动完整应用
+
+安装 Docker Compose 后，在仓库根目录运行：
+
+```bash
+docker compose up --build
+```
+
+构建完成后访问 `http://localhost:8000`。应用使用 FastAPI 和 SQLite，数据库保存在 Compose 卷中；按 `Ctrl+C` 停止服务，运行 `docker compose down` 可停止并移除容器。
+
 ### 浏览器离线演示
 
 ```bash
@@ -189,7 +199,7 @@ backend/tests/      后端 API 与流程测试
 orgflow_studio/     浏览器与 API 冒烟流程
 examples/           冒烟测试依赖与功能示例
 scripts/            浏览器冒烟脚本
-tests/              Meeting Actions 持久化与导出测试
+tests/              会议行动项持久化与导出测试
 .github/workflows/  GitHub Actions 持续集成
 ```
 
