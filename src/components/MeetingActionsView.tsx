@@ -241,7 +241,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     } else if (!loading) {
       setFocusedTaskId('');
     }
-  }, [focusedTaskId, page, tasks, loading]);
+  }, [focusedTaskId, page, taskProjectId, tasks, loading]);
 
   useEffect(() => {
     if (!initialFocusedTaskId) return;

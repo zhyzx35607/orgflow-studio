@@ -45,7 +45,9 @@ export const AssigneeWorkloadView: React.FC<AssigneeWorkloadViewProps> = ({
   const projects = useMemo(() => {
     const byId = new Map<string, string>();
     tasks.forEach((task) => byId.set(task.meetingId, task.meetingTitle));
-    return [...byId].map(([id, title]) => ({ id, title }));
+    return [...byId]
+      .map(([id, title]) => ({ id, title }))
+      .sort((left, right) => left.title.localeCompare(right.title, 'zh-CN'));
   }, [tasks]);
   const projectTasks = useMemo(() => selectedProjectId === 'all'
     ? tasks
@@ -70,7 +72,8 @@ export const AssigneeWorkloadView: React.FC<AssigneeWorkloadViewProps> = ({
         dueTasks,
         overdueCount: dueTasks.filter((task) => task.dueDate < today).length,
       };
-    });
+    }).sort((left, right) => right.openTasks.length - left.openTasks.length
+      || left.member.name.localeCompare(right.member.name, 'zh-CN'));
   }, [horizon, members, projectTasks, today]);
 
   const visibleWorkloads = allMembersSelected
@@ -82,7 +85,7 @@ export const AssigneeWorkloadView: React.FC<AssigneeWorkloadViewProps> = ({
       <header className="assignee-workload-header">
         <div>
           <h2>成员任务负载</h2>
-          <p className="muted">查看各成员未完成任务数量及未来 14 天内到期的任务，包含已逾期任务。</p>
+          <p className="muted">按未完成任务数由高到低排列；查看未来 14 天内到期的任务，包含已逾期任务。</p>
         </div>
         <div className="assignee-workload-filters">
           <label className="assignee-workload-filter">
@@ -112,7 +115,7 @@ export const AssigneeWorkloadView: React.FC<AssigneeWorkloadViewProps> = ({
 
       {visibleWorkloads.length === 0 ? (
         <div className="assignee-workload-empty panel" role="status">
-          {members.length === 0 ? '当前项目暂无成员。' : '未找到所选成员。'}
+          {members.length === 0 ? '当前筛选范围内暂无成员。' : '未找到所选成员。'}
         </div>
       ) : (
         <div className="assignee-workload-list">
@@ -139,15 +142,16 @@ export const AssigneeWorkloadView: React.FC<AssigneeWorkloadViewProps> = ({
                         <button
                           type="button"
                           className="assignee-workload-task-link"
+                          aria-label={`打开任务详情：${task.title}，项目：${task.meetingTitle}，截止日期：${task.dueDate}`}
                           onClick={() => onOpenTask(task.id)}
                         >
                           <span className="assignee-workload-task-copy">
                             <strong>{task.title}</strong>
                             <span>{task.meetingTitle}</span>
                           </span>
-                          <span className={`assignee-workload-due ${overdue ? 'overdue' : ''}`}>
+                          <time className={`assignee-workload-due ${overdue ? 'overdue' : ''}`} dateTime={task.dueDate}>
                             {overdue ? '已逾期' : '截止'} · {formatDueDate(task.dueDate)}
-                          </span>
+                          </time>
                         </button>
                       </li>
                     );
