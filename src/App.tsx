@@ -24,6 +24,7 @@ import { LeaveCalendarView } from './components/LeaveCalendarView';
 import { TeamDirectoryView } from './components/TeamDirectoryView';
 import { TimeEntriesView } from './components/TimeEntriesView';
 import { ProjectTimelineView } from './components/ProjectTimelineView';
+import { AssigneeWorkloadView } from './components/AssigneeWorkloadView';
 import { createTeamDirectoryProfiles } from './data/teamDirectory';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
@@ -34,6 +35,7 @@ type ActiveTab =
   | 'workflow-center'
   | 'meeting-actions'
   | 'project-timeline'
+  | 'assignee-workload'
   | 'meeting-finder'
   | 'workspace-docs'
   | 'nl-compiler'
@@ -68,6 +70,9 @@ export const App: React.FC = () => {
     tasks: ProjectTask[];
     entries: TimeEntry[];
   }>({ tasks: [], entries: [] });
+  const [workloadTasks, setWorkloadTasks] = useState<ProjectTask[]>([]);
+  const [selectedWorkloadProjectId, setSelectedWorkloadProjectId] = useState('all');
+  const [selectedWorkloadMemberId, setSelectedWorkloadMemberId] = useState('all');
   const [activeActorId, setActiveActorId] = useState<string>(() =>
     window.localStorage.getItem(ACTIVE_ACTOR_KEY) ?? 'mem_lin',
   );
@@ -127,6 +132,25 @@ export const App: React.FC = () => {
     ]);
     setTimeEntryData({ tasks, entries });
   }, [activeActorId, currentWorkspaceId, gatewayMode]);
+
+  useEffect(() => {
+    setSelectedWorkloadProjectId('all');
+    setSelectedWorkloadMemberId('all');
+  }, [currentWorkspaceId]);
+
+  useEffect(() => {
+    if (activeTab !== 'assignee-workload') return;
+    let current = true;
+    setWorkloadTasks([]);
+    void defaultGateway.listProjectTasks(currentWorkspaceId).then((tasks) => {
+      if (current) setWorkloadTasks(tasks);
+    }).catch((error) => {
+      if (current) console.error('成员任务负载加载失败', error);
+    });
+    return () => {
+      current = false;
+    };
+  }, [activeTab, currentWorkspaceId, gatewayMode]);
 
   useEffect(() => {
     let mounted = true;
@@ -251,6 +275,13 @@ export const App: React.FC = () => {
             onClick={() => setActiveTab('project-timeline')}
           >
             <CalendarDays size={16} /> 项目时间线
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'assignee-workload' ? 'active' : ''}
+            onClick={() => setActiveTab('assignee-workload')}
+          >
+            <UsersRound size={16} /> 成员任务负载
           </button>
           <button
             type="button"
@@ -506,6 +537,20 @@ export const App: React.FC = () => {
             }}
             onRefreshTimeEntries={refreshTimeEntries}
             onOpenOriginalTask={(taskId) => {
+              setOriginalTaskFocusId(taskId);
+              setActiveTab('meeting-actions');
+            }}
+          />
+        )}
+        {activeTab === 'assignee-workload' && (
+          <AssigneeWorkloadView
+            members={snapshot.members}
+            tasks={workloadTasks}
+            selectedProjectId={selectedWorkloadProjectId}
+            onSelectProject={setSelectedWorkloadProjectId}
+            selectedMemberId={selectedWorkloadMemberId}
+            onSelectMember={setSelectedWorkloadMemberId}
+            onOpenTask={(taskId) => {
               setOriginalTaskFocusId(taskId);
               setActiveTab('meeting-actions');
             }}

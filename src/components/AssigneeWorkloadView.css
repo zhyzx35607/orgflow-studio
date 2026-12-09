@@ -1,0 +1,180 @@
+.assignee-workload-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.assignee-workload-header,
+.assignee-workload-member-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.assignee-workload-header h2,
+.assignee-workload-member h3 {
+  margin: 0;
+}
+
+.assignee-workload-header p,
+.assignee-workload-member-header p {
+  margin: 5px 0 0;
+}
+
+.assignee-workload-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.assignee-workload-filters {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+}
+
+.assignee-workload-filter select {
+  min-width: 180px;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--text-main);
+  font: inherit;
+}
+
+.assignee-workload-list {
+  display: grid;
+  gap: 12px;
+}
+
+.assignee-workload-member {
+  padding: 16px;
+}
+
+.assignee-workload-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 14px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.assignee-workload-stats strong {
+  color: var(--text-main);
+  font-size: 16px;
+}
+
+.assignee-workload-overdue-count,
+.assignee-workload-due.overdue {
+  color: #b42318;
+}
+
+.assignee-workload-task-list {
+  display: grid;
+  gap: 7px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assignee-workload-task-list li {
+  min-width: 0;
+}
+
+.assignee-workload-task-link {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.assignee-workload-task-link:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.assignee-workload-task-link:focus-visible,
+.assignee-workload-filter select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.assignee-workload-task-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.assignee-workload-task-copy strong {
+  overflow-wrap: anywhere;
+}
+
+.assignee-workload-task-copy span,
+.assignee-workload-due {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.assignee-workload-due {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.assignee-workload-empty,
+.assignee-workload-empty-tasks {
+  padding: 14px;
+  color: var(--text-muted);
+}
+
+.assignee-workload-empty {
+  margin: 0;
+}
+
+.assignee-workload-empty-tasks {
+  margin: 12px 0 0;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+
+@media (max-width: 620px) {
+  .assignee-workload-header,
+  .assignee-workload-member-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .assignee-workload-stats {
+    justify-content: flex-start;
+  }
+
+  .assignee-workload-filter select {
+    width: 100%;
+  }
+
+  .assignee-workload-filters {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .assignee-workload-task-link {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
+  }
+}

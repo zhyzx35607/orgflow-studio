@@ -18,6 +18,7 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 - **团队目录**：搜索成员、查看汇报关系与团队资料，并通过链接打开相应团队筛选。
 - **项目工时与周报**：会议作为项目、会议行动项作为任务。成员在任务详情中开始或停止计时，也可补录历史记录，并修改或删除本人记录。计时状态会保存，刷新后仍可继续。负责人可从项目导航按自然周和成员查看项目、成员及任务汇总，下载 CSV，并从汇总行打开原任务。沿用项目所在空间的可见范围，工时只记录实际投入，不用于推断绩效，也不涉及考勤或薪资。
 - **项目任务时间线**：把已有项目任务排入两周或月度视图，按负责人筛选，查看任务日期与完成状态；拖动任务调整日期，也可在任务详情中精确填写。未排期任务集中显示，并可跳转回原任务。
+- **项目成员任务负载**：从项目导航按成员查看未完成任务数，以及已逾期和未来 14 天内到期的任务；可筛选成员并从任务链接打开现有详情，调整负责人或状态后查看更新后的负载。
 - **项目任务清单模板**：从现有项目勾选任务保存模板，保留说明、检查项与顺序，不复制完成状态或讨论记录；新建项目时或已有项目的任务页均可预览并套用模板，调整任务名称、负责人映射和相对截止日期后一次生成普通项目任务。
 - **项目任务前置关系**：在任务详情中指定一个或多个前置任务；项目任务列表展示依赖与可开始状态，并可切换到按依赖顺序排列的视图。
 
@@ -116,6 +117,25 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studi
 
 冒烟流程通过会议纪要页面新建项目任务，再进入时间线检查负责人筛选、未排期列表、跨日拖动、详情表单、刷新持久化和只读账号。它使用临时 SQLite 数据库，不会改动演示数据。
 
+## 项目成员任务负载
+
+从项目导航打开「成员任务负载」，可查看当前工作区各项目成员的未完成任务数量和近期到期任务。可按项目和成员筛选，也可选择「全部项目」或「全部成员」对比分配情况。近期任务包括已逾期任务和未来两周内到期的未完成任务。
+
+点击任务标题会打开现有任务详情。可在详情中调整负责人或任务状态并保存，返回成员任务负载视图后，成员统计和任务列表会反映最新分配与完成状态。
+
+真实浏览器冒烟会启动临时后端和前端，创建示例项目与任务，按成员检查未完成数量和近期任务，通过任务链接修改负责人及状态，再验证筛选和视图更新：
+
+```bash
+mkdir -p .tmp
+export TMPDIR="$PWD/.tmp"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+npm ci
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studio.assignee_workload.smoke
+```
+
 ## 项目任务清单模板
 
 在「项目任务列表」打开「保存所选任务为模板」，选择来源项目、填写模板名称并勾选要复用的任务，然后保存。模板按任务顺序保存名称、说明、检查项、负责人以及相对来源项目开始日的截止日期。任务以未完成状态开始，讨论记录不包含在模板中。
@@ -172,7 +192,7 @@ ORGFLOW_URL=http://127.0.0.1:8000 python -m orgflow_studio.meeting_actions.smoke
 
 ## 自动化验证
 
-GitHub Actions 除前端测试、类型检查、生产构建、后端测试和代码风格外，也会在 Chromium 中运行项目时间线与清单模板冒烟。主要检查命令如下：
+GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及时间线、清单模板和成员任务负载等 Chromium 冒烟。主要检查命令如下：
 
 ```bash
 npm ci
@@ -184,7 +204,7 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_checklist_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/task_dependencies orgflow_studio/assignee_workload orgflow_studio/project_checklist_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
@@ -193,6 +213,7 @@ python -m orgflow_studio.team_directory.smoke
 python scripts/smoke-meeting-finder.py
 python -m orgflow_studio.time_entries.smoke
 python -m orgflow_studio.task_timeline.smoke
+python -m orgflow_studio.assignee_workload.smoke
 python scripts/smoke_project_checklist_templates.py
 ```
 

@@ -820,7 +820,10 @@ export class OrgFlowGateway {
       return role?.permissions.includes('schema:edit') || role?.permissions.includes('org:admin');
     });
     if (!canEdit) throw new Error('当前成员没有编辑此任务的权限。');
-    if (edits.assigneeId && !bundle.members.some((member) => member.id === edits.assigneeId && member.workspaceId === workspaceId)) {
+    const assignee = edits.assigneeId
+      ? bundle.members.find((member) => member.id === edits.assigneeId && member.workspaceId === workspaceId)
+      : undefined;
+    if (edits.assigneeId && !assignee) {
       throw new Error('请选择当前空间内的负责人。');
     }
     if (edits.dependsOnTaskIds) {
@@ -851,7 +854,12 @@ export class OrgFlowGateway {
       };
       if (candidateTasks.some((task) => hasCycle(task.id))) throw new Error('任务前置关系不能形成循环。');
     }
-    const updated: ProjectTask = { ...existing, ...edits, updatedAt: new Date().toISOString() };
+    const updated: ProjectTask = {
+      ...existing,
+      ...edits,
+      ...(assignee ? { assigneeName: assignee.name } : {}),
+      updatedAt: new Date().toISOString(),
+    };
     saveMeetingStore({ ...store, projectTasks: (store.projectTasks ?? []).map((task) => task.id === taskId ? updated : task) });
     return updated;
   }
