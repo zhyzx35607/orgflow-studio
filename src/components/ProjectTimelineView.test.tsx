@@ -35,6 +35,13 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
     members={members}
     currentActor={currentActor}
     canEdit={canEdit}
+    timeEntries={[]}
+    onStartTimeEntry={vi.fn(async () => {})}
+    onStopTimeEntry={vi.fn(async () => {})}
+    onCreateTimeEntry={vi.fn(async () => {})}
+    onUpdateTimeEntry={vi.fn(async () => {})}
+    onDeleteTimeEntry={vi.fn(async () => {})}
+    onRefreshTimeEntries={vi.fn(async () => {})}
     onOpenOriginalTask={vi.fn()}
   />;
   const view = render(editable(true));

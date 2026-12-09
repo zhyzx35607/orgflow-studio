@@ -32,6 +32,22 @@ it('wires task scheduling through timeline navigation and respects the read-only
 
   const unscheduled = await screen.findByRole('button', { name: /确认上线清单/ });
   fireEvent.click(unscheduled);
+  const timePanel = await screen.findByRole('region', { name: /工时记录/ });
+  fireEvent.click(within(timePanel).getByRole('button', { name: /开始计时/ }));
+  await within(timePanel).findByRole('button', { name: '停止并保存' });
+
+  fireEvent.click(screen.getByRole('button', { name: /Form Studio 设计器/ }));
+  fireEvent.click(screen.getByRole('button', { name: /项目时间线/ }));
+  await screen.findByRole('region', { name: '项目时间线' });
+  fireEvent.click(await screen.findByRole('button', { name: /确认上线清单/ }));
+  const restoredTimePanel = await screen.findByRole('region', { name: /工时记录/ });
+  await within(restoredTimePanel).findByRole('button', { name: '停止并保存' });
+  fireEvent.change(within(restoredTimePanel).getByLabelText('停止计时工作说明'), {
+    target: { value: '验证项目页计时恢复' },
+  });
+  fireEvent.click(within(restoredTimePanel).getByRole('button', { name: '停止并保存' }));
+  await within(restoredTimePanel).findByText('计时已停止并保存。');
+
   fireEvent.click(screen.getByRole('button', { name: /打开原任务/ }));
 
   const task = await defaultGateway.listProjectTasks('ws_nebula').then((tasks) => tasks[0]);
@@ -81,4 +97,4 @@ it('wires task scheduling through timeline navigation and respects the read-only
   fireEvent.click(within(taskDetails).getByRole('button', { name: /打开原任务/ }));
   await screen.findByRole('button', { name: '查看排期' });
   expect(container.querySelector(`#project-task-${task.id}`)).toBeTruthy();
-}, 30000);
+}, 60000);

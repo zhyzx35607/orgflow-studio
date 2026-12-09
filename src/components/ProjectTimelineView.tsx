@@ -1,13 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, ExternalLink, RefreshCw, Save } from 'lucide-react';
 import { defaultGateway } from '../services/gateway';
-import { ProjectTask, WorkspaceMember } from '../types/domain';
+import { ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
+import { TaskTimeEntryPanel, TimeEntryEdits, TimeEntryInput } from './TaskTimeEntryPanel';
 
 interface ProjectTimelineViewProps {
   workspaceId: string;
   members: WorkspaceMember[];
   currentActor: WorkspaceMember;
   canEdit: boolean;
+  timeEntries: TimeEntry[];
+  onStartTimeEntry(taskId: string): Promise<void>;
+  onStopTimeEntry(entryId: string, description: string): Promise<void>;
+  onCreateTimeEntry(input: TimeEntryInput): Promise<void>;
+  onUpdateTimeEntry(entryId: string, edits: TimeEntryEdits): Promise<void>;
+  onDeleteTimeEntry(entryId: string): Promise<void>;
+  onRefreshTimeEntries(): Promise<void>;
   onOpenOriginalTask: (taskId: string) => void;
 }
 
@@ -65,6 +73,13 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   members,
   currentActor,
   canEdit,
+  timeEntries,
+  onStartTimeEntry,
+  onStopTimeEntry,
+  onCreateTimeEntry,
+  onUpdateTimeEntry,
+  onDeleteTimeEntry,
+  onRefreshTimeEntries,
   onOpenOriginalTask,
 }) => {
   const [tasks, setTasks] = useState<ProjectTask[]>([]);
@@ -367,6 +382,18 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
             <button type="button" className="btn btn-outline timeline-original-task" onClick={() => onOpenOriginalTask(selectedTask.id)}>
               打开原任务 <ExternalLink size={14} />
             </button>
+            <TaskTimeEntryPanel
+              workspaceId={workspaceId}
+              task={selectedTask}
+              currentActor={currentActor}
+              entries={timeEntries}
+              onStart={onStartTimeEntry}
+              onStop={onStopTimeEntry}
+              onCreate={onCreateTimeEntry}
+              onUpdate={onUpdateTimeEntry}
+              onDelete={onDeleteTimeEntry}
+              onRefresh={onRefreshTimeEntries}
+            />
           </section>}
         </aside>
       </div>

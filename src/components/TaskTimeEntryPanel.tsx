@@ -3,14 +3,14 @@ import { Clock3, Pencil, Play, Square, Trash2 } from 'lucide-react';
 import { ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import './TaskTimeEntryPanel.css';
 
-interface TimeEntryInput {
+export interface TimeEntryInput {
   taskId: string;
   date: string;
   durationMinutes: number;
   description: string;
 }
 
-interface TimeEntryEdits {
+export interface TimeEntryEdits {
   date: string;
   durationMinutes: number;
   description: string;

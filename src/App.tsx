@@ -147,7 +147,7 @@ export const App: React.FC = () => {
   }, [currentWorkspaceId, refreshWorkspace]);
 
   useEffect(() => {
-    if ((activeTab === 'time-entries' || activeTab === 'meeting-actions') && activeActorId) {
+    if ((activeTab === 'time-entries' || activeTab === 'meeting-actions' || activeTab === 'project-timeline') && activeActorId) {
       void refreshTimeEntries().catch((error) => {
         console.error('工时记录加载失败', error);
       });
@@ -488,6 +488,23 @@ export const App: React.FC = () => {
             members={snapshot.members}
             currentActor={currentActor}
             canEdit={canEditTaskSchedule}
+            timeEntries={timeEntryData.entries}
+            onStartTimeEntry={async (taskId) => {
+              await defaultGateway.startTimeEntry(currentWorkspaceId, currentActor.id, taskId);
+            }}
+            onStopTimeEntry={async (entryId, description) => {
+              await defaultGateway.stopTimeEntry(currentWorkspaceId, currentActor.id, entryId, description);
+            }}
+            onCreateTimeEntry={async (input) => {
+              await defaultGateway.createManualTimeEntry(currentWorkspaceId, currentActor.id, input);
+            }}
+            onUpdateTimeEntry={async (entryId, input) => {
+              await defaultGateway.updateTimeEntry(currentWorkspaceId, currentActor.id, entryId, input);
+            }}
+            onDeleteTimeEntry={async (entryId) => {
+              await defaultGateway.deleteTimeEntry(currentWorkspaceId, currentActor.id, entryId);
+            }}
+            onRefreshTimeEntries={refreshTimeEntries}
             onOpenOriginalTask={(taskId) => {
               setOriginalTaskFocusId(taskId);
               setActiveTab('meeting-actions');
