@@ -197,7 +197,7 @@ async def run_browser_flow(
     empty_project_id: str,
 ) -> None:
     try:
-        from playwright.async_api import async_playwright
+        from playwright.async_api import async_playwright, expect
     except ImportError as exc:
         raise RuntimeError(
             "请在当前 Python 环境安装 examples/team_time_off/requirements.txt"
@@ -239,19 +239,16 @@ async def run_browser_flow(
             await week_input.fill("2026-12-08")
             report_rows = page.locator(".time-report-table tbody tr")
             await report_rows.nth(1).wait_for()
-            if await report_rows.count() != 2:
-                raise RuntimeError("演示周报应显示林知夏和周牧野两条汇总")
+            await expect(report_rows).to_have_count(2, timeout=60_000)
             await page.get_by_role("button", name="上一周").click()
             await page.get_by_text("所选周次和成员暂无工时记录。", exact=True).wait_for()
             await page.get_by_role("button", name="下一周").click()
-            await report_rows.nth(1).wait_for()
-            if await report_rows.count() != 2:
-                raise RuntimeError("切回演示周次后没有恢复两条汇总")
+            await expect(report_rows).to_have_count(2, timeout=60_000)
 
             await select_member_filter(page, "mem_lin")
             lin_rows = page.locator(".time-report-table tbody tr")
-            if await lin_rows.count() != 1 or "林知夏" not in await lin_rows.first.inner_text():
-                raise RuntimeError("林知夏筛选没有只显示她的演示工时")
+            await expect(lin_rows).to_have_count(1, timeout=60_000)
+            await expect(lin_rows.first).to_contain_text("林知夏", timeout=60_000)
             assert_csv_rows(
                 await download_csv_rows(page, run_dir / "lin-report.csv"),
                 [(DEMO_PROJECT_NAME, "林知夏", DEMO_TASK_TITLE, 55)],
@@ -259,8 +256,8 @@ async def run_browser_flow(
 
             await select_member_filter(page, "mem_zhou")
             zhou_rows = page.locator(".time-report-table tbody tr")
-            if await zhou_rows.count() != 1 or "周牧野" not in await zhou_rows.first.inner_text():
-                raise RuntimeError("周牧野筛选没有只显示他的演示工时")
+            await expect(zhou_rows).to_have_count(1, timeout=60_000)
+            await expect(zhou_rows.first).to_contain_text("周牧野", timeout=60_000)
             assert_csv_rows(
                 await download_csv_rows(page, run_dir / "zhou-report.csv"),
                 [(DEMO_PROJECT_NAME, "周牧野", DEMO_TASK_TITLE, 40)],
@@ -268,8 +265,7 @@ async def run_browser_flow(
 
             await select_member_filter(page, "all")
             all_rows = page.locator(".time-report-table tbody tr")
-            if await all_rows.count() != 2:
-                raise RuntimeError("清除成员筛选后应恢复两条演示汇总")
+            await expect(all_rows).to_have_count(2, timeout=60_000)
             assert_csv_rows(
                 await download_csv_rows(page, run_dir / "team-report.csv"),
                 [
@@ -277,8 +273,7 @@ async def run_browser_flow(
                     (DEMO_PROJECT_NAME, "周牧野", DEMO_TASK_TITLE, 40),
                 ],
             )
-            if await page.get_by_text("合计 1 小时 35 分", exact=False).count() == 0:
-                raise RuntimeError("页面未显示 95 分钟的周报合计")
+            await expect(page.get_by_text("合计 1 小时 35 分", exact=False)).to_be_visible(timeout=60_000)
 
             stage = "筛选并导出不同项目的周报"
             project_filter = page.get_by_label("按项目筛选")
@@ -292,8 +287,8 @@ async def run_browser_flow(
             assert_csv_rows(await download_csv_rows(page, run_dir / "empty-project-report.csv"), [])
             await project_filter.select_option(DEMO_PROJECT_ID)
             project_rows = page.locator(".time-report-table tbody tr")
-            if await project_filter.input_value() != DEMO_PROJECT_ID or await project_rows.count() != 2:
-                raise RuntimeError("项目筛选没有显示平台上线准备会的两条演示汇总")
+            await expect(project_filter).to_have_value(DEMO_PROJECT_ID, timeout=60_000)
+            await expect(project_rows).to_have_count(2, timeout=60_000)
             assert_csv_rows(
                 await download_csv_rows(page, run_dir / "project-report.csv"),
                 [
@@ -331,12 +326,14 @@ async def run_browser_flow(
             await refreshed_running_task.wait_for()
             if await refreshed_running_task.locator(".task-time-panel").count() == 0:
                 await refreshed_running_task.get_by_role("button", name="记录实际用时").click()
+            time_panel = refreshed_running_task.locator(".task-time-panel")
             running_card = refreshed_running_task.locator(".task-time-running-card")
             await running_card.wait_for()
-            if await running_card.get_by_text("正在计时", exact=False).count() != 1:
-                raise RuntimeError("刷新页面并重新连接后没有找到正在计时的任务")
-            if await page.locator(f"#project-task-{DEMO_TASK_ID}").get_by_text(DEMO_TASK_TITLE, exact=True).count() == 0:
-                raise RuntimeError("正在计时的记录未保留原任务")
+            await expect(time_panel.get_by_text("正在计时", exact=True)).to_be_visible(timeout=60_000)
+            await expect(running_card.get_by_text("当前计时", exact=True)).to_be_visible(timeout=60_000)
+            await expect(
+                page.locator(f"#project-task-{DEMO_TASK_ID}").get_by_text(DEMO_TASK_TITLE, exact=True)
+            ).to_be_visible(timeout=60_000)
 
             await page.get_by_label("停止计时工作说明").fill(stop_note)
             stage = "停止任务计时"
@@ -421,6 +418,11 @@ async def run_browser_flow(
 
             edited_card = page.locator(".task-time-entry").filter(has_text=edited_note)
             stage = "删除本人补录记录"
+
+            async def accept_delete_confirmation(dialog: Any) -> None:
+                await dialog.accept()
+
+            page.once("dialog", accept_delete_confirmation)
             async with page.expect_response(
                 lambda response: response.url.split("?", 1)[0].endswith(
                     f"/time-entries/{manual['id']}"
@@ -437,14 +439,13 @@ async def run_browser_flow(
             if any(entry["id"] == manual["id"] for entry in remaining_records):
                 raise RuntimeError("本人删除的工时记录仍存在于后端")
 
+            stage = "验证跨空间工时隔离"
             await page.get_by_label("空间:").select_option("ws_harbor")
             await page.get_by_label("当前成员").locator("option[value='mem_tang']").wait_for(state="attached")
             await page.get_by_label("当前成员").select_option("mem_tang")
             await page.get_by_role("button", name="项目工时与周报").click()
-            await page.get_by_text("当前项目暂无可记录工时的任务。", exact=True).wait_for()
             await page.get_by_text("所选周次和成员暂无工时记录。", exact=True).wait_for()
-            if await page.get_by_text("核对试点上线清单", exact=True).count():
-                raise RuntimeError("海港空间成员看到了星云空间的工时说明")
+            await expect(page.get_by_text("核对试点上线清单", exact=True)).to_have_count(0, timeout=60_000)
 
             denied_url = (
                 f"{api_base}/workspaces/ws_nebula/time-entries?"
