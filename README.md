@@ -136,6 +136,8 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright in
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studio.assignee_workload.smoke
 ```
 
+该冒烟使用真实 FastAPI、Vite 和 Chromium，不依赖假 Mock；服务启动最多等待 90 秒，API 请求超时为 15 秒，浏览器操作和页面导航超时均为 30 秒，切换 FastAPI 网关等待工作区快照最多 15 秒。任一超时都会令冒烟失败，并在退出时停止临时服务、清理临时数据库和日志；服务启动失败时，错误信息会附带对应服务日志。
+
 ## 项目任务清单模板
 
 在「项目任务列表」打开「保存所选任务为模板」，选择来源项目、填写模板名称并勾选要复用的任务，然后保存。模板按任务顺序保存名称、说明、检查项、负责人以及相对来源项目开始日的截止日期。任务以未完成状态开始，讨论记录不包含在模板中。

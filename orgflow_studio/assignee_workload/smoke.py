@@ -83,8 +83,9 @@ async def run_browser_flow(
             ) from exc
         context = await browser.new_context()
         page = await context.new_page()
-        page.set_default_timeout(30_000)
-        page.set_default_navigation_timeout(30_000)
+        # 首次启动时 Vite 需要编译 React 页面；在繁忙的 CI/共享环境中可超过 30 秒。
+        page.set_default_timeout(60_000)
+        page.set_default_navigation_timeout(60_000)
         try:
             await page.goto(frontend_url, wait_until="domcontentloaded")
             await page.locator(".app-shell").wait_for()
