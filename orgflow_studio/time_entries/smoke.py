@@ -227,7 +227,7 @@ async def run_browser_flow(
         page.set_default_navigation_timeout(60_000)
         stage = "打开项目工时页面"
         try:
-            await page.goto(frontend_url, wait_until="domcontentloaded")
+            await page.goto(frontend_url, wait_until="commit")
             await page.locator(".app-shell").wait_for()
             stage = "切换 FastAPI 网关"
             await select_fastapi(page)
@@ -326,6 +326,7 @@ async def run_browser_flow(
             await select_fastapi(page)
             await page.get_by_role("button", name="会议纪要行动项").click()
             await page.get_by_role("button", name="项目任务列表").click()
+            await page.get_by_label("筛选项目").select_option(DEMO_PROJECT_ID)
             refreshed_running_task = page.locator(f"#project-task-{DEMO_TASK_ID}")
             await refreshed_running_task.wait_for()
             if await refreshed_running_task.locator(".task-time-panel").count() == 0:
@@ -379,6 +380,7 @@ async def run_browser_flow(
             await select_fastapi(page)
             await page.get_by_role("button", name="会议纪要行动项").click()
             await page.get_by_role("button", name="项目任务列表").click()
+            await page.get_by_label("筛选项目").select_option(DEMO_PROJECT_ID)
             refreshed_task = page.locator(f"#project-task-{DEMO_TASK_ID}")
             await refreshed_task.wait_for()
             if await refreshed_task.locator(".task-time-panel").count() == 0:
