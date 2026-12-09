@@ -82,6 +82,10 @@ def api_request(url: str, method: str = "GET", payload: dict[str, Any] | None = 
 def start_backend(api_port: int, db_path: Path, log_path: Path, *, with_model: bool) -> subprocess.Popen[bytes]:
     env = os.environ.copy()
     env["ORGFLOW_DB_PATH"] = str(db_path)
+    python_paths = [str(ROOT)]
+    if env.get("PYTHONPATH"):
+        python_paths.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(python_paths)
     env.pop("ORGFLOW_LLM_BASE_URL", None)
     env.pop("ORGFLOW_LLM_API_KEY", None)
     env.pop("ORGFLOW_LLM_MODEL", None)

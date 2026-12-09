@@ -83,6 +83,7 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
                 if (await snapshot_response.value).status != 200:
                     raise RuntimeError("切换 FastAPI 网关失败。")
 
+            await page.get_by_role("button", name="会议纪要行动项").click()
             await page.get_by_role("button", name="项目任务列表").click()
             await page.get_by_label("筛选项目").select_option(project_id)
             rows = page.get_by_test_id("project-task")
@@ -91,7 +92,7 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
                 raise RuntimeError("冒烟项目应恰有三条任务。")
 
             async def save_dependencies(title: str, dependencies: list[str]) -> Any:
-                row = rows.filter(has_text=title)
+                row = page.locator(f"#project-task-{task_ids[titles.index(title)]}")
                 await row.get_by_role("button", name="编辑任务").click()
                 await row.get_by_label("前置任务").select_option(dependencies)
                 await row.get_by_role("button", name="保存任务").click()
@@ -104,8 +105,8 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
             first = await save_dependencies(titles[0], [task_ids[1]])
             await expect(first).to_contain_text(f"前置任务：{titles[1]}")
             await expect(first.get_by_test_id("task-readiness")).to_have_text("等待前置任务")
-            second = rows.filter(has_text=titles[1])
-            third = rows.filter(has_text=titles[2])
+            second = page.locator(f"#project-task-{task_ids[1]}")
+            third = page.locator(f"#project-task-{task_ids[2]}")
             await expect(second.get_by_test_id("task-readiness")).to_have_text("等待前置任务")
             await expect(third.get_by_test_id("task-readiness")).to_have_text("可开始")
 
@@ -113,39 +114,43 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
             expected_order = [titles[2], titles[1], titles[0]]
             await expect(rows.locator(".meeting-task-title")).to_have_text(expected_order)
 
-            await third.get_by_role("button", name="标记为已完成").click()
-            await expect(second.get_by_test_id("task-readiness")).to_have_text("可开始")
-            await second.get_by_role("button", name="标记为已完成").click()
-            await expect(first.get_by_test_id("task-readiness")).to_have_text("可开始")
-
             stored = {task["id"]: task for task in api_request(api_url, f"/workspaces/{WORKSPACE_ID}/tasks")}
             if [stored[task_id]["dependsOnTaskIds"] for task_id in task_ids] != [
                 [task_ids[1]], [task_ids[2]], [],
             ]:
                 raise RuntimeError("前置关系没有持久化到后端。")
 
+            # Reopen while the chain is unfinished to verify persisted readiness.
             await page.reload(wait_until="domcontentloaded")
             await page.locator(".app-shell").wait_for()
+            await page.get_by_role("button", name="会议纪要行动项").click()
             await page.get_by_role("button", name="项目任务列表").click()
             await page.get_by_label("筛选项目").select_option(project_id)
             await page.get_by_role("button", name="依赖顺序").click()
             rows = page.get_by_test_id("project-task")
             await rows.nth(2).wait_for()
             await expect(rows.locator(".meeting-task-title")).to_have_text(expected_order)
-            reloaded_first = rows.filter(has_text=titles[0])
-            reloaded_second = rows.filter(has_text=titles[1])
-            reloaded_third = rows.filter(has_text=titles[2])
-            for row in (reloaded_first, reloaded_second, reloaded_third):
-                await expect(row.get_by_test_id("task-readiness")).to_have_text("已完成")
+            reloaded_first = page.locator(f"#project-task-{task_ids[0]}")
+            reloaded_second = page.locator(f"#project-task-{task_ids[1]}")
+            reloaded_third = page.locator(f"#project-task-{task_ids[2]}")
+            await expect(reloaded_first).to_contain_text(f"前置任务：{titles[1]}")
+            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text("等待前置任务")
+            await expect(reloaded_second.get_by_test_id("task-readiness")).to_have_text("等待前置任务")
+            await expect(reloaded_third.get_by_test_id("task-readiness")).to_have_text("可开始")
             await expect(page.get_by_role("button", name="依赖顺序")).to_have_attribute(
                 "aria-pressed", "true",
             )
+
+            await reloaded_third.get_by_role("button", name="标记为已完成").click()
+            await expect(reloaded_second.get_by_test_id("task-readiness")).to_have_text("可开始")
+            await reloaded_second.get_by_role("button", name="标记为已完成").click()
+            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text("可开始")
         finally:
             await page.close()
             await context.close()
             await browser.close()
 
-    print("已验证三层依赖的新增与修改、即时可开始状态、依赖顺序及刷新后关系和状态持久化。")
+    print("已验证三层依赖的新增与修改、刷新后关系和可开始状态，以及依赖完成后的状态推进。")
 
 
 def main() -> int:
@@ -163,6 +168,10 @@ def main() -> int:
         api_log, web_log = run_dir / "api.log", run_dir / "vite.log"
         api_env = os.environ.copy()
         api_env["ORGFLOW_DB_PATH"] = str(run_dir / "orgflow.sqlite3")
+        python_paths = [str(ROOT)]
+        if api_env.get("PYTHONPATH"):
+            python_paths.append(api_env["PYTHONPATH"])
+        api_env["PYTHONPATH"] = os.pathsep.join(python_paths)
         web_env = os.environ.copy()
         web_env["ORGFLOW_API_TARGET"] = f"http://127.0.0.1:{api_port}"
         with api_log.open("wb") as log_handle:

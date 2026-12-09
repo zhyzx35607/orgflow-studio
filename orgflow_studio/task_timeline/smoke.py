@@ -374,6 +374,10 @@ def main() -> int:
         web_env["ORGFLOW_API_TARGET"] = f"http://127.0.0.1:{api_port}"
         api_env = os.environ.copy()
         api_env["ORGFLOW_DB_PATH"] = str(run_dir / "orgflow.sqlite3")
+        python_paths = [str(ROOT)]
+        if api_env.get("PYTHONPATH"):
+            python_paths.append(api_env["PYTHONPATH"])
+        api_env["PYTHONPATH"] = os.pathsep.join(python_paths)
         with api_log.open("wb") as log_handle:
             api_process = subprocess.Popen(
                 [
