@@ -256,7 +256,8 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     dragged_start = plus_days(today, 4)
     bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
     drop_zone = page.get_by_label(f"{dragged_start} 排期放置区").first
-    await bar.drag_to(drop_zone)
+    await drop_zone.evaluate("element => element.scrollIntoView({ block: 'center' })")
+    await bar.drag_to(drop_zone, steps=10)
     await page.get_by_role("status").filter(has_text=f"已调整至 {dragged_start}").wait_for()
     expected_after_drag_end = plus_days(dragged_start, 1)
     await bar.wait_for()
