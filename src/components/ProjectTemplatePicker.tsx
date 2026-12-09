@@ -25,6 +25,7 @@ interface TemplatePickerProps {
   projectStartDate: string;
   actorId: string;
   members: WorkspaceMember[];
+  templateRevision?: number;
   value?: ProjectChecklistTemplateSelection | null;
   onChange?: (selection: ProjectChecklistTemplateSelection | null) => void;
   onApplied?: (tasks: ProjectTask[]) => void;
@@ -42,6 +43,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
   projectStartDate,
   actorId,
   members,
+  templateRevision = 0,
   value,
   onChange,
   onApplied,
@@ -69,7 +71,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
   };
 
   useEffect(() => {
-    if (!open || templates.length) return;
+    if (!open) return;
     let active = true;
     setLoadingTemplates(true);
     setError('');
@@ -85,7 +87,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
       .catch((cause) => active && setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => active && setLoadingTemplates(false));
     return () => { active = false; };
-  }, [open, templates.length, workspaceId]);
+  }, [open, templateRevision, workspaceId]);
 
   useEffect(() => {
     if (!open || !selectedId || !projectStartDate) return;

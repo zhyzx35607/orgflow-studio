@@ -98,12 +98,14 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [newMeetingTitle, setNewMeetingTitle] = useState('');
   const [newMeetingDate, setNewMeetingDate] = useState(today());
   const [newMeetingTemplateSelection, setNewMeetingTemplateSelection] = useState<ProjectChecklistTemplateSelection | null>(null);
+  const [creatingProject, setCreatingProject] = useState(false);
   const [taskProjectId, setTaskProjectId] = useState('');
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
   const [templateSourceProjectId, setTemplateSourceProjectId] = useState('');
   const [templateName, setTemplateName] = useState('');
   const [templateTaskIds, setTemplateTaskIds] = useState<string[]>([]);
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const [templateRevision, setTemplateRevision] = useState(0);
   const [editingTaskId, setEditingTaskId] = useState('');
   const [taskEditTitle, setTaskEditTitle] = useState('');
   const [taskEditAssigneeId, setTaskEditAssigneeId] = useState('');
@@ -244,7 +246,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
 
   const createMeeting = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!newMeetingTitle.trim()) return;
+    if (creatingProject || !newMeetingTitle.trim() || !newMeetingDate) return;
     if (newMeetingTemplateSelection?.tasks.some((task) => !task.title.trim() || !task.assigneeId)) {
       setError('请先在模板预览中填写任务名称并为每项任务选择负责人。');
       return;
@@ -254,6 +256,8 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       return;
     }
     setError('');
+    setNotice('');
+    setCreatingProject(true);
     try {
       const created = await defaultGateway.createMeeting(workspaceId, {
         title: newMeetingTitle.trim(),
@@ -263,30 +267,39 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       });
       setMeetings((current) => [created, ...current]);
       setSelectedMeetingId(created.id);
+      setTaskProjectId(created.id);
       setNewMeetingTitle('');
       setNewMeetingDate(today());
       setNewMeetingTemplateSelection(null);
       setNewMeetingOpen(false);
-      setPage('meetings');
       if (newMeetingTemplateSelection?.tasks.length) {
-        const createdTasks = await defaultGateway.applyProjectChecklistTemplate(
-          workspaceId,
-          currentActor.id,
-          created.id,
-          newMeetingTemplateSelection.templateId,
-          created.meetingDate,
-          newMeetingTemplateSelection.tasks.map(({ id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays }) => ({
-            id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays,
-          })),
-        );
-        setTasks((current) => [...createdTasks, ...current]);
-        setCreatedResults(createdTasks);
-        setNotice(`项目已创建，并从模板生成 ${createdTasks.length} 项任务。`);
+        try {
+          const createdTasks = await defaultGateway.applyProjectChecklistTemplate(
+            workspaceId,
+            currentActor.id,
+            created.id,
+            newMeetingTemplateSelection.templateId,
+            created.meetingDate,
+            newMeetingTemplateSelection.tasks.map(({ id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays }) => ({
+              id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays,
+            })),
+          );
+          setTasks((current) => [...createdTasks, ...current]);
+          setCreatedResults(createdTasks);
+          setPage('meetings');
+          setNotice(`项目已创建，并从模板生成 ${createdTasks.length} 项任务。`);
+        } catch (cause) {
+          setPage('tasks');
+          setError(`项目已创建，但模板任务生成失败。可在项目任务列表中重新套用模板。${cause instanceof Error ? `原因：${cause.message}` : ''}`);
+        }
       } else {
+        setPage('meetings');
         setNotice('项目已创建，请粘贴标题和正文。');
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setCreatingProject(false);
     }
   };
 
@@ -453,6 +466,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       const saved = await defaultGateway.saveProjectChecklistTemplate(
         workspaceId, currentActor.id, templateName.trim(), templateSourceProjectId, templateTaskIds,
       );
+      setTemplateRevision((revision) => revision + 1);
       setTemplateName('');
       setTemplateTaskIds([]);
       setSaveTemplateOpen(false);
@@ -559,10 +573,13 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                   projectStartDate={newMeetingDate}
                   actorId={currentActor.id}
                   members={members}
+                  templateRevision={templateRevision}
                   value={newMeetingTemplateSelection}
                   onChange={setNewMeetingTemplateSelection}
                 />
-                <button type="submit" className="btn btn-primary">创建项目</button>
+                <button type="submit" className="btn btn-primary" disabled={creatingProject}>
+                  {creatingProject ? '正在创建项目并生成任务…' : '创建项目'}
+                </button>
               </form>
             )}
             {meetings.map((meeting) => (
@@ -719,6 +736,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
               projectStartDate={selectedTaskProject?.meetingDate ?? ''}
               actorId={currentActor.id}
               members={members}
+              templateRevision={templateRevision}
               onApplied={(created) => {
                 setTasks((current) => [...created, ...current]);
                 setCreatedResults(created);

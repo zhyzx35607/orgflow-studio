@@ -74,9 +74,9 @@ async def create_project_with_template(
     offset_days: int,
 ) -> None:
     await page.get_by_role("button", name="会议纪要").click()
-    await page.get_by_role("button", name="新建会议纪要").click()
-    await page.get_by_label("新纪要标题").fill(project_title)
-    await page.get_by_label("新纪要日期").fill(project_start_date)
+    await page.get_by_role("button", name="新建项目").click()
+    await page.get_by_label("新项目名称").fill(project_title)
+    await page.get_by_label("项目开始日").fill(project_start_date)
     await page.get_by_role("button", name="套用模板").click()
     await page.get_by_label("清单模板").wait_for()
     await page.get_by_label("清单模板").select_option(template_id)
@@ -93,9 +93,9 @@ async def create_project_with_template(
     )
     await offset_display.wait_for()
 
-    await page.get_by_role("button", name="创建会议纪要").click()
-    await page.get_by_label("新纪要标题").wait_for(state="detached")
-    await wait_for_status(page, "项目任务已由模板创建")
+    await page.get_by_role("button", name="创建项目").click()
+    await page.get_by_label("新项目名称").wait_for(state="detached")
+    await wait_for_status(page, "项目已创建，并从模板生成 1 项任务")
 
 
 def date_after(start_date: str, offset_days: int) -> str:

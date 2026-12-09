@@ -25,6 +25,12 @@ def test_template_save_preview_apply_edit_and_restart(tmp_path: Path) -> None:
         )
         assert source_task["checklistItems"] == ["确认上线范围和负责人", "核对验收条件与回退安排"]
 
+        empty_template = client.post(
+            "/api/workspaces/ws_nebula/project-checklist-templates",
+            json={"actorId": "mem_lin", "name": "空清单", "projectId": "meeting_seed_nebula", "taskIds": []},
+        )
+        assert empty_template.status_code == 422
+
         completed = client.patch(
             f"/api/workspaces/ws_nebula/tasks/{source_task_id}",
             json={"actorId": "mem_lin", "status": "completed"},

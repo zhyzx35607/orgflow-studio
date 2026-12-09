@@ -7,6 +7,13 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from .domain import (
+    date_from_offset,
+    normalize_checklist_items,
+    relative_day_offset,
+    snapshot_selected_tasks,
+)
+
 
 def load_example_templates() -> list[dict[str, Any]]:
     """读取可用于初始化模板存储的中文示例，不带任务状态或讨论记录。"""
@@ -14,4 +21,10 @@ def load_example_templates() -> list[dict[str, Any]]:
     return deepcopy(json.loads(path.read_text(encoding="utf-8"))["templates"])
 
 
-__all__ = ["load_example_templates"]
+__all__ = [
+    "date_from_offset",
+    "load_example_templates",
+    "normalize_checklist_items",
+    "relative_day_offset",
+    "snapshot_selected_tasks",
+]

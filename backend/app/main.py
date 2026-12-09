@@ -40,7 +40,7 @@ from .nl_compiler import compile_policy, openai_policy_adapter
 from .project_checklist_templates import (
     date_from_offset,
     normalize_checklist_items,
-    relative_day_offset,
+    snapshot_selected_tasks,
 )
 from .studio_tools import audit_snapshot, schema_diff
 from .time_entries import (
@@ -1304,6 +1304,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ).fetchone()
         if not project:
             raise HTTPException(status_code=404, detail="来源项目不属于当前工作空间。")
+        if not body.taskIds:
+            raise HTTPException(status_code=422, detail="至少选择一项任务才能保存模板。")
         if len(body.taskIds) != len(set(body.taskIds)):
             raise HTTPException(status_code=422, detail="请勿重复选择同一项任务。")
         placeholders = ",".join("?" for _ in body.taskIds)
@@ -1320,21 +1322,16 @@ def create_app(db_path: str | None = None) -> FastAPI:
         if len(rows) != len(body.taskIds):
             raise HTTPException(status_code=422, detail="所选任务必须全部属于来源项目。")
         project_start = date.fromisoformat(project["meeting_date"])
-        template_tasks = []
-        for index, row in enumerate(rows, start=1):
-            template_tasks.append({
-                "id": f"task_{index}",
-                "title": row["title"],
-                "sourcePassage": row["source_passage"],
-                "checklistItems": normalize_checklist_items(json.loads(row["checklist_items_json"] or "[]")),
-                "assigneeId": row["assignee_id"],
-                "assigneeName": row["assignee_name"],
-                "dueDateOffsetDays": relative_day_offset(
-                    project_start,
-                    date.fromisoformat(row["due_date"]) if row["due_date"] else None,
-                ),
-                "taskOrder": index,
-            })
+        selected_tasks = [{
+            "title": row["title"],
+            "sourcePassage": row["source_passage"],
+            "checklistItems": json.loads(row["checklist_items_json"] or "[]"),
+            "assigneeId": row["assignee_id"],
+            "assigneeName": row["assignee_name"],
+            "dueDate": row["due_date"],
+            "taskOrder": row["task_order"],
+        } for row in rows]
+        template_tasks = snapshot_selected_tasks(selected_tasks, project_start)
         template_id = f"project_checklist_template_{uuid.uuid4().hex[:12]}"
         now = utc_now_iso()
         db.execute(
