@@ -156,7 +156,8 @@ async def restarted_browser_flow(
     frontend_url: str,
     api_base: str,
     template_id: str,
-    second_project: str,
+    project_title: str,
+    project_start_date: str,
     restarted_task: str,
 ) -> None:
     try:
@@ -176,7 +177,7 @@ async def restarted_browser_flow(
             await page.locator(".app-shell").wait_for()
             await connect_frontend(page)
             await page.get_by_role("button", name=re.compile("项目任务列表")).click()
-            await select_by_option_text(page.get_by_label("筛选项目"), second_project)
+            await select_by_option_text(page.get_by_label("筛选项目"), project_title)
             await page.get_by_role("button", name="套用模板").click()
             await page.get_by_label("清单模板").select_option(template_id)
             await page.get_by_label("任务名称 1").fill(restarted_task)
@@ -190,7 +191,7 @@ async def restarted_browser_flow(
             await browser.close()
 
     meetings = api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/meetings")
-    project = next((item for item in meetings if item["title"] == second_project), None)
+    project = next((item for item in meetings if item["title"] == project_title), None)
     if project is None:
         raise RuntimeError("重启后的模板套用项目不存在。")
     tasks = api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/tasks")
@@ -198,7 +199,7 @@ async def restarted_browser_flow(
     if created is None or (
         created["title"] != restarted_task
         or created["assigneeId"] != "mem_zhou"
-        or created["dueDate"] != "2030-05-11"
+        or created["dueDate"] != date_after(project_start_date, 1)
         or created["status"] != "open"
         or created["sourcePassage"] != SOURCE_PASSAGE
         or created["checklistItems"] != SOURCE_CHECKLIST
@@ -219,7 +220,6 @@ def main() -> int:
     api_base = f"http://127.0.0.1:{api_port}/api"
     frontend_url = f"http://127.0.0.1:{frontend_port}"
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    second_project = f"重启后模板烟测项目 {stamp}"
     restarted_task = "重启后再次套用的上线检查"
 
     with tempfile.TemporaryDirectory(prefix="project-checklist-templates-", dir=tmp_root) as temp_dir:
@@ -252,7 +252,12 @@ def main() -> int:
 
             # 服务重启后继续从现有项目任务页预览并套用已持久化的模板。
             asyncio.run(restarted_browser_flow(
-                frontend_url, api_base, template_id, second_project, restarted_task
+                frontend_url,
+                api_base,
+                template_id,
+                result["project_title"],
+                result["project_start_date"],
+                restarted_task,
             ))
             source_after = next(
                 task for task in api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/tasks")
@@ -378,7 +383,12 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
                 raise RuntimeError("编辑生成任务后，模板快照或源项目任务发生变化。")
             if page_errors:
                 raise RuntimeError(f"浏览器发生脚本错误：{page_errors[0]}")
-            return {"template_id": saved_template["id"], "project_id": project["id"]}
+            return {
+                "template_id": saved_template["id"],
+                "project_id": project["id"],
+                "project_title": project_title,
+                "project_start_date": start_date,
+            }
         finally:
             await page.context.close()
             await browser.close()
