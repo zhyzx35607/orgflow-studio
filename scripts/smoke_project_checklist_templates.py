@@ -32,7 +32,7 @@ SOURCE_CHECKLIST = ["确认上线范围和负责人", "核对验收条件与回�
 
 async def select_by_option_text(select: Any, text: str) -> str:
     """按可见文字选择动态下拉项，并返回其实际 value。"""
-    await select.locator("option").filter(has_text=text).first.wait_for()
+    await select.locator("option").filter(has_text=text).first.wait_for(state="attached")
     options = await select.locator("option").all()
     for option in options:
         label = (await option.inner_text()).strip()
