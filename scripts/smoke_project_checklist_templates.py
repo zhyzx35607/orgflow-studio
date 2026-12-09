@@ -32,6 +32,7 @@ SOURCE_CHECKLIST = ["确认上线范围和负责人", "核对验收条件与回�
 
 async def select_by_option_text(select: Any, text: str) -> str:
     """按可见文字选择动态下拉项，并返回其实际 value。"""
+    await select.locator("option").filter(has_text=text).first.wait_for()
     options = await select.locator("option").all()
     for option in options:
         label = (await option.inner_text()).strip()
@@ -46,11 +47,26 @@ async def select_by_option_text(select: Any, text: str) -> str:
 
 
 async def wait_for_status(page: Any, message: str) -> None:
-    await page.get_by_role("status").filter(has_text=message).wait_for()
+    await page.get_by_role("status").filter(has_text=message).first.wait_for()
+
+
+async def open_project_task_list(page: Any) -> None:
+    await page.get_by_role(
+        "button", name=re.compile(r"^项目任务列表(?:\s+\d+)?$")
+    ).click()
+
+
+async def wait_for_template_preview(page: Any) -> None:
+    await page.locator(".project-template-task-description").filter(
+        has_text=SOURCE_PASSAGE
+    ).wait_for()
+    checklist = page.locator(".project-template-checklist li")
+    for item in SOURCE_CHECKLIST:
+        await checklist.filter(has_text=item).wait_for()
 
 
 async def save_template_from_demo_project(page: Any, template_name: str) -> None:
-    await page.get_by_role("button", name=re.compile("项目任务列表")).click()
+    await open_project_task_list(page)
     project_filter = page.get_by_label("筛选项目")
     await select_by_option_text(project_filter, SOURCE_PROJECT_TITLE)
     await page.get_by_test_id("project-task").filter(has_text=SOURCE_TASK_TITLE).wait_for()
@@ -60,7 +76,7 @@ async def save_template_from_demo_project(page: Any, template_name: str) -> None
     await select_by_option_text(page.get_by_label("来源项目"), SOURCE_PROJECT_TITLE)
     await page.get_by_role("checkbox", name="选择任务 1").check()
     await page.get_by_role("button", name="保存模板", exact=True).click()
-    await wait_for_status(page, "模板已保存")
+    await wait_for_status(page, f"模板“{template_name}”已保存，共 1 项任务。")
 
 
 async def create_project_with_template(
@@ -73,21 +89,20 @@ async def create_project_with_template(
     assignee_id: str,
     offset_days: int,
 ) -> None:
-    await page.get_by_role("button", name="会议纪要").click()
+    await page.get_by_role("button", name="会议纪要", exact=True).click()
     await page.get_by_role("button", name="新建项目").click()
     await page.get_by_label("新项目名称").fill(project_title)
     await page.get_by_label("项目开始日").fill(project_start_date)
     await page.get_by_role("button", name="套用模板").click()
     await page.get_by_label("清单模板").wait_for()
     await page.get_by_label("清单模板").select_option(template_id)
+    await page.get_by_label("任务名称 1").wait_for()
+    await wait_for_template_preview(page)
     await page.get_by_label("任务名称 1").fill(task_title)
     await page.get_by_label("负责人 1").select_option(assignee_id)
     await page.get_by_label("截止日期偏移 1").fill(str(offset_days))
 
     # 在提交项目前确认预览显示了从模板快照复制的说明和检查项。
-    await page.get_by_text(SOURCE_PASSAGE, exact=True).wait_for()
-    for item in SOURCE_CHECKLIST:
-        await page.get_by_text(item, exact=True).wait_for()
     offset_display = page.locator(".project-template-due-editor").get_by_text(
         f"天 · {date_after(project_start_date, offset_days)}", exact=True
     )
@@ -111,7 +126,7 @@ async def open_and_edit_generated_task(
     original_title: str,
     edited_title: str,
 ) -> None:
-    await page.get_by_role("button", name=re.compile("项目任务列表")).click()
+    await open_project_task_list(page)
     await select_by_option_text(page.get_by_label("筛选项目"), project_title)
     row = page.get_by_test_id("project-task").filter(has_text=original_title)
     await row.wait_for()
@@ -138,16 +153,15 @@ async def apply_template_to_existing_project(
     template_id: str,
     task_title: str,
 ) -> None:
-    await page.get_by_role("button", name=re.compile("项目任务列表")).click()
+    await open_project_task_list(page)
     await select_by_option_text(page.get_by_label("筛选项目"), project_title)
     await page.get_by_role("button", name="套用模板").click()
     await page.get_by_label("清单模板").select_option(template_id)
+    await page.get_by_label("任务名称 1").wait_for()
+    await wait_for_template_preview(page)
     await page.get_by_label("任务名称 1").fill(task_title)
     await page.get_by_label("负责人 1").select_option("mem_zhou")
     await page.get_by_label("截止日期偏移 1").fill("1")
-    await page.get_by_text(SOURCE_PASSAGE, exact=True).wait_for()
-    for item in SOURCE_CHECKLIST:
-        await page.get_by_text(item, exact=True).wait_for()
     await page.get_by_role("button", name=re.compile("套用到当前项目（1 项）")).click()
     await wait_for_status(page, "已创建 1 项任务")
 
@@ -176,15 +190,15 @@ async def restarted_browser_flow(
             await page.goto(frontend_url, wait_until="domcontentloaded")
             await page.locator(".app-shell").wait_for()
             await connect_frontend(page)
-            await page.get_by_role("button", name=re.compile("项目任务列表")).click()
+            await open_project_task_list(page)
             await select_by_option_text(page.get_by_label("筛选项目"), project_title)
             await page.get_by_role("button", name="套用模板").click()
             await page.get_by_label("清单模板").select_option(template_id)
+            await page.get_by_label("任务名称 1").wait_for()
+            await wait_for_template_preview(page)
             await page.get_by_label("任务名称 1").fill(restarted_task)
             await page.get_by_label("负责人 1").select_option("mem_zhou")
             await page.get_by_label("截止日期偏移 1").fill("1")
-            await page.get_by_text(SOURCE_PASSAGE, exact=True).wait_for()
-            await page.get_by_text(SOURCE_CHECKLIST[0], exact=True).wait_for()
             await page.get_by_role("button", name=re.compile("套用到当前项目（1 项）")).click()
             await wait_for_status(page, "已创建 1 项任务")
         finally:
