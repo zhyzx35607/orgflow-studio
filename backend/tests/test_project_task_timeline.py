@@ -70,3 +70,72 @@ def test_project_task_schedule_persists_and_uses_existing_edit_permission(tmp_pa
         assert (persisted_task["startDate"], persisted_task["endDate"], persisted_task["dueDate"]) == (
             "2026-12-10", "2026-12-12", "2026-12-18"
         )
+
+
+def test_project_task_dependencies_persist_and_reject_cycles(tmp_path: Path) -> None:
+    db_path = tmp_path / "project-dependencies.sqlite3"
+    with TestClient(create_app(str(db_path))) as client:
+        meeting = client.post(
+            "/api/workspaces/ws_nebula/meetings",
+            json={"title": "任务依赖验证", "meetingDate": "2026-12-08", "notes": "准备数据 完成开发 发布上线", "createdBy": "mem_lin"},
+        ).json()
+        created = client.post(
+            f"/api/workspaces/ws_nebula/meetings/{meeting['id']}/tasks",
+            json={
+                "actorId": "mem_lin",
+                "tasks": [
+                    {"title": title, "assigneeId": "mem_xu", "dueDate": "2026-12-18", "sourcePassage": title}
+                    for title in ("准备数据", "完成开发", "发布上线")
+                ],
+            },
+        ).json()["created"]
+        first, second, third = created
+
+        linked = client.patch(
+            f"/api/workspaces/ws_nebula/tasks/{second['id']}",
+            json={"actorId": "mem_lin", "dependsOnTaskIds": [first["id"]]},
+        )
+        assert linked.status_code == 200
+        assert linked.json()["dependsOnTaskIds"] == [first["id"]]
+        linked = client.patch(
+            f"/api/workspaces/ws_nebula/tasks/{third['id']}",
+            json={"actorId": "mem_lin", "dependsOnTaskIds": [second["id"]]},
+        )
+        assert linked.status_code == 200
+
+        cycle = client.patch(
+            f"/api/workspaces/ws_nebula/tasks/{first['id']}",
+            json={"actorId": "mem_lin", "dependsOnTaskIds": [third["id"]]},
+        )
+        assert cycle.status_code == 422
+        assert "循环" in cycle.json()["detail"]
+
+    with TestClient(create_app(str(db_path))) as restarted_client:
+        persisted = {task["id"]: task for task in restarted_client.get("/api/workspaces/ws_nebula/tasks").json()}
+        assert persisted[second["id"]]["dependsOnTaskIds"] == [first["id"]]
+        assert persisted[third["id"]]["dependsOnTaskIds"] == [second["id"]]
+
+
+def test_project_task_dependencies_must_belong_to_same_project(tmp_path: Path) -> None:
+    with TestClient(create_app(str(tmp_path / "project-dependencies-scope.sqlite3"))) as client:
+        tasks = []
+        for title in ("项目一", "项目二"):
+            meeting = client.post(
+                "/api/workspaces/ws_nebula/meetings",
+                json={"title": title, "meetingDate": "2026-12-08", "notes": title, "createdBy": "mem_lin"},
+            ).json()
+            task = client.post(
+                f"/api/workspaces/ws_nebula/meetings/{meeting['id']}/tasks",
+                json={
+                    "actorId": "mem_lin",
+                    "tasks": [{"title": title, "assigneeId": "mem_xu", "dueDate": "2026-12-18", "sourcePassage": title}],
+                },
+            ).json()["created"][0]
+            tasks.append(task)
+
+        response = client.patch(
+            f"/api/workspaces/ws_nebula/tasks/{tasks[1]['id']}",
+            json={"actorId": "mem_lin", "dependsOnTaskIds": [tasks[0]["id"]]},
+        )
+        assert response.status_code == 422
+        assert "同一项目" in response.json()["detail"]

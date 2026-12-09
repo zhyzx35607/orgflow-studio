@@ -143,6 +143,7 @@ class UpdateProjectTaskSchedulePayload(BaseModel):
     status: Literal["open", "completed"] | None = None
     sourcePassage: str | None = None
     checklistItems: list[str] | None = None
+    dependsOnTaskIds: list[str] | None = None
     startDate: date | None = None
     endDate: date | None = None
 
@@ -254,6 +255,7 @@ def project_task_from_row(row: sqlite3.Row) -> dict[str, Any]:
         "meetingTitle": row["meeting_title"],
         "sourcePassage": row["source_passage"],
         "checklistItems": normalize_checklist_items(json.loads(row["checklist_items_json"] or "[]")),
+        "dependsOnTaskIds": json.loads(row["dependency_ids_json"] or "[]"),
         "taskOrder": row["task_order"],
         "status": row["status"],
         "createdAt": row["created_at"],
@@ -1510,6 +1512,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         status = task["status"]
         source_passage = task["source_passage"]
         checklist_items = normalize_checklist_items(json.loads(task["checklist_items_json"] or "[]"))
+        dependency_ids = json.loads(task["dependency_ids_json"] or "[]")
         if "title" in provided:
             title = body.title.strip() if body.title else ""
             if not title:
@@ -1528,16 +1531,59 @@ def create_app(db_path: str | None = None) -> FastAPI:
             source_passage = body.sourcePassage or ""
         if "checklistItems" in provided:
             checklist_items = normalize_checklist_items(body.checklistItems)
+        if "dependsOnTaskIds" in provided:
+            if body.dependsOnTaskIds is None:
+                raise HTTPException(status_code=422, detail="前置任务列表不能为空。")
+            if len(body.dependsOnTaskIds) != len(set(body.dependsOnTaskIds)):
+                raise HTTPException(status_code=422, detail="请勿重复选择同一项前置任务。")
+            if task_id in body.dependsOnTaskIds:
+                raise HTTPException(status_code=422, detail="任务不能以前置自身。")
+            placeholders = ",".join("?" for _ in body.dependsOnTaskIds)
+            dependency_rows = []
+            if body.dependsOnTaskIds:
+                dependency_rows = db.execute(
+                    f"""
+                    SELECT id, meeting_id FROM project_tasks
+                    WHERE workspace_id = ? AND id IN ({placeholders})
+                    """,
+                    (ws_id, *body.dependsOnTaskIds),
+                ).fetchall()
+            if len(dependency_rows) != len(body.dependsOnTaskIds) or any(
+                row["meeting_id"] != task["meeting_id"] for row in dependency_rows
+            ):
+                raise HTTPException(status_code=422, detail="前置任务必须属于同一项目。")
+            graph_rows = db.execute(
+                "SELECT id, dependency_ids_json FROM project_tasks WHERE workspace_id = ? AND meeting_id = ?",
+                (ws_id, task["meeting_id"]),
+            ).fetchall()
+            graph = {
+                row["id"]: json.loads(row["dependency_ids_json"] or "[]")
+                for row in graph_rows
+            }
+            graph[task_id] = body.dependsOnTaskIds
+
+            def reaches_task(candidate_id: str, seen: set[str]) -> bool:
+                if candidate_id == task_id:
+                    return True
+                if candidate_id in seen:
+                    return False
+                seen.add(candidate_id)
+                return any(reaches_task(item, seen) for item in graph.get(candidate_id, []))
+
+            if any(reaches_task(dependency_id, set()) for dependency_id in body.dependsOnTaskIds):
+                raise HTTPException(status_code=422, detail="任务前置关系不能形成循环。")
+            dependency_ids = body.dependsOnTaskIds
         db.execute(
             """
             UPDATE project_tasks
             SET title = ?, assignee_id = ?, assignee_name = ?, status = ?, source_passage = ?,
-                checklist_items_json = ?, start_date = ?, end_date = ?, updated_at = ?
+                checklist_items_json = ?, dependency_ids_json = ?, start_date = ?, end_date = ?, updated_at = ?
             WHERE workspace_id = ? AND id = ?
             """,
             (
                 title, assignee_id, assignee_name, status, source_passage,
-                json.dumps(checklist_items, ensure_ascii=False), start_date, end_date,
+                json.dumps(checklist_items, ensure_ascii=False),
+                json.dumps(dependency_ids, ensure_ascii=False), start_date, end_date,
                 utc_now_iso(),
                 ws_id,
                 task_id,

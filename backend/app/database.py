@@ -155,6 +155,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             end_date TEXT,
             source_passage TEXT NOT NULL,
             checklist_items_json TEXT NOT NULL DEFAULT '[]',
+            dependency_ids_json TEXT NOT NULL DEFAULT '[]',
             task_order INTEGER NOT NULL DEFAULT 0,
             status TEXT NOT NULL DEFAULT 'open',
             created_at TEXT NOT NULL,
@@ -257,6 +258,10 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
     if "checklist_items_json" not in project_task_columns:
         conn.execute(
             "ALTER TABLE project_tasks ADD COLUMN checklist_items_json TEXT NOT NULL DEFAULT '[]'"
+        )
+    if "dependency_ids_json" not in project_task_columns:
+        conn.execute(
+            "ALTER TABLE project_tasks ADD COLUMN dependency_ids_json TEXT NOT NULL DEFAULT '[]'"
         )
     if "task_order" not in project_task_columns:
         conn.execute("ALTER TABLE project_tasks ADD COLUMN task_order INTEGER NOT NULL DEFAULT 0")

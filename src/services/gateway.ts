@@ -130,6 +130,7 @@ function createDefaultMeetingStore(): MeetingStore {
       endDate: null,
       sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。',
       status: 'open',
+      dependsOnTaskIds: [],
       createdAt,
       updatedAt: createdAt,
     }],
@@ -562,6 +563,7 @@ export class OrgFlowGateway {
         meetingTitle: meeting.title,
         startDate: null,
         endDate: null,
+        dependsOnTaskIds: [],
         status: 'open' as const,
         createdAt: now,
         updatedAt: now,
@@ -770,6 +772,7 @@ export class OrgFlowGateway {
         sourcePassage: original?.sourcePassage ?? draft.sourcePassage,
         checklistItems: [...(original?.checklistItems ?? draft.checklistItems)],
         taskOrder: original?.taskOrder ?? draft.taskOrder ?? index,
+        dependsOnTaskIds: [],
         status: 'open' as const,
         createdAt: now,
         updatedAt: now,
@@ -819,6 +822,34 @@ export class OrgFlowGateway {
     if (!canEdit) throw new Error('当前成员没有编辑此任务的权限。');
     if (edits.assigneeId && !bundle.members.some((member) => member.id === edits.assigneeId && member.workspaceId === workspaceId)) {
       throw new Error('请选择当前空间内的负责人。');
+    }
+    if (edits.dependsOnTaskIds) {
+      const dependencies = edits.dependsOnTaskIds;
+      if (new Set(dependencies).size !== dependencies.length) throw new Error('前置任务不能重复选择。');
+      const projectTasks = store.projectTasks ?? [];
+      const projectTaskById = new Map(projectTasks.map((task) => [task.id, task]));
+      for (const dependencyId of dependencies) {
+        const dependency = projectTaskById.get(dependencyId);
+        if (!dependency || dependency.meetingId !== existing.meetingId || dependencyId === taskId) {
+          throw new Error('前置任务必须是同一项目中的其他任务。');
+        }
+      }
+      const candidateTasks = projectTasks.map((task) => task.id === taskId
+        ? { ...task, dependsOnTaskIds: dependencies }
+        : task);
+      const candidateById = new Map(candidateTasks.map((task) => [task.id, task]));
+      const visiting = new Set<string>();
+      const visited = new Set<string>();
+      const hasCycle = (id: string): boolean => {
+        if (visiting.has(id)) return true;
+        if (visited.has(id)) return false;
+        visiting.add(id);
+        const cycleFound = (candidateById.get(id)?.dependsOnTaskIds ?? []).some((dependencyId) => hasCycle(dependencyId));
+        visiting.delete(id);
+        visited.add(id);
+        return cycleFound;
+      };
+      if (candidateTasks.some((task) => hasCycle(task.id))) throw new Error('任务前置关系不能形成循环。');
     }
     const updated: ProjectTask = { ...existing, ...edits, updatedAt: new Date().toISOString() };
     saveMeetingStore({ ...store, projectTasks: (store.projectTasks ?? []).map((task) => task.id === taskId ? updated : task) });

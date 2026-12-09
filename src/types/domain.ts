@@ -330,6 +330,7 @@ export interface ProjectTask {
   endDate?: string | null;
   checklistItems?: string[];
   taskOrder?: number;
+  dependsOnTaskIds: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -377,6 +378,7 @@ export interface ProjectTaskEdits {
   checklistItems?: string[];
   startDate?: string | null;
   endDate?: string | null;
+  dependsOnTaskIds?: string[];
 }
 
 export interface TimeEntry {
