@@ -131,6 +131,7 @@ async def run_browser_flow(
             await page.get_by_role("button", name=f"打开任务详情：{title}").click()
             task_row = page.locator(f"#project-task-{task_id}")
             await task_row.wait_for()
+            await task_row.get_by_role("button", name="编辑任务").click()
             return task_row
 
         try:
@@ -175,7 +176,8 @@ async def run_browser_flow(
             if (await reassignment_response.value).status != 200:
                 raise RuntimeError("从周负载打开任务详情后改派负责人失败。")
 
-            await page.get_by_role("button", name="成员周负载").click()
+            await page.get_by_role("button", name="返回成员周负载查看最新统计").click()
+            await expect(page.get_by_label("按项目筛选")).to_have_value(project_id)
             lin = await workload_member("林知夏")
             zhou = await workload_member("周牧野")
             await expect(lin).to_contain_text("本周 1 项待办")
@@ -193,7 +195,8 @@ async def run_browser_flow(
             if (await reschedule_response.value).status != 200:
                 raise RuntimeError("从周负载打开任务详情后修改截止日期失败。")
 
-            await page.get_by_role("button", name="成员周负载").click()
+            await page.get_by_role("button", name="返回成员周负载查看最新统计").click()
+            await expect(page.get_by_label("按项目筛选")).to_have_value(project_id)
             lin = await workload_member("林知夏")
             await expect(lin).to_contain_text("本周 0 项待办")
             await page.get_by_role("button", name="下一周").click()

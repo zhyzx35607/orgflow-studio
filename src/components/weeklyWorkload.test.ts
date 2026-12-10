@@ -30,6 +30,7 @@ const task = (values: Partial<ProjectTask> & Pick<ProjectTask, 'id' | 'assigneeI
 it('uses Monday through Sunday for the selected week', () => {
   expect(getWeekRange('2026-12-09')).toEqual({ startDate: '2026-12-07', endDate: '2026-12-13' });
   expect(getWeekRange('2026-12-13')).toEqual({ startDate: '2026-12-07', endDate: '2026-12-13' });
+  expect(getWeekRange('2026-01-01')).toEqual({ startDate: '2025-12-29', endDate: '2026-01-04' });
 });
 
 it('counts open work, due work, overdue work, and unassigned tasks in the selected week', () => {
@@ -56,4 +57,7 @@ it('counts open work, due work, overdue work, and unassigned tasks in the select
     'unassigned-no-date', 'unassigned', 'unassigned-outside-week',
   ]);
   expect(result.workloads.find(({ member }) => member.id === 'member_b')?.weekTasks).toEqual([]);
+
+  const nextWeek = buildWeeklyWorkloads(tasks, members, { startDate: '2026-12-14', endDate: '2026-12-20' }, '2026-12-10');
+  expect(nextWeek.workloads.find(({ member }) => member.id === 'member_a')?.overdueTasks).toEqual([]);
 });

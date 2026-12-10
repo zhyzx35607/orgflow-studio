@@ -117,6 +117,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [taskOrderMode, setTaskOrderMode] = useState<TaskOrderMode>('creation');
   const [taskEditTitle, setTaskEditTitle] = useState('');
   const [taskEditAssigneeId, setTaskEditAssigneeId] = useState('');
+  const [taskEditDueDate, setTaskEditDueDate] = useState('');
   const [taskEditDescription, setTaskEditDescription] = useState('');
   const [taskEditChecklist, setTaskEditChecklist] = useState('');
   const [taskEditDependencyIds, setTaskEditDependencyIds] = useState<string[]>([]);
@@ -491,6 +492,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     setEditingTaskId(task.id);
     setTaskEditTitle(task.title);
     setTaskEditAssigneeId(task.assigneeId);
+    setTaskEditDueDate(task.dueDate ?? '');
     setTaskEditDescription(task.sourcePassage);
     setTaskEditChecklist((task.checklistItems ?? []).join('\n'));
     setTaskEditDependencyIds(task.dependsOnTaskIds ?? []);
@@ -500,6 +502,10 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
 
   const saveTaskEdits = async (task: ProjectTask) => {
     if (!taskEditTitle.trim() || !taskEditAssigneeId || savingTask) return;
+    if (task.dueDate && !taskEditDueDate) {
+      setError('当前任务已有截止日期，请保留原日期或选择新的截止日期。');
+      return;
+    }
     setSavingTask(true);
     setError('');
     setNotice('');
@@ -507,6 +513,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       const updated = await defaultGateway.updateProjectTask(workspaceId, task.id, currentActor.id, {
         title: taskEditTitle.trim(),
         assigneeId: taskEditAssigneeId,
+        ...(taskEditDueDate ? { dueDate: taskEditDueDate } : {}),
         sourcePassage: taskEditDescription,
         checklistItems: taskEditChecklist.split('\n').map((item) => item.trim()).filter(Boolean),
         dependsOnTaskIds: taskEditDependencyIds,
@@ -872,6 +879,10 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                     <option value="">请选择负责人</option>
                     {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
                   </select>
+                </label>
+                <label>任务截止日期
+                  <input aria-label={`任务截止日期 ${task.title}`} type="date" value={taskEditDueDate}
+                    onChange={(event) => setTaskEditDueDate(event.target.value)} />
                 </label>
                 <label>任务说明
                   <textarea aria-label="任务说明" value={taskEditDescription} onChange={(event) => setTaskEditDescription(event.target.value)} rows={3} />

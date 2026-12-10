@@ -1,0 +1,280 @@
+.weekly-workload-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.weekly-workload-header,
+.weekly-workload-member-header,
+.weekly-workload-unassigned > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.weekly-workload-header h2,
+.weekly-workload-member h3,
+.weekly-workload-unassigned h3 {
+  margin: 0;
+}
+
+.weekly-workload-header p,
+.weekly-workload-member-header p,
+.weekly-workload-unassigned header p {
+  margin: 5px 0 0;
+}
+
+.weekly-workload-filters {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+}
+
+.weekly-workload-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.weekly-workload-filters select,
+.weekly-workload-refresh,
+.weekly-workload-week-nav button,
+.weekly-workload-error button {
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--text-main);
+  font: inherit;
+}
+
+.weekly-workload-filters select {
+  min-width: 160px;
+}
+
+.weekly-workload-refresh,
+.weekly-workload-week-nav button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.weekly-workload-refresh:disabled {
+  color: var(--text-muted);
+  cursor: wait;
+}
+
+.weekly-workload-week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: #fff;
+}
+
+.weekly-workload-week-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px;
+  color: var(--text-main);
+}
+
+.weekly-workload-week-label svg {
+  color: var(--primary);
+}
+
+.weekly-workload-week-label span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: var(--primary);
+  font-size: 11px;
+}
+
+.weekly-workload-week-nav button.weekly-workload-current-week {
+  border-color: transparent;
+  background: transparent;
+  color: var(--primary);
+}
+
+.weekly-workload-list {
+  display: grid;
+  gap: 12px;
+}
+
+.weekly-workload-member,
+.weekly-workload-unassigned {
+  padding: 16px;
+}
+
+.weekly-workload-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 14px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.weekly-workload-stats strong {
+  color: var(--text-main);
+  font-size: 16px;
+}
+
+.weekly-workload-overdue-count,
+.weekly-workload-task-date.is-overdue {
+  color: #b42318;
+}
+
+.weekly-workload-task-list {
+  display: grid;
+  gap: 7px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.weekly-workload-task-list li {
+  min-width: 0;
+}
+
+.weekly-workload-task {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.weekly-workload-task:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.weekly-workload-task:focus-visible,
+.weekly-workload-filters select:focus-visible,
+.weekly-workload-week-nav button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.weekly-workload-task-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.weekly-workload-task-copy strong {
+  overflow-wrap: anywhere;
+}
+
+.weekly-workload-task-copy span,
+.weekly-workload-task-date {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.weekly-workload-task-date {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.weekly-workload-overdue {
+  margin-top: 14px;
+}
+
+.weekly-workload-overdue h4 {
+  margin: 0;
+  color: #8f1d16;
+  font-size: 13px;
+}
+
+.weekly-workload-empty,
+.weekly-workload-empty-tasks {
+  padding: 14px;
+  color: var(--text-muted);
+}
+
+.weekly-workload-empty {
+  margin: 0;
+}
+
+.weekly-workload-empty-tasks {
+  margin: 12px 0 0;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+
+.weekly-workload-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #f3b6b2;
+  border-radius: 8px;
+  background: #fff7f6;
+  color: #8f1d16;
+}
+
+@media (max-width: 760px) {
+  .weekly-workload-header,
+  .weekly-workload-member-header,
+  .weekly-workload-unassigned > header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .weekly-workload-stats {
+    justify-content: flex-start;
+  }
+
+  .weekly-workload-filters {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .weekly-workload-filters select {
+    width: 100%;
+  }
+
+  .weekly-workload-refresh {
+    align-self: flex-start;
+  }
+
+  .weekly-workload-week-nav {
+    flex-wrap: wrap;
+  }
+
+  .weekly-workload-week-label {
+    flex: 1 1 100%;
+    justify-content: center;
+    order: -1;
+  }
+
+  .weekly-workload-task {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
+  }
+}

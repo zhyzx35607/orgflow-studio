@@ -26,6 +26,7 @@ import { TeamDirectoryView } from './components/TeamDirectoryView';
 import { TimeEntriesView } from './components/TimeEntriesView';
 import { ProjectTimelineView } from './components/ProjectTimelineView';
 import { AssigneeWorkloadView } from './components/AssigneeWorkloadView';
+import { WeeklyWorkloadView } from './components/WeeklyWorkloadView';
 import { PersonalAgendaView } from './components/PersonalAgendaView';
 import { createTeamDirectoryProfiles } from './data/teamDirectory';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
@@ -39,6 +40,7 @@ type ActiveTab =
   | 'project-timeline'
   | 'personal-agenda'
   | 'assignee-workload'
+  | 'weekly-workload'
   | 'meeting-finder'
   | 'workspace-docs'
   | 'nl-compiler'
@@ -62,6 +64,10 @@ const directoryWorkspaceFromHash = () => {
 const GATEWAY_MODE_KEY = 'orgflow_studio_gateway_mode';
 const ACTIVE_ACTOR_KEY = 'orgflow_studio_active_actor';
 
+function localDateString(value: Date): string {
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+}
+
 export const App: React.FC = () => {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [currentWorkspaceId, setCurrentWorkspaceId] = useState<string>(() =>
@@ -82,11 +88,13 @@ export const App: React.FC = () => {
   const [workloadRefreshVersion, setWorkloadRefreshVersion] = useState(0);
   const [selectedWorkloadProjectId, setSelectedWorkloadProjectId] = useState('all');
   const [selectedWorkloadMemberId, setSelectedWorkloadMemberId] = useState('all');
+  const [selectedWorkloadWeekDate, setSelectedWorkloadWeekDate] = useState(() => localDateString(new Date()));
   const [activeActorId, setActiveActorId] = useState<string>(() =>
     window.localStorage.getItem(ACTIVE_ACTOR_KEY) ?? 'mem_lin',
   );
   const activeActorIdRef = useRef(activeActorId);
   const [originalTaskFocusId, setOriginalTaskFocusId] = useState('');
+  const [returnToWeeklyWorkload, setReturnToWeeklyWorkload] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
   );
@@ -148,7 +156,7 @@ export const App: React.FC = () => {
   }, [currentWorkspaceId]);
 
   useEffect(() => {
-    if (activeTab !== 'assignee-workload') return;
+    if (activeTab !== 'assignee-workload' && activeTab !== 'weekly-workload') return;
     let current = true;
     setWorkloadTasks([]);
     setWorkloadLoading(true);
@@ -164,6 +172,10 @@ export const App: React.FC = () => {
       current = false;
     };
   }, [activeTab, currentWorkspaceId, gatewayMode, workloadRefreshVersion]);
+
+  useEffect(() => {
+    if (activeTab !== 'meeting-actions') setReturnToWeeklyWorkload(false);
+  }, [activeTab]);
 
   useEffect(() => {
     if (activeTab !== 'personal-agenda') return;
@@ -320,6 +332,13 @@ export const App: React.FC = () => {
             onClick={() => setActiveTab('assignee-workload')}
           >
             <UsersRound size={16} /> 成员任务负载
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'weekly-workload' ? 'active' : ''}
+            onClick={() => setActiveTab('weekly-workload')}
+          >
+            <CalendarClock size={16} /> 成员周负载
           </button>
           <button
             type="button"
@@ -524,31 +543,40 @@ export const App: React.FC = () => {
           />
         )}
         {activeTab === 'meeting-actions' && currentActor && (
-          <MeetingActionsView
-            key={`${currentWorkspaceId}:${currentActor.id}`}
-            workspaceId={currentWorkspaceId}
-            members={snapshot.members}
-            currentActor={currentActor}
-            canEditTaskSchedule={canEditTaskSchedule}
-            initialFocusedTaskId={originalTaskFocusId}
-            timeEntries={timeEntryData.entries}
-            onStartTimeEntry={async (taskId) => {
-              await defaultGateway.startTimeEntry(currentWorkspaceId, currentActor.id, taskId);
-            }}
-            onStopTimeEntry={async (entryId, description) => {
-              await defaultGateway.stopTimeEntry(currentWorkspaceId, currentActor.id, entryId, description);
-            }}
-            onCreateTimeEntry={async (input) => {
-              await defaultGateway.createManualTimeEntry(currentWorkspaceId, currentActor.id, input);
-            }}
-            onUpdateTimeEntry={async (entryId, input) => {
-              await defaultGateway.updateTimeEntry(currentWorkspaceId, currentActor.id, entryId, input);
-            }}
-            onDeleteTimeEntry={async (entryId) => {
-              await defaultGateway.deleteTimeEntry(currentWorkspaceId, currentActor.id, entryId);
-            }}
-            onRefreshTimeEntries={refreshTimeEntries}
-          />
+          <>
+            {returnToWeeklyWorkload && <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setActiveTab('weekly-workload')}
+            >
+              返回成员周负载查看最新统计
+            </button>}
+            <MeetingActionsView
+              key={`${currentWorkspaceId}:${currentActor.id}`}
+              workspaceId={currentWorkspaceId}
+              members={snapshot.members}
+              currentActor={currentActor}
+              canEditTaskSchedule={canEditTaskSchedule}
+              initialFocusedTaskId={originalTaskFocusId}
+              timeEntries={timeEntryData.entries}
+              onStartTimeEntry={async (taskId) => {
+                await defaultGateway.startTimeEntry(currentWorkspaceId, currentActor.id, taskId);
+              }}
+              onStopTimeEntry={async (entryId, description) => {
+                await defaultGateway.stopTimeEntry(currentWorkspaceId, currentActor.id, entryId, description);
+              }}
+              onCreateTimeEntry={async (input) => {
+                await defaultGateway.createManualTimeEntry(currentWorkspaceId, currentActor.id, input);
+              }}
+              onUpdateTimeEntry={async (entryId, input) => {
+                await defaultGateway.updateTimeEntry(currentWorkspaceId, currentActor.id, entryId, input);
+              }}
+              onDeleteTimeEntry={async (entryId) => {
+                await defaultGateway.deleteTimeEntry(currentWorkspaceId, currentActor.id, entryId);
+              }}
+              onRefreshTimeEntries={refreshTimeEntries}
+            />
+          </>
         )}
         {activeTab === 'project-timeline' && currentActor && (
           <ProjectTimelineView
@@ -613,6 +641,26 @@ export const App: React.FC = () => {
             onRefresh={() => setWorkloadRefreshVersion((version) => version + 1)}
             onOpenTask={(taskId) => {
               setOriginalTaskFocusId(taskId);
+              setActiveTab('meeting-actions');
+            }}
+          />
+        )}
+        {activeTab === 'weekly-workload' && (
+          <WeeklyWorkloadView
+            members={snapshot.members}
+            tasks={workloadTasks}
+            anchorDate={selectedWorkloadWeekDate}
+            onChangeAnchorDate={setSelectedWorkloadWeekDate}
+            selectedProjectId={selectedWorkloadProjectId}
+            onSelectProject={setSelectedWorkloadProjectId}
+            selectedMemberId={selectedWorkloadMemberId}
+            onSelectMember={setSelectedWorkloadMemberId}
+            loading={workloadLoading}
+            error={workloadError}
+            onRefresh={() => setWorkloadRefreshVersion((version) => version + 1)}
+            onOpenTask={(taskId) => {
+              setOriginalTaskFocusId(taskId);
+              setReturnToWeeklyWorkload(true);
               setActiveTab('meeting-actions');
             }}
           />
