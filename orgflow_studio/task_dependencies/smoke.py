@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +41,7 @@ def create_example_project(api_url: str) -> tuple[str, list[str], list[str]]:
             {
                 "title": title,
                 "assigneeId": "mem_lin",
-                "dueDate": (date.today() + timedelta(days=20)).isoformat(),
+                "dueDate": date.today().isoformat(),
                 "sourcePassage": passage,
             }
             for title, passage in zip(task_titles, passages, strict=True)
@@ -104,10 +104,10 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
             await save_dependencies(titles[1], [task_ids[2]])
             first = await save_dependencies(titles[0], [task_ids[1]])
             await expect(first).to_contain_text(f"前置任务：{titles[1]}")
-            await expect(first.get_by_test_id("task-readiness")).to_have_text("等待前置任务")
+            await expect(first.get_by_test_id("task-readiness")).to_have_text("阻塞中，等待前置任务")
             second = page.locator(f"#project-task-{task_ids[1]}")
             third = page.locator(f"#project-task-{task_ids[2]}")
-            await expect(second.get_by_test_id("task-readiness")).to_have_text("等待前置任务")
+            await expect(second.get_by_test_id("task-readiness")).to_have_text("阻塞中，等待前置任务")
             await expect(third.get_by_test_id("task-readiness")).to_have_text("可开始")
 
             await page.get_by_role("button", name="依赖顺序").click()
@@ -134,23 +134,81 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
             reloaded_second = page.locator(f"#project-task-{task_ids[1]}")
             reloaded_third = page.locator(f"#project-task-{task_ids[2]}")
             await expect(reloaded_first).to_contain_text(f"前置任务：{titles[1]}")
-            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text("等待前置任务")
-            await expect(reloaded_second.get_by_test_id("task-readiness")).to_have_text("等待前置任务")
+            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text(
+                "阻塞中，等待前置任务",
+            )
+            await expect(reloaded_second.get_by_test_id("task-readiness")).to_have_text(
+                "阻塞中，等待前置任务",
+            )
             await expect(reloaded_third.get_by_test_id("task-readiness")).to_have_text("可开始")
             await expect(page.get_by_role("button", name="依赖顺序")).to_have_attribute(
                 "aria-pressed", "true",
             )
 
+            list_predecessor_link = reloaded_first.get_by_role(
+                "button", name=f"{titles[1]} · 未完成",
+            )
+            await list_predecessor_link.click()
+            await expect(reloaded_second.get_by_role(
+                "button", name="收起实际用时",
+            )).to_be_visible()
+
+            # Open the real calendar and verify the blocked task's visible
+            # marker and predecessor navigation.
+            await page.get_by_role("button", name="项目日历").click()
+            await page.get_by_role("region", name="项目日历").wait_for()
+            await page.get_by_label("按项目筛选").select_option(project_id)
+            blocked_unscheduled = page.get_by_test_id("timeline-unscheduled-task").filter(
+                has_text=titles[0],
+            )
+            await blocked_unscheduled.get_by_role("button", name=titles[0]).click()
+            blocked_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=titles[0])
+            await blocked_bar.wait_for()
+            if "blocked" not in (await blocked_bar.get_attribute("class") or "").split():
+                raise RuntimeError("日历排期条没有显示阻塞样式。")
+            blocked_aria_label = await blocked_bar.get_attribute("aria-label") or ""
+            if "阻塞中，等待前置任务完成" not in blocked_aria_label:
+                raise RuntimeError("日历排期条没有显示阻塞状态。")
+            blocked_row = blocked_bar.locator("xpath=..")
+            await expect(blocked_row.get_by_text("阻塞中", exact=True)).to_be_visible()
+            await blocked_row.get_by_role("button", name=f"前置：{titles[1]}").click()
+            await expect(page.get_by_role("heading", name=titles[1], exact=True)).to_be_visible()
+
+            await page.get_by_role("button", name="会议纪要行动项").click()
+            await page.get_by_role("button", name="项目任务列表").click()
+            await page.get_by_label("筛选项目").select_option(project_id)
+            rows = page.get_by_test_id("project-task")
+            await rows.nth(2).wait_for()
+            reloaded_first = page.locator(f"#project-task-{task_ids[0]}")
+            reloaded_second = page.locator(f"#project-task-{task_ids[1]}")
+            reloaded_third = page.locator(f"#project-task-{task_ids[2]}")
+            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text(
+                "阻塞中，等待前置任务",
+            )
             await reloaded_third.get_by_role("button", name="标记为已完成").click()
             await expect(reloaded_second.get_by_test_id("task-readiness")).to_have_text("可开始")
             await reloaded_second.get_by_role("button", name="标记为已完成").click()
             await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text("可开始")
+
+            await page.get_by_role("button", name="项目日历").click()
+            await page.get_by_role("region", name="项目日历").wait_for()
+            await page.get_by_label("按项目筛选").select_option(project_id)
+            unblocked_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=titles[0])
+            await unblocked_bar.wait_for()
+            if "blocked" in (await unblocked_bar.get_attribute("class") or "").split():
+                raise RuntimeError("完成前置任务后，日历排期条仍显示阻塞样式。")
+            unblocked_aria_label = await unblocked_bar.get_attribute("aria-label") or ""
+            if "阻塞中" in unblocked_aria_label:
+                raise RuntimeError("完成前置任务后，日历排期条仍显示阻塞状态。")
+            await expect(unblocked_bar.locator("xpath=..").locator(".timeline-task-blocking")).to_have_count(0)
+            await unblocked_bar.click()
+            await expect(page.get_by_text("开始条件：可开始", exact=True)).to_be_visible()
         finally:
             await page.close()
             await context.close()
             await browser.close()
 
-    print("已验证三层依赖的新增与修改、刷新后关系和可开始状态，以及依赖完成后的状态推进。")
+    print("实测通过：项目任务列表与日历均显示阻塞状态，两个视图中的前置任务入口均可打开任务；完成前置任务后，列表状态变为可开始，日历排期条的阻塞样式、文字和标记均消失。")
 
 
 def main() -> int:

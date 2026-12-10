@@ -183,12 +183,14 @@ it('marks blocked tasks in the schedule and opens predecessors, then clears the 
     onOpenOriginalTask={vi.fn()}
   />);
 
-  const blockedTask = await screen.findByRole('group', { name: '日历阻塞任务，阻塞中' });
-  expect(within(blockedTask).getByText('阻塞中')).toBeTruthy();
-  fireEvent.click(within(blockedTask).getByRole('button', { name: '前置：日历前置任务' }));
+  const blockedTaskBar = await screen.findByRole('button', { name: /日历阻塞任务，林知夏，截止 .*阻塞中，等待前置任务完成/ });
+  expect(blockedTaskBar.className).toContain('blocked');
+  const blockedTaskRow = blockedTaskBar.closest('.timeline-task-row') as HTMLElement;
+  expect(within(blockedTaskRow).getByText('阻塞中')).toBeTruthy();
+  fireEvent.click(within(blockedTaskRow).getByRole('button', { name: '前置：日历前置任务' }));
   expect(await screen.findByRole('heading', { name: '日历前置任务' })).toBeTruthy();
 
-  fireEvent.click(await screen.findByRole('button', { name: '日历阻塞任务' }));
+  fireEvent.click(blockedTaskBar);
   const dependencyLink = await screen.findByRole('button', { name: '日历前置任务 · 未完成' });
   expect(dependencyLink).toBeTruthy();
   expect(screen.getByText('开始条件：等待前置任务')).toBeTruthy();
@@ -197,5 +199,8 @@ it('marks blocked tasks in the schedule and opens predecessors, then clears the 
   fireEvent.click(screen.getByRole('button', { name: '刷新' }));
   expect(await screen.findByText('开始条件：可开始')).toBeTruthy();
   expect(await screen.findByRole('button', { name: '日历前置任务 · 已完成' })).toBeTruthy();
-  expect(screen.queryByRole('group', { name: '日历阻塞任务，阻塞中' })).toBeNull();
-});
+  await waitFor(() => {
+    expect(blockedTaskBar.className).not.toContain('blocked');
+    expect(blockedTaskBar.getAttribute('aria-label')).not.toContain('阻塞中');
+  });
+}, 30000);
