@@ -14,7 +14,6 @@ from typing import Any
 from smoke_meeting_actions import (
     WORKSPACE_ID,
     api_request,
-    connect_frontend,
     free_port,
     start_backend,
     start_process,
@@ -57,6 +56,23 @@ async def select_by_option_text(select: Any, text: str) -> str:
 
 async def wait_for_status(page: Any, message: str) -> None:
     await page.get_by_role("status").filter(has_text=message).first.wait_for()
+
+
+async def connect_frontend(page: Any) -> None:
+    """切换到真实后端，并等待工作区快照成功返回后再继续浏览器操作。"""
+    gateway = page.locator(".gateway-switch select")
+    if await gateway.input_value() != "fastapi":
+        async with page.expect_response(
+            lambda response: response.url.endswith(
+                f"/workspaces/{WORKSPACE_ID}/snapshot"
+            ),
+            timeout=15_000,
+        ) as snapshot_response:
+            await gateway.select_option("fastapi")
+        response = await snapshot_response.value
+        if response.status != 200:
+            raise RuntimeError(f"切换 FastAPI 网关失败：HTTP {response.status}")
+    await page.get_by_role("button", name="会议纪要行动项").click()
 
 
 async def open_project_task_list(page: Any) -> None:
@@ -306,9 +322,6 @@ async def restarted_browser_flow(
         page.set_default_timeout(30_000)
         page.set_default_navigation_timeout(120_000)
         try:
-            await page.add_init_script(
-                "localStorage.setItem('orgflow_studio_gateway_mode', 'fastapi')"
-            )
             await page.goto(frontend_url, wait_until="domcontentloaded")
             await page.locator(".app-shell").wait_for()
             await connect_frontend(page)
@@ -478,9 +491,6 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
         page_errors: list[str] = []
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         try:
-            await page.add_init_script(
-                "localStorage.setItem('orgflow_studio_gateway_mode', 'fastapi')"
-            )
             await page.goto(frontend_url, wait_until="domcontentloaded")
             await page.locator(".app-shell").wait_for()
             await connect_frontend(page)

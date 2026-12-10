@@ -125,7 +125,11 @@ async def run_browser_flow(frontend_url: str, api_url: str, example: dict[str, A
             titles = example["titles"]
             await expect(overdue.locator(".personal-agenda-task")).to_contain_text(titles["逾期任务"])
             await expect(today.locator(".personal-agenda-task")).to_contain_text(titles["今天任务"])
-            await expect(upcoming.locator(".personal-agenda-task")).to_contain_text(titles["近期任务"])
+            await expect(
+                upcoming.locator(".personal-agenda-task").filter(
+                    has_text=titles["近期任务"],
+                ),
+            ).to_have_count(1)
             await expect(page.locator(".personal-agenda-task")).to_have_count(3)
             await expect(page.get_by_text(titles["远期任务"], exact=True)).to_have_count(0)
             await expect(page.get_by_text(titles["其他成员任务"], exact=True)).to_have_count(0)
@@ -152,7 +156,11 @@ async def run_browser_flow(frontend_url: str, api_url: str, example: dict[str, A
             if (await reschedule_response.value).status != 200:
                 raise RuntimeError("从个人清单改期任务失败。")
             await expect(overdue.locator(".personal-agenda-task")).to_have_count(0)
-            await expect(upcoming.locator(".personal-agenda-task")).to_contain_text(titles["逾期任务"])
+            await expect(
+                upcoming.locator(".personal-agenda-task").filter(
+                    has_text=titles["逾期任务"],
+                ),
+            ).to_have_count(1)
 
             stored = {
                 task["id"]: task
