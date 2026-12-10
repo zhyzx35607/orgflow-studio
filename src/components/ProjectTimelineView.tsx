@@ -121,6 +121,16 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   const visibleTasks = useMemo(() => tasks.filter((task) =>
     (projectId === 'all' || task.meetingId === projectId) &&
     (assigneeId === 'all' || task.assigneeId === assigneeId)), [tasks, assigneeId, projectId]);
+  const getPredecessors = (task: ProjectTask) => {
+    const projectTasks = tasks.filter((candidate) => candidate.meetingId === task.meetingId);
+    return (task.dependsOnTaskIds ?? [])
+      .map((id) => projectTasks.find((candidate) => candidate.id === id))
+      .filter((predecessor): predecessor is ProjectTask => Boolean(predecessor));
+  };
+  const getUnresolvedPredecessors = (task: ProjectTask) => getPredecessors(task)
+    .filter((predecessor) => predecessor.status !== 'completed');
+  const isTaskBlocked = (task: ProjectTask) => task.status !== 'completed' &&
+    !areTaskDependenciesComplete(task, tasks.filter((candidate) => candidate.meetingId === task.meetingId));
   const unscheduledTasks = visibleTasks.filter((task) => !task.startDate || !task.endDate);
   const scheduledTasks = visibleTasks
     .filter((task) => {
@@ -133,6 +143,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   const selectedProjectTasks = selectedTask
     ? tasks.filter((task) => task.meetingId === selectedTask.meetingId)
     : [];
+  const selectedPredecessors = selectedTask ? getPredecessors(selectedTask) : [];
   const eligiblePredecessors = selectedProjectTasks
     .filter((task) => task.id !== selectedTaskId)
     .sort((left, right) => (left.taskOrder ?? 0) - (right.taskOrder ?? 0) || left.title.localeCompare(right.title, 'zh-CN'));
@@ -323,6 +334,8 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                 const taskGridColumn = `${firstDayIndex + 2} / ${lastDayIndex + 3}`;
                 const daysUntilDue = daysBetween(today(), task.dueDate);
                 const isDueSoon = task.status !== 'completed' && daysUntilDue <= 3;
+                const isBlocked = isTaskBlocked(task);
+                const unresolvedPredecessors = getUnresolvedPredecessors(task);
                 return <div
                   key={task.id}
                   className="timeline-grid-row timeline-task-row"
@@ -334,6 +347,13 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                     <button type="button" className="timeline-task-name" onClick={() => openTask(task)}>{task.title}</button>
                     <span>{task.assigneeName} · {task.status === 'completed' ? '已完成' : '进行中'}</span>
                     <small className={isDueSoon ? 'timeline-due-label urgent' : 'timeline-due-label'}>截止：{task.dueDate}</small>
+                    {isBlocked && <div className="timeline-task-blocking" aria-label="阻塞中，等待前置任务完成">
+                      <strong>阻塞中</strong>
+                      {unresolvedPredecessors.map((predecessor) => <button key={predecessor.id} type="button"
+                        onClick={() => openTask(predecessor)} title={`打开前置任务：${predecessor.title}`}>
+                        前置：{predecessor.title}
+                      </button>)}
+                    </div>}
                   </div>
                   {dates.map((date, index) => <div
                     key={date}
@@ -346,10 +366,10 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                   />)}
                   <button
                     type="button"
-                    className={`timeline-task-bar ${task.status === 'completed' ? 'completed' : ''} ${isDueSoon ? 'due-soon' : ''} ${!hasVisibleSchedule ? 'deadline-only' : ''}`}
+                    className={`timeline-task-bar ${task.status === 'completed' ? 'completed' : ''} ${isDueSoon ? 'due-soon' : ''} ${isBlocked ? 'blocked' : ''} ${!hasVisibleSchedule ? 'deadline-only' : ''}`}
                     data-testid="timeline-task-bar"
                     style={{ gridColumn: taskGridColumn }}
-                    title={`${task.title} · ${task.assigneeName} · 截止 ${task.dueDate}${hasVisibleSchedule ? ` · 排期 ${task.startDate} 至 ${task.endDate}` : ''}`}
+                    title={`${task.title} · ${task.assigneeName} · 截止 ${task.dueDate}${hasVisibleSchedule ? ` · 排期 ${task.startDate} 至 ${task.endDate}` : ''}${isBlocked ? ` · 阻塞中：${unresolvedPredecessors.map(({ title }) => title).join('、') || '等待前置任务'}` : ''}`}
                     draggable={canEdit}
                     onDragStart={(event) => {
                       event.dataTransfer.setData('application/x-orgflow-task', task.id);
@@ -357,7 +377,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                       event.dataTransfer.effectAllowed = 'move';
                     }}
                     onClick={() => openTask(task)}
-                    aria-label={`${task.title}，${task.assigneeName}，截止 ${task.dueDate}${hasVisibleSchedule ? `，排期 ${task.startDate} 至 ${task.endDate}` : ''}${task.status === 'completed' ? '，已完成' : '，进行中'}`}
+                    aria-label={`${task.title}，${task.assigneeName}，截止 ${task.dueDate}${hasVisibleSchedule ? `，排期 ${task.startDate} 至 ${task.endDate}` : ''}${task.status === 'completed' ? '，已完成' : '，进行中'}${isBlocked ? '，阻塞中，等待前置任务完成' : ''}`}
                   >
                     {hasVisibleSchedule ? task.title : `截止 · ${task.title}`}
                   </button>
@@ -389,24 +409,36 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
             <div className="panel-header">
               <div><h3>未排期</h3><span className="muted">{unscheduledTasks.length} 项 · 可拖至日历</span></div>
             </div>
-            {unscheduledTasks.length ? unscheduledTasks.map((task) => <button
-              key={task.id}
-              type="button"
-              className="timeline-unscheduled-task"
-              data-testid="timeline-unscheduled-task"
-              draggable={canEdit}
-              onDragStart={(event) => {
-                event.dataTransfer.setData('application/x-orgflow-task', task.id);
-                event.dataTransfer.setData('text/plain', task.id);
-                event.dataTransfer.effectAllowed = 'move';
-              }}
-              onClick={() => openTask(task)}
-              title={canEdit ? '拖到日期上设置开始和结束日期' : task.title}
-            >
-              <strong>{task.title}</strong>
-              <span>{task.assigneeName} · {task.status === 'completed' ? '已完成' : '进行中'}</span>
-              <small>截止日期：{task.dueDate}</small>
-            </button>) : <p className="muted timeline-empty-note">所有任务都已排期。</p>}
+            {unscheduledTasks.length ? unscheduledTasks.map((task) => {
+              const isBlocked = isTaskBlocked(task);
+              const unresolvedPredecessors = getUnresolvedPredecessors(task);
+              return <div
+                key={task.id}
+                className="timeline-unscheduled-task"
+                data-testid="timeline-unscheduled-task"
+                role="group"
+                aria-label={`未排期任务：${task.title}${isBlocked ? '，阻塞中' : ''}`}
+                onClick={() => openTask(task)}
+                draggable={canEdit}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData('application/x-orgflow-task', task.id);
+                  event.dataTransfer.setData('text/plain', task.id);
+                  event.dataTransfer.effectAllowed = 'move';
+                }}
+                title={canEdit ? '拖到日期上设置开始和结束日期' : task.title}
+              >
+                <button type="button" className="timeline-unscheduled-open" onClick={() => openTask(task)}>{task.title}</button>
+                <span>{task.assigneeName} · {task.status === 'completed' ? '已完成' : '进行中'}</span>
+                <small>截止日期：{task.dueDate}</small>
+                {isBlocked && <div className="timeline-task-blocking" aria-label="阻塞中，等待前置任务完成">
+                  <strong>阻塞中</strong>
+                  {unresolvedPredecessors.map((predecessor) => <button key={predecessor.id} type="button"
+                    onClick={(event) => { event.stopPropagation(); openTask(predecessor); }} title={`打开前置任务：${predecessor.title}`}>
+                    前置：{predecessor.title}
+                  </button>)}
+                </div>}
+              </div>;
+            }) : <p className="muted timeline-empty-note">所有任务都已排期。</p>}
           </section>
 
           {selectedTask && <section className="panel timeline-task-details" aria-label="任务详情">
@@ -443,9 +475,16 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                 </button>
               </div>
             </form> : <p className="timeline-readonly-dates">截止日期：{selectedTask.dueDate}<br />排期日期：{selectedTask.startDate && selectedTask.endDate
-              ? `${selectedTask.startDate} 至 ${selectedTask.endDate}` : '尚未安排'}<br />前置任务：{(selectedTask.dependsOnTaskIds ?? []).length
-              ? (selectedTask.dependsOnTaskIds ?? []).map((id) => selectedProjectTasks.find((task) => task.id === id)?.title ?? '任务已不存在').join('、')
-              : '无'}<br />开始条件：{readiness}</p>}
+              ? `${selectedTask.startDate} 至 ${selectedTask.endDate}` : '尚未安排'}<br />开始条件：{readiness}</p>}
+            <div className="timeline-task-predecessors" aria-label="已设置的前置任务">
+              <strong>前置任务：</strong>
+              {selectedPredecessors.length ? selectedPredecessors.map((predecessor) => <button key={predecessor.id} type="button"
+                className={predecessor.status === 'completed' ? 'completed' : 'pending'}
+                onClick={() => openTask(predecessor)}>
+                {predecessor.title} · {predecessor.status === 'completed' ? '已完成' : '未完成'}
+              </button>) : (selectedTask.dependsOnTaskIds ?? []).length
+                ? <span>任务已不存在</span> : <span>无</span>}
+            </div>
             <button type="button" className="btn btn-outline timeline-original-task" onClick={() => onOpenOriginalTask(selectedTask.id)}>
               打开原任务 <ExternalLink size={14} />
             </button>

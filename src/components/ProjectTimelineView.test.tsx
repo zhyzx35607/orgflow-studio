@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createDefaultSeedBundle } from '../data/seedData';
 import { defaultGateway } from '../services/gateway';
@@ -155,4 +155,47 @@ it('edits predecessor links from task details and reflects readiness after savin
   await defaultGateway.updateProjectTask('ws_nebula', predecessor.id, currentActor.id, { status: 'completed' });
   fireEvent.click(screen.getByRole('button', { name: '刷新' }));
   await screen.findByText('开始条件：可开始');
+});
+
+it('marks blocked tasks in the schedule and opens predecessors, then clears the block when they complete', async () => {
+  defaultGateway.setMode('local');
+  defaultGateway.resetLocalDemoData();
+  const seed = createDefaultSeedBundle();
+  const members = seed.members.filter((member) => member.workspaceId === 'ws_nebula');
+  const currentActor = members.find((member) => member.id === 'mem_lin')!;
+  const [predecessor, task] = await defaultGateway.createProjectTasks('ws_nebula', 'meeting_platform_launch_sync', currentActor.id, [
+    { title: '日历前置任务', assigneeId: currentActor.id, dueDate: localToday(), sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
+    { title: '日历阻塞任务', assigneeId: currentActor.id, dueDate: localToday(), sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
+  ]);
+  await defaultGateway.updateProjectTask('ws_nebula', task.id, currentActor.id, { dependsOnTaskIds: [predecessor.id] });
+  render(<ProjectTimelineView
+    workspaceId="ws_nebula"
+    members={members}
+    currentActor={currentActor}
+    canEdit
+    timeEntries={[]}
+    onStartTimeEntry={vi.fn(async () => {})}
+    onStopTimeEntry={vi.fn(async () => {})}
+    onCreateTimeEntry={vi.fn(async () => {})}
+    onUpdateTimeEntry={vi.fn(async () => {})}
+    onDeleteTimeEntry={vi.fn(async () => {})}
+    onRefreshTimeEntries={vi.fn(async () => {})}
+    onOpenOriginalTask={vi.fn()}
+  />);
+
+  const blockedTask = await screen.findByRole('group', { name: '日历阻塞任务，阻塞中' });
+  expect(within(blockedTask).getByText('阻塞中')).toBeTruthy();
+  fireEvent.click(within(blockedTask).getByRole('button', { name: '前置：日历前置任务' }));
+  expect(await screen.findByRole('heading', { name: '日历前置任务' })).toBeTruthy();
+
+  fireEvent.click(await screen.findByRole('button', { name: '日历阻塞任务' }));
+  const dependencyLink = await screen.findByRole('button', { name: '日历前置任务 · 未完成' });
+  expect(dependencyLink).toBeTruthy();
+  expect(screen.getByText('开始条件：等待前置任务')).toBeTruthy();
+
+  await defaultGateway.updateProjectTask('ws_nebula', predecessor.id, currentActor.id, { status: 'completed' });
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+  expect(await screen.findByText('开始条件：可开始')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: '日历前置任务 · 已完成' })).toBeTruthy();
+  expect(screen.queryByRole('group', { name: '日历阻塞任务，阻塞中' })).toBeNull();
 });

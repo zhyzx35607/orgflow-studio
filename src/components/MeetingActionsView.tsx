@@ -812,7 +812,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
               ? '已完成'
               : areTaskDependenciesComplete(task, visibleTasks)
                 ? '可开始'
-                : '等待前置任务';
+                : '阻塞中，等待前置任务';
             const eligiblePredecessors = tasks
               .filter((candidate) => candidate.meetingId === task.meetingId && candidate.id !== task.id)
               .sort(compareTasksByCreation);
@@ -821,9 +821,23 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
               <div className="meeting-task-copy">
                 <a className="meeting-task-title" href={`#project-task-${task.id}`} onClick={() => setFocusedTaskId(task.id)}>{task.title}</a>
                 <div className="muted">负责人：{task.assigneeName} · 截止日期：{task.dueDate || '未设置'} · 任务排期：{task.startDate && task.endDate ? `${task.startDate} 至 ${task.endDate}` : '未安排'} · 状态：{task.status === 'open' ? '进行中' : '已完成'}</div>
-                <div className="muted">前置任务：{predecessorIds.length
-                  ? predecessorIds.map((id) => visibleTaskById.get(id)?.title ?? '任务已不存在').join('、')
-                  : '无'} · 开始条件：<span data-testid="task-readiness">{readiness}</span></div>
+                <div className="meeting-task-dependencies muted">
+                  <span>前置任务：</span>
+                  {predecessorIds.length
+                    ? predecessorIds.map((id) => {
+                      const predecessor = visibleTaskById.get(id);
+                      return predecessor
+                        ? <button key={id} type="button" className="meeting-task-predecessor-link"
+                          onClick={() => openTask(predecessor)} title={`打开前置任务：${predecessor.title}`}>
+                          {predecessor.title} · {predecessor.status === 'completed' ? '已完成' : '未完成'}
+                        </button>
+                        : <span key={id}>任务已不存在</span>;
+                    })
+                    : <span>无</span>}
+                  <span>· 开始条件：</span>
+                  <strong className={readiness.startsWith('阻塞中') ? 'meeting-task-blocked' : ''}
+                    data-testid="task-readiness">{readiness}</strong>
+                </div>
                 <div className="muted">会议纪要：{task.meetingTitle}</div>
                 {task.sourcePassage && <blockquote className="meeting-source-passage">{task.sourcePassage}</blockquote>}
                 {!!task.checklistItems?.length && <div className="meeting-task-checklist"><strong>检查项</strong><ul>{task.checklistItems.map((item, index) => <li key={`${task.id}-check-${index}`}>{item}</li>)}</ul></div>}

@@ -10,6 +10,7 @@ afterEach(() => {
 });
 
 it('saves an edited prerequisite and updates its task row readiness immediately', async () => {
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   defaultGateway.setMode('local');
   defaultGateway.resetLocalDemoData();
   const members = createDefaultSeedBundle().members.filter((member) => member.workspaceId === 'ws_nebula');
@@ -57,8 +58,16 @@ it('saves an edited prerequisite and updates its task row readiness immediately'
   fireEvent.click(within(row).getByRole('button', { name: '保存任务' }));
 
   const readiness = within(row).getByTestId('task-readiness');
-  await waitFor(() => expect(readiness.textContent).toBe('等待前置任务'));
-  expect(row.textContent).toContain(`前置任务：${prerequisite.title}`);
+  await waitFor(() => expect(readiness.textContent).toBe('阻塞中，等待前置任务'));
+  const predecessorLink = within(row).getByRole('button', { name: `${prerequisite.title} · 未完成` });
+  expect(row.textContent).toContain('阻塞中，等待前置任务');
+  fireEvent.click(predecessorLink);
+  expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+
+  const prerequisiteRow = (await screen.findByText(prerequisite.title)).closest('[data-testid="project-task"]') as HTMLElement;
+  fireEvent.click(within(prerequisiteRow).getByRole('button', { name: '标记为已完成' }));
+  await waitFor(() => expect(readiness.textContent).toBe('可开始'));
+  expect(within(row).getByRole('button', { name: `${prerequisite.title} · 已完成` })).toBeTruthy();
   await expect(defaultGateway.listProjectTasks('ws_nebula')).resolves.toEqual(
     expect.arrayContaining([expect.objectContaining({ id: followUp.id, dependsOnTaskIds: [prerequisite.id] })]),
   );

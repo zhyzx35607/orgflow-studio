@@ -2,6 +2,27 @@
   flex-wrap: wrap;
 }
 
+.meeting-task-dependencies {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.meeting-task-predecessor-link {
+  border: 0;
+  padding: 0;
+  color: var(--color-primary, #3157a4);
+  background: transparent;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.meeting-task-blocked {
+  color: #a43a30;
+}
+
 .meeting-task-schedule {
   flex: 1 0 100%;
   display: flex;
