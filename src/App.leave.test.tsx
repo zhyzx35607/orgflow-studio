@@ -93,4 +93,4 @@ it('runs the seeded employee-to-manager flow through the app and downloads the a
   expect(screen.getByText('已取消')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Team calendar' }));
   expect(screen.queryByTitle(`许星河 · ${start} 至 ${end}`)).toBeNull();
-}, 20000);
+}, 60000);

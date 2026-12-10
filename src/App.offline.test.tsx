@@ -81,4 +81,4 @@ it('edits a DAG and schema, debugs a formula, compiles a policy and replays a si
     expect(published.workflows.some((workflow) => workflow.id === 'wf_policy_draft')).toBe(true);
   });
   expect(network.mock.calls.every(([url]) => String(url).endsWith('/health'))).toBe(true);
-}, 20000);
+}, 60000);

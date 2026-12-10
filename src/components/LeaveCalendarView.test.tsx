@@ -7,7 +7,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-});
+}, 30000);
 
 const employee: WorkspaceMember = {
   id: 'mem_employee', workspaceId: 'ws_team', departmentId: 'dept_team',

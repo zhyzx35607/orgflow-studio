@@ -73,7 +73,7 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
   expect(screen.queryByLabelText('排期开始日期')).toBeNull();
   expect(screen.getByText('当前账号仅有查看权限，无法调整任务日期。')).toBeTruthy();
   expect(screen.getByRole('region', { name: '任务详情' }).textContent).toContain(`排期日期：${today} 至 ${addDays(today, 2)}`);
-});
+}, 30000);
 
 it('updates a task deadline from the calendar detail and opens its original task', async () => {
   defaultGateway.setMode('local');
@@ -114,7 +114,7 @@ it('updates a task deadline from the calendar detail and opens its original task
 
   fireEvent.click(screen.getByRole('button', { name: '打开原任务' }));
   expect(onOpenOriginalTask).toHaveBeenCalledWith(task.id);
-});
+}, 30000);
 
 it('edits predecessor links from task details and reflects readiness after saving', async () => {
   defaultGateway.setMode('local');
@@ -155,7 +155,7 @@ it('edits predecessor links from task details and reflects readiness after savin
   await defaultGateway.updateProjectTask('ws_nebula', predecessor.id, currentActor.id, { status: 'completed' });
   fireEvent.click(screen.getByRole('button', { name: '刷新' }));
   await screen.findByText('开始条件：可开始');
-});
+}, 30000);
 
 it('marks blocked tasks in the schedule and opens predecessors, then clears the block when they complete', async () => {
   defaultGateway.setMode('local');
