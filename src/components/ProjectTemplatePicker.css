@@ -88,6 +88,23 @@
   font-weight: 700;
 }
 .project-template-task-title label { flex: 1; }
+.project-template-remove-task {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--border, #dce3ec);
+  border-radius: 7px;
+  background: var(--surface, #fff);
+  color: var(--text-secondary, #526173);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.project-template-remove-task:hover:not(:disabled) { color: #b42318; border-color: #f2b8b5; }
+.project-template-remove-task:disabled { opacity: .5; cursor: not-allowed; }
 
 .project-template-due-editor { display: flex; align-items: center; gap: 8px; }
 .project-template-due-editor input { width: 78px; }

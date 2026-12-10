@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, ClipboardList, LoaderCircle } from 'lucide-react';
+import { Check, ClipboardList, LoaderCircle, X } from 'lucide-react';
 import { defaultGateway } from '../services/gateway';
 import { ProjectTask, WorkspaceMember } from '../types/domain';
 import './ProjectTemplatePicker.css';
@@ -150,6 +150,15 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
     });
   };
 
+  const removeTask = (index: number) => {
+    if (!selection || selection.templateId !== selectedId || selection.tasks.length <= 1) return;
+    publishSelection({
+      ...selection,
+      projectStartDate,
+      tasks: selection.tasks.filter((_, taskIndex) => taskIndex !== index),
+    });
+  };
+
   const handleApply = async () => {
     if (!projectId || !selection || !canApply) return;
     setApplying(true);
@@ -210,7 +219,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
           {loadingPreview ? <p className="muted">正在生成预览…</p> : <>
             <div className="project-template-task-list">
               {tasks.map((task, index) => <article className="project-template-task" key={`${selectedId}-${index}`}>
-                <div className="project-template-task-title"><span>{index + 1}</span><label>任务名称<input aria-label={`任务名称 ${index + 1}`} value={task.title} onChange={(event) => updateTask(index, { title: event.target.value })} /></label></div>
+                <div className="project-template-task-title"><span>{index + 1}</span><label>任务名称<input aria-label={`任务名称 ${index + 1}`} value={task.title} onChange={(event) => updateTask(index, { title: event.target.value })} /></label><button type="button" className="project-template-remove-task" aria-label={`移除任务 ${index + 1}`} title={tasks.length === 1 ? '模板至少需要保留一项任务' : '从本次套用中移除此任务'} disabled={tasks.length === 1} onClick={() => removeTask(index)}><X size={15} />移除</button></div>
                 <label>负责人映射
                   <select aria-label={`负责人 ${index + 1}`} value={task.assigneeId} onChange={(event) => updateTask(index, { assigneeId: event.target.value })}>
                     <option value="">请选择负责人</option>

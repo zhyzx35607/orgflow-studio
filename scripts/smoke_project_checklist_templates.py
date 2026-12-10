@@ -28,6 +28,8 @@ SOURCE_PROJECT_TITLE = "平台上线准备会"
 SOURCE_TASK_TITLE = "确认上线清单"
 SOURCE_PASSAGE = "周牧野将在 2026-12-11 前确认上线清单。"
 SOURCE_CHECKLIST = ["确认上线范围和负责人", "核对验收条件与回退安排"]
+SECOND_SOURCE_TASK_TITLE = "演练回退方案"
+SECOND_SOURCE_CHECKLIST = ["核验应急联系人", "演练回退流程"]
 
 
 async def select_by_option_text(select: Any, text: str) -> str:
@@ -61,8 +63,39 @@ async def wait_for_template_preview(page: Any) -> None:
         has_text=SOURCE_PASSAGE
     ).wait_for()
     checklist = page.locator(".project-template-checklist li")
-    for item in SOURCE_CHECKLIST:
+    for item in SOURCE_CHECKLIST + SECOND_SOURCE_CHECKLIST:
         await checklist.filter(has_text=item).wait_for()
+
+
+def prepare_demo_project_with_second_task(api_base: str) -> list[dict[str, Any]]:
+    """为一次性烟测数据库准备第二项可保存到模板的来源任务。"""
+    meetings = api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/meetings")
+    project = next(item for item in meetings if item["title"] == SOURCE_PROJECT_TITLE)
+    created = api_request(
+        f"{api_base}/workspaces/{WORKSPACE_ID}/meetings/{project['id']}/tasks",
+        method="POST",
+        payload={
+            "actorId": "mem_lin",
+            "tasks": [{
+                "title": SECOND_SOURCE_TASK_TITLE,
+                "assigneeId": "mem_zhou",
+                "dueDate": "2026-12-12",
+                "sourcePassage": SOURCE_PASSAGE,
+            }],
+        },
+    )["created"][0]
+    api_request(
+        f"{api_base}/workspaces/{WORKSPACE_ID}/tasks/{created['id']}",
+        method="PATCH",
+        payload={"actorId": "mem_lin", "checklistItems": SECOND_SOURCE_CHECKLIST},
+    )
+    source_tasks = [
+        task for task in api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/tasks")
+        if task["meetingId"] == project["id"]
+    ]
+    if len(source_tasks) != 2 or source_tasks[1]["title"] != SECOND_SOURCE_TASK_TITLE:
+        raise RuntimeError(f"烟测来源项目没有准备好两项任务：{source_tasks!r}")
+    return source_tasks
 
 
 async def save_template_from_demo_project(page: Any, template_name: str) -> None:
@@ -70,13 +103,15 @@ async def save_template_from_demo_project(page: Any, template_name: str) -> None
     project_filter = page.get_by_label("筛选项目")
     await select_by_option_text(project_filter, SOURCE_PROJECT_TITLE)
     await page.get_by_test_id("project-task").filter(has_text=SOURCE_TASK_TITLE).wait_for()
+    await page.get_by_test_id("project-task").filter(has_text=SECOND_SOURCE_TASK_TITLE).wait_for()
 
     await page.get_by_role("button", name="保存所选任务为模板").click()
     await page.get_by_label("模板名称").fill(template_name)
     await select_by_option_text(page.get_by_label("来源项目"), SOURCE_PROJECT_TITLE)
     await page.get_by_role("checkbox", name="选择任务 1").check()
+    await page.get_by_role("checkbox", name="选择任务 2").check()
     await page.get_by_role("button", name="保存模板", exact=True).click()
-    await wait_for_status(page, f"模板“{template_name}”已保存，共 1 项任务。")
+    await wait_for_status(page, f"模板“{template_name}”已保存，共 2 项任务。")
 
 
 async def create_project_with_template(
@@ -96,8 +131,10 @@ async def create_project_with_template(
     await page.get_by_role("button", name="套用模板").click()
     await page.get_by_label("清单模板").wait_for()
     await page.get_by_label("清单模板").select_option(template_id)
-    await page.get_by_label("任务名称 1").wait_for()
+    await page.get_by_label("任务名称 2").wait_for()
     await wait_for_template_preview(page)
+    await page.get_by_role("button", name="移除任务 2").click()
+    await page.get_by_label("任务名称 2").wait_for(state="detached")
     await page.get_by_label("任务名称 1").fill(task_title)
     await page.get_by_label("负责人 1").select_option(assignee_id)
     await page.get_by_label("截止日期偏移 1").fill(str(offset_days))
@@ -107,6 +144,9 @@ async def create_project_with_template(
         f"天 · {date_after(project_start_date, offset_days)}", exact=True
     )
     await offset_display.wait_for()
+    await page.locator(".project-template-ready").filter(
+        has_text="1 项任务将在新项目创建后一起生成。"
+    ).wait_for()
 
     await page.get_by_role("button", name="创建项目").click()
     await page.get_by_label("新项目名称").wait_for(state="detached")
@@ -146,26 +186,6 @@ async def open_and_edit_generated_task(
     await wait_for_status(page, "任务已完成")
 
 
-async def apply_template_to_existing_project(
-    page: Any,
-    *,
-    project_title: str,
-    template_id: str,
-    task_title: str,
-) -> None:
-    await open_project_task_list(page)
-    await select_by_option_text(page.get_by_label("筛选项目"), project_title)
-    await page.get_by_role("button", name="套用模板").click()
-    await page.get_by_label("清单模板").select_option(template_id)
-    await page.get_by_label("任务名称 1").wait_for()
-    await wait_for_template_preview(page)
-    await page.get_by_label("任务名称 1").fill(task_title)
-    await page.get_by_label("负责人 1").select_option("mem_zhou")
-    await page.get_by_label("截止日期偏移 1").fill("1")
-    await page.get_by_role("button", name=re.compile("套用到当前项目（1 项）")).click()
-    await wait_for_status(page, "已创建 1 项任务")
-
-
 async def restarted_browser_flow(
     frontend_url: str,
     api_base: str,
@@ -194,8 +214,10 @@ async def restarted_browser_flow(
             await select_by_option_text(page.get_by_label("筛选项目"), project_title)
             await page.get_by_role("button", name="套用模板").click()
             await page.get_by_label("清单模板").select_option(template_id)
-            await page.get_by_label("任务名称 1").wait_for()
+            await page.get_by_label("任务名称 2").wait_for()
             await wait_for_template_preview(page)
+            await page.get_by_role("button", name="移除任务 2").click()
+            await page.get_by_label("任务名称 2").wait_for(state="detached")
             await page.get_by_label("任务名称 1").fill(restarted_task)
             await page.get_by_label("负责人 1").select_option("mem_zhou")
             await page.get_by_label("截止日期偏移 1").fill("1")
@@ -209,9 +231,11 @@ async def restarted_browser_flow(
     if project is None:
         raise RuntimeError("重启后的模板套用项目不存在。")
     tasks = api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/tasks")
-    created = next((task for task in tasks if task["meetingId"] == project["id"]), None)
+    created_tasks = [task for task in tasks if task["meetingId"] == project["id"]]
+    created = next((task for task in created_tasks if task["title"] == restarted_task), None)
     if created is None or (
-        created["title"] != restarted_task
+        len(created_tasks) != 2
+        or created["title"] != restarted_task
         or created["assigneeId"] != "mem_zhou"
         or created["dueDate"] != date_after(project_start_date, 1)
         or created["status"] != "open"
@@ -307,8 +331,7 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
     task_title = "新项目套用后的上线检查"
     edited_title = "独立修改并完成的上线检查"
     start_date = "2030-04-01"
-    before_tasks = api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/tasks")
-    source_before = next(task for task in before_tasks if task["id"] == SOURCE_TASK_ID)
+    source_before = prepare_demo_project_with_second_task(api_base)
 
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
@@ -329,7 +352,9 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
                 item for item in api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/project-checklist-templates")
                 if item["name"] == template_name
             )
-            task_snapshot = saved_template["tasks"][0]
+            if len(saved_template["tasks"]) != 2:
+                raise RuntimeError(f"模板没有保存两项来源任务：{saved_template['tasks']!r}")
+            task_snapshot, second_task_snapshot = saved_template["tasks"]
             if (
                 task_snapshot["title"] != SOURCE_TASK_TITLE
                 or task_snapshot["sourcePassage"] != SOURCE_PASSAGE
@@ -339,6 +364,15 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
                 or "status" in task_snapshot
             ):
                 raise RuntimeError(f"模板快照内容不完整或携带状态：{task_snapshot!r}")
+            if (
+                second_task_snapshot["title"] != SECOND_SOURCE_TASK_TITLE
+                or second_task_snapshot["sourcePassage"] != SOURCE_PASSAGE
+                or second_task_snapshot["checklistItems"] != SECOND_SOURCE_CHECKLIST
+                or second_task_snapshot["assigneeId"] != "mem_zhou"
+                or second_task_snapshot["dueDateOffsetDays"] != 9
+                or "status" in second_task_snapshot
+            ):
+                raise RuntimeError(f"模板第二项任务快照不完整：{second_task_snapshot!r}")
 
             await create_project_with_template(
                 page,
@@ -356,11 +390,11 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
             )
             if project is None:
                 raise RuntimeError("项目创建表单没有保存新项目。")
-            task = next(
-                (item for item in api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/tasks")
-                 if item["meetingId"] == project["id"]),
-                None,
-            )
+            project_tasks = [
+                item for item in api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/tasks")
+                if item["meetingId"] == project["id"]
+            ]
+            task = project_tasks[0] if len(project_tasks) == 1 else None
             if task is None or (
                 task["title"] != task_title
                 or task["assigneeId"] != "mem_lin"
@@ -380,11 +414,13 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
             )
             current_tasks = api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/tasks")
             edited = next(item for item in current_tasks if item["id"] == task["id"])
-            source_after = next(item for item in current_tasks if item["id"] == SOURCE_TASK_ID)
             current_template = next(
                 item for item in api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/project-checklist-templates")
                 if item["id"] == saved_template["id"]
             )
+            source_after = [
+                item for item in current_tasks if item["meetingId"] == source_before[0]["meetingId"]
+            ]
             if (
                 edited["title"] != edited_title
                 or edited["assigneeId"] != "mem_zhou"
