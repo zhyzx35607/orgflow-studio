@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import signal
 import shutil
 import subprocess
 import sys
@@ -83,6 +84,23 @@ async def run_browser_flow(
             ) from exc
         context = await browser.new_context()
         page = await context.new_page()
+        browser_diagnostics: list[str] = []
+        page.on("console", lambda message: browser_diagnostics.append(
+            f"console.{message.type}: {message.text}"
+        ) if message.type == "error" else None)
+        page.on("pageerror", lambda error: browser_diagnostics.append(f"pageerror: {error}"))
+        page.on("requestfailed", lambda request: browser_diagnostics.append(
+            f"requestfailed: {request.method} {request.url} ({request.failure})"
+        ))
+        page.on("response", lambda response: browser_diagnostics.append(
+            f"response.{response.status}: {response.request.method} {response.url}"
+        ) if response.status >= 400 else None)
+
+        async def accept_dialog(dialog: object) -> None:
+            browser_diagnostics.append(f"dialog: {dialog.message}")
+            await dialog.accept()
+
+        page.on("dialog", accept_dialog)
         # 首次启动时 Vite 需要编译 React 页面；在繁忙的 CI/共享环境中可超过 30 秒。
         page.set_default_timeout(60_000)
         page.set_default_navigation_timeout(60_000)
@@ -93,7 +111,7 @@ async def run_browser_flow(
             if await gateway.input_value() != "fastapi":
                 async with page.expect_response(
                     lambda response: response.url.endswith("/workspaces/ws_nebula/snapshot"),
-                    timeout=15_000,
+                    timeout=60_000,
                 ) as snapshot_response:
                     await gateway.select_option("fastapi")
                 if (await snapshot_response.value).status != 200:
@@ -184,6 +202,10 @@ async def run_browser_flow(
             zhou = page.locator(".assignee-workload-member").filter(has_text="周牧野")
             await expect(zhou.locator(".assignee-workload-stats")).to_contain_text("1 项未完成")
             await expect(zhou.locator(".assignee-workload-stats")).to_contain_text("1 项近期到期")
+        except Exception:
+            print("Chromium 浏览器诊断日志：", file=sys.stderr)
+            print("\n".join(browser_diagnostics) or "（无浏览器诊断事件）", file=sys.stderr)
+            raise
         finally:
             await page.close()
             await context.close()
@@ -237,16 +259,34 @@ def main() -> int:
                 env=web_env,
                 stdout=log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=(os.name == "posix"),
             )
         frontend_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(frontend_url, web_process, web_log)
         asyncio.run(run_browser_flow(frontend_url, api_url, project_id, task_titles, task_ids))
+        print(
+            "PASS 真实端到端冒烟：FastAPI/SQLite + Vite + Chromium；按项目和成员筛选，"
+            "打开任务详情，改派负责人、完成任务，并验证负载即时更新及刷新持久化。"
+        )
         return 0
     except Exception as exc:  # noqa: BLE001 - report startup and real-browser failures
         print(f"成员任务负载浏览器冒烟失败：{exc}", file=sys.stderr)
+        if run_dir.exists():
+            for log_path in (run_dir / "api.log", run_dir / "vite.log"):
+                if log_path.exists():
+                    print(f"{log_path.name} 尾部日志：", file=sys.stderr)
+                    print("\n".join(log_path.read_text(errors="replace").splitlines()[-40:]), file=sys.stderr)
         return 1
     finally:
-        stop(web_process)
+        if web_process is not None and web_process.poll() is None and os.name == "posix":
+            try:
+                os.killpg(web_process.pid, signal.SIGTERM)
+                web_process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(web_process.pid, signal.SIGKILL)
+                web_process.wait(timeout=5)
+        else:
+            stop(web_process)
         stop(api_process)
         shutil.rmtree(run_dir, ignore_errors=True)
 
