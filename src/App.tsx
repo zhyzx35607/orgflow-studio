@@ -71,6 +71,9 @@ export const App: React.FC = () => {
     entries: TimeEntry[];
   }>({ tasks: [], entries: [] });
   const [workloadTasks, setWorkloadTasks] = useState<ProjectTask[]>([]);
+  const [workloadLoading, setWorkloadLoading] = useState(false);
+  const [workloadError, setWorkloadError] = useState('');
+  const [workloadRefreshVersion, setWorkloadRefreshVersion] = useState(0);
   const [selectedWorkloadProjectId, setSelectedWorkloadProjectId] = useState('all');
   const [selectedWorkloadMemberId, setSelectedWorkloadMemberId] = useState('all');
   const [activeActorId, setActiveActorId] = useState<string>(() =>
@@ -142,15 +145,19 @@ export const App: React.FC = () => {
     if (activeTab !== 'assignee-workload') return;
     let current = true;
     setWorkloadTasks([]);
+    setWorkloadLoading(true);
+    setWorkloadError('');
     void defaultGateway.listProjectTasks(currentWorkspaceId).then((tasks) => {
       if (current) setWorkloadTasks(tasks);
     }).catch((error) => {
-      if (current) console.error('成员任务负载加载失败', error);
+      if (current) setWorkloadError(error instanceof Error ? error.message : String(error));
+    }).finally(() => {
+      if (current) setWorkloadLoading(false);
     });
     return () => {
       current = false;
     };
-  }, [activeTab, currentWorkspaceId, gatewayMode]);
+  }, [activeTab, currentWorkspaceId, gatewayMode, workloadRefreshVersion]);
 
   useEffect(() => {
     let mounted = true;
@@ -550,6 +557,9 @@ export const App: React.FC = () => {
             onSelectProject={setSelectedWorkloadProjectId}
             selectedMemberId={selectedWorkloadMemberId}
             onSelectMember={setSelectedWorkloadMemberId}
+            loading={workloadLoading}
+            error={workloadError}
+            onRefresh={() => setWorkloadRefreshVersion((version) => version + 1)}
             onOpenTask={(taskId) => {
               setOriginalTaskFocusId(taskId);
               setActiveTab('meeting-actions');

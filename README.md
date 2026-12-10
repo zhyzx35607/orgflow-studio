@@ -46,11 +46,11 @@ npm ci && npm run dev
 
 ### 前后端完整运行
 
-在仓库根目录创建位于 `.tmp` 下的 Python 环境，并安装依赖：
+在仓库根目录创建 Python 环境并安装依赖。虚拟环境、浏览器缓存和临时数据均位于 Git 忽略的 `.tmp` 目录：
 
 ```bash
-mkdir -p .tmp
 export TMPDIR="$PWD/.tmp"
+mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
 python -m pip install -r backend/requirements.txt
@@ -70,7 +70,7 @@ uvicorn app.main:app --reload --port 8000
 npm run dev
 ```
 
-在页面右上角切换到 FastAPI 后端模式。SQLite 默认数据库位于 `backend/data/orgflow.sqlite3`。测试或临时运行时，可通过 `ORGFLOW_DB_PATH` 指定数据库文件，例如 `ORGFLOW_DB_PATH=../.tmp/orgflow.sqlite3`。
+在页面右上角切换到 FastAPI 后端模式。SQLite 默认数据库位于 `backend/data/orgflow.sqlite3`。测试或临时运行时，可通过 `ORGFLOW_DB_PATH` 指定数据库文件，例如 `ORGFLOW_DB_PATH="$TMPDIR/orgflow.sqlite3"`。
 
 ## 项目工时与周报
 
@@ -83,14 +83,14 @@ npm run dev
 要在真实应用中验证开始与停止计时、刷新恢复、历史补录、本人修改和删除，以及周次与成员筛选、CSV 下载，可安装浏览器冒烟依赖并运行：
 
 ```bash
-mkdir -p .tmp
 export TMPDIR="$PWD/.tmp"
+mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
 python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt
 npm ci
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright install chromium
 python -m orgflow_studio.time_entries.smoke
 ```
 
@@ -105,14 +105,14 @@ python -m orgflow_studio.time_entries.smoke
 要在真实 Chromium 浏览器中创建三条项目任务、拖动改期、刷新核对日期，并检查只读成员权限，可安装浏览器依赖后运行：
 
 ```bash
-mkdir -p .tmp
 export TMPDIR="$PWD/.tmp"
+mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
 python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
 npm ci
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright install chromium
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studio.project_timeline.smoke
+PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.project_timeline.smoke
 ```
 
 冒烟流程通过会议纪要页面新建项目任务，再进入项目日历检查周/月视图、负责人筛选、临近截止标记、截止日期修改后的即时更新、原任务详情跳转、未排期列表、跨日拖动、刷新持久化和只读账号。它使用临时 SQLite 数据库，不会改动演示数据。
@@ -126,14 +126,14 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studi
 真实浏览器冒烟会启动临时后端和前端，创建示例项目与任务，按成员检查未完成数量和近期任务，通过任务链接修改负责人及状态，再验证筛选和视图更新：
 
 ```bash
-mkdir -p .tmp
 export TMPDIR="$PWD/.tmp"
+mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
 python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
 npm ci
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright install chromium
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studio.assignee_workload.smoke
+PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.assignee_workload.smoke
 ```
 
 该冒烟使用真实 FastAPI、Vite 和 Chromium，不依赖假 Mock；服务启动最多等待 90 秒，API 请求超时为 15 秒，浏览器操作和页面导航超时均为 60 秒，切换 FastAPI 网关等待工作区快照最多 60 秒。任一超时都会令冒烟失败，并在退出时停止临时服务、清理临时数据库和日志；服务启动失败时，错误信息会附带对应服务日志。
@@ -153,13 +153,13 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studi
 真实浏览器冒烟会从演示项目保存模板，在另一项目预览并套用，打开生成任务核对说明和检查项，修改并完成任务，确认模板和来源任务保持不变，再重启应用后重新套用：
 
 ```bash
-mkdir -p .tmp
 export TMPDIR="$PWD/.tmp"
+mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
 python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
 npm ci
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright install chromium
 python scripts/smoke_project_checklist_templates.py
 ```
 
@@ -172,7 +172,7 @@ python scripts/smoke_project_checklist_templates.py
 按上文安装 Playwright 和 Chromium 后，可运行以下真实浏览器验证。脚本会启动临时前后端，新增并修改三层前置关系，保存后重新打开项目，核对依赖顺序、等待状态与完成前置任务后的状态更新。
 
 ```bash
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studio.task_dependencies.smoke
+PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.task_dependencies.smoke
 ```
 
 ## 其他演示与验证
@@ -186,8 +186,9 @@ python -m orgflow_studio.team_directory.smoke
 会议行动项 API 的持久化与导出检查需先启动 FastAPI。使用临时数据库和默认地址可运行：
 
 ```bash
-mkdir -p .tmp
-ORGFLOW_DB_PATH="$PWD/.tmp/orgflow-meetings.sqlite3" uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+export TMPDIR="$PWD/.tmp"
+mkdir -p "$TMPDIR"
+ORGFLOW_DB_PATH="$TMPDIR/orgflow-meetings.sqlite3" uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
 另开终端执行：
@@ -226,7 +227,7 @@ python -m orgflow_studio.assignee_workload.smoke
 python scripts/smoke_project_checklist_templates.py
 ```
 
-浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境可放在 `$TMPDIR/venv`，浏览器缓存可放在 `.tmp/playwright-browsers`；若机器已有 Playwright 浏览器缓存，可将 `PLAYWRIGHT_BROWSERS_PATH` 指向该目录以复用并避免下载。会议行动项的 CI 冒烟会重启 FastAPI 后再次验证持久化；浏览器流程使用临时数据库和本地前端服务。
+浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境可放在 `$TMPDIR/venv`，浏览器缓存可放在 `$TMPDIR/playwright-browsers`；若机器已有 Playwright 浏览器缓存，可将 `PLAYWRIGHT_BROWSERS_PATH` 指向该目录以复用并避免下载。会议行动项的 CI 冒烟会重启 FastAPI 后再次验证持久化；浏览器流程使用临时数据库和本地前端服务。
 
 ## 项目结构
 

@@ -9,6 +9,9 @@ interface AssigneeWorkloadViewProps {
   onSelectProject(id: string): void;
   selectedMemberId: string;
   onSelectMember(id: string): void;
+  loading: boolean;
+  error: string;
+  onRefresh(): void;
   onOpenTask(taskId: string): void;
 }
 
@@ -35,6 +38,9 @@ export const AssigneeWorkloadView: React.FC<AssigneeWorkloadViewProps> = ({
   onSelectProject,
   selectedMemberId,
   onSelectMember,
+  loading,
+  error,
+  onRefresh,
   onOpenTask,
 }) => {
   const today = localDateString(new Date());
@@ -110,10 +116,26 @@ export const AssigneeWorkloadView: React.FC<AssigneeWorkloadViewProps> = ({
               {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
             </select>
           </label>
+          <button
+            type="button"
+            className="assignee-workload-refresh"
+            onClick={onRefresh}
+            disabled={loading}
+            aria-label="刷新成员任务负载"
+          >
+            {loading ? '正在刷新…' : '刷新'}
+          </button>
         </div>
       </header>
 
-      {visibleWorkloads.length === 0 ? (
+      {error ? (
+        <div className="assignee-workload-error" role="alert">
+          <span>成员任务负载加载失败：{error}</span>
+          <button type="button" onClick={onRefresh}>重试</button>
+        </div>
+      ) : loading ? (
+        <div className="assignee-workload-empty panel" role="status">正在加载项目任务…</div>
+      ) : visibleWorkloads.length === 0 ? (
         <div className="assignee-workload-empty panel" role="status">
           {members.length === 0 ? '当前筛选范围内暂无成员。' : '未找到所选成员。'}
         </div>

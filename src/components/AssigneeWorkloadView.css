@@ -47,6 +47,23 @@
   font: inherit;
 }
 
+.assignee-workload-refresh,
+.assignee-workload-error button {
+  min-height: 36px;
+  padding: 6px 11px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--text-main);
+  font: inherit;
+  cursor: pointer;
+}
+
+.assignee-workload-refresh:disabled {
+  color: var(--text-muted);
+  cursor: wait;
+}
+
 .assignee-workload-list {
   display: grid;
   gap: 12px;
@@ -142,6 +159,18 @@
   color: var(--text-muted);
 }
 
+.assignee-workload-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #f3b6b2;
+  border-radius: 8px;
+  background: #fff7f6;
+  color: #8f1d16;
+}
+
 .assignee-workload-empty {
   margin: 0;
 }
@@ -170,6 +199,10 @@
   .assignee-workload-filters {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .assignee-workload-refresh {
+    align-self: flex-start;
   }
 
   .assignee-workload-task-link {

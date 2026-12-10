@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import os
-import signal
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -69,9 +69,8 @@ async def run_browser_flow(
             "请在当前 Python 环境安装 examples/team_time_off/requirements.txt 中的 Playwright。"
         ) from exc
 
-    browser_path = Path(
-        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
-    ).resolve()
+    browser_cache = Path(os.environ.get("TMPDIR", ROOT / ".tmp")) / "playwright-browsers"
+    browser_path = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", browser_cache)).resolve()
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
@@ -219,8 +218,8 @@ def main() -> int:
         print("请先在仓库根目录运行 npm ci", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR", ROOT / ".tmp"))
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="assignee-workload-", dir=temp_root))
     api_process: subprocess.Popen[bytes] | None = None
     web_process: subprocess.Popen[bytes] | None = None
