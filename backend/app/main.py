@@ -25,6 +25,8 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from orgflow_studio.project_task_templates import date_from_offset
+
 from .database import connect_db, init_schema_and_seed, persist_ticket_with_audits
 from .expression_engine import (
     SafeExpressionError,
@@ -38,7 +40,6 @@ from .meeting_action_extractor import (
 )
 from .nl_compiler import compile_policy, openai_policy_adapter
 from .project_checklist_templates import (
-    date_from_offset,
     normalize_checklist_items,
     snapshot_selected_tasks,
 )
@@ -161,6 +162,27 @@ class ProjectChecklistTemplateTaskEditPayload(BaseModel):
     title: str = Field(min_length=1)
     assigneeId: str
     dueDateOffsetDays: int | None = None
+
+
+class ProjectChecklistTemplateTaskPayload(BaseModel):
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    sourcePassage: str = ""
+    checklistItems: list[str] = Field(default_factory=list)
+    assigneeId: str = Field(min_length=1)
+    dueDateOffsetDays: int | None = None
+    taskOrder: int = Field(ge=1)
+
+
+class UpdateProjectChecklistTemplatePayload(BaseModel):
+    actorId: str
+    name: str = Field(min_length=1, max_length=100)
+    tasks: list[ProjectChecklistTemplateTaskPayload] = Field(min_length=1)
+
+
+class CopyProjectChecklistTemplatePayload(BaseModel):
+    actorId: str
+    name: str | None = Field(default=None, max_length=100)
 
 
 class ProjectChecklistTemplateApplyPayload(BaseModel):
@@ -307,8 +329,12 @@ def checklist_template_tasks_for_selection(
     source_tasks = template["tasks"]
     source_by_id = {task["id"]: task for task in source_tasks}
     requested_ids = [task.id for task in requested_tasks]
-    if len(requested_ids) != len(set(requested_ids)) or set(requested_ids) != set(source_by_id):
-        raise HTTPException(status_code=422, detail="预览任务必须与模板中的任务完全对应。")
+    if not requested_ids:
+        raise HTTPException(status_code=422, detail="至少保留一项任务才能创建项目。")
+    if len(requested_ids) != len(set(requested_ids)):
+        raise HTTPException(status_code=422, detail="请勿重复选择同一项模板任务。")
+    if not set(requested_ids).issubset(source_by_id):
+        raise HTTPException(status_code=422, detail="所选任务必须属于当前模板。")
 
     prepared = []
     for draft in requested_tasks:
@@ -1360,6 +1386,182 @@ def create_app(db_path: str | None = None) -> FastAPI:
             (ws_id, template_id),
         ).fetchone()
         return project_checklist_template_from_row(saved)
+
+    @app.patch("/api/workspaces/{ws_id}/project-checklist-templates/{template_id}")
+    def update_project_checklist_template(
+        ws_id: str,
+        template_id: str,
+        body: UpdateProjectChecklistTemplatePayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        verify_permission(body.actorId, ws_id, "schema:edit", db)
+        row = db.execute(
+            """
+            SELECT template.*, project.title AS source_project_title
+            FROM project_checklist_templates AS template
+            LEFT JOIN meetings AS project
+              ON project.id = template.source_project_id
+             AND project.workspace_id = template.workspace_id
+            WHERE template.workspace_id = ? AND template.id = ?
+            """,
+            (ws_id, template_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="找不到当前工作空间中的任务清单模板。")
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(status_code=422, detail="模板名称不能为空。")
+
+        template = project_checklist_template_from_row(row)
+        existing_by_id = {task["id"]: task for task in template["tasks"]}
+        requested_ids = [task.id for task in body.tasks]
+        if len(requested_ids) != len(set(requested_ids)):
+            raise HTTPException(status_code=422, detail="请勿重复编辑同一项模板任务。")
+        if not set(requested_ids).issubset(existing_by_id):
+            raise HTTPException(status_code=422, detail="所编辑任务必须属于当前模板。")
+        requested_orders = [task.taskOrder for task in body.tasks]
+        if len(requested_orders) != len(set(requested_orders)):
+            raise HTTPException(status_code=422, detail="模板任务排序不能重复。")
+
+        edited_tasks = []
+        for draft in body.tasks:
+            title = draft.title.strip()
+            if not title:
+                raise HTTPException(status_code=422, detail="任务名称不能为空。")
+            assignee = db.execute(
+                "SELECT id, name FROM members WHERE id = ? AND workspace_id = ?",
+                (draft.assigneeId, ws_id),
+            ).fetchone()
+            if not assignee:
+                raise HTTPException(status_code=422, detail="负责人必须属于当前工作空间。")
+            edited_tasks.append({
+                "id": draft.id,
+                "title": title,
+                "sourcePassage": draft.sourcePassage,
+                "checklistItems": normalize_checklist_items(draft.checklistItems),
+                "assigneeId": assignee["id"],
+                "assigneeName": assignee["name"],
+                "dueDateOffsetDays": draft.dueDateOffsetDays,
+                "taskOrder": draft.taskOrder,
+            })
+        for index, task in enumerate(sorted(edited_tasks, key=lambda item: item["taskOrder"]), start=1):
+            task["taskOrder"] = index
+
+        db.execute(
+            """
+            UPDATE project_checklist_templates
+            SET name = ?, tasks_json = ?, updated_at = ?
+            WHERE workspace_id = ? AND id = ?
+            """,
+            (
+                name,
+                json.dumps(edited_tasks, ensure_ascii=False),
+                utc_now_iso(),
+                ws_id,
+                template_id,
+            ),
+        )
+        db.commit()
+        updated = db.execute(
+            """
+            SELECT template.*, project.title AS source_project_title
+            FROM project_checklist_templates AS template
+            LEFT JOIN meetings AS project
+              ON project.id = template.source_project_id
+             AND project.workspace_id = template.workspace_id
+            WHERE template.workspace_id = ? AND template.id = ?
+            """,
+            (ws_id, template_id),
+        ).fetchone()
+        return project_checklist_template_from_row(updated)
+
+    @app.post(
+        "/api/workspaces/{ws_id}/project-checklist-templates/{template_id}/copy",
+        status_code=201,
+    )
+    def copy_project_checklist_template(
+        ws_id: str,
+        template_id: str,
+        body: CopyProjectChecklistTemplatePayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        verify_permission(body.actorId, ws_id, "schema:edit", db)
+        row = db.execute(
+            """
+            SELECT template.*, project.title AS source_project_title
+            FROM project_checklist_templates AS template
+            LEFT JOIN meetings AS project
+              ON project.id = template.source_project_id
+             AND project.workspace_id = template.workspace_id
+            WHERE template.workspace_id = ? AND template.id = ?
+            """,
+            (ws_id, template_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="找不到当前工作空间中的任务清单模板。")
+        name = (body.name or f"{row['name']}（副本）").strip()
+        if not name:
+            raise HTTPException(status_code=422, detail="模板名称不能为空。")
+        now = utc_now_iso()
+        copied_id = f"project_checklist_template_{uuid.uuid4().hex[:12]}"
+        db.execute(
+            """
+            INSERT INTO project_checklist_templates
+                (id, workspace_id, name, description, source_project_id,
+                 tasks_json, created_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                copied_id,
+                ws_id,
+                name,
+                row["description"],
+                row["source_project_id"],
+                row["tasks_json"],
+                body.actorId,
+                now,
+                now,
+            ),
+        )
+        db.commit()
+        copied = db.execute(
+            """
+            SELECT template.*, project.title AS source_project_title
+            FROM project_checklist_templates AS template
+            LEFT JOIN meetings AS project
+              ON project.id = template.source_project_id
+             AND project.workspace_id = template.workspace_id
+            WHERE template.workspace_id = ? AND template.id = ?
+            """,
+            (ws_id, copied_id),
+        ).fetchone()
+        return project_checklist_template_from_row(copied)
+
+    @app.delete(
+        "/api/workspaces/{ws_id}/project-checklist-templates/{template_id}",
+        status_code=204,
+    )
+    def delete_project_checklist_template(
+        ws_id: str,
+        template_id: str,
+        body: CopyProjectChecklistTemplatePayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> Response:
+        ensure_workspace(ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        verify_permission(body.actorId, ws_id, "schema:edit", db)
+        cursor = db.execute(
+            "DELETE FROM project_checklist_templates WHERE workspace_id = ? AND id = ?",
+            (ws_id, template_id),
+        )
+        if not cursor.rowcount:
+            raise HTTPException(status_code=404, detail="找不到当前工作空间中的任务清单模板。")
+        db.commit()
+        return Response(status_code=204)
 
     @app.post("/api/workspaces/{ws_id}/project-checklist-templates/{template_id}/preview")
     def preview_project_checklist_template(

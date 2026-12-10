@@ -12,7 +12,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from app.main import create_app
-from app.project_checklist_templates import date_from_offset, relative_day_offset
+
+from orgflow_studio.project_task_templates import date_from_offset, relative_day_offset
 
 
 def test_template_save_preview_apply_edit_and_restart(tmp_path: Path) -> None:
@@ -233,6 +234,22 @@ def test_template_preserves_task_order_and_appends_to_project(tmp_path: Path) ->
             "先做第一件事", "再做第二件事"
         ]
 
+        selected = client.post(
+            f"/api/workspaces/ws_nebula/project-checklist-templates/{template['id']}/preview",
+            json={
+                "actorId": "mem_lin",
+                "projectStartDate": "2026-12-10",
+                "tasks": [{
+                    "id": "task_2",
+                    "title": "再做第二件事",
+                    "assigneeId": "mem_lin",
+                    "dueDateOffsetDays": 2,
+                }],
+            },
+        )
+        assert selected.status_code == 200
+        assert [task["title"] for task in selected.json()["tasks"]] == ["再做第二件事"]
+
         target = client.post(
             "/api/workspaces/ws_nebula/meetings",
             json={
@@ -276,3 +293,136 @@ def test_template_preserves_task_order_and_appends_to_project(tmp_path: Path) ->
         assert [task["id"] for task in target_tasks] == [
             existing["id"], applied[0]["id"], applied[1]["id"]
         ]
+
+
+def test_template_edit_copy_delete_and_frozen_instances(tmp_path: Path) -> None:
+    with TestClient(create_app(str(tmp_path / "template-operations.sqlite3"))) as client:
+        project = client.post(
+            "/api/workspaces/ws_nebula/meetings",
+            json={
+                "title": "模板维护来源",
+                "meetingDate": "2026-12-20",
+                "notes": "第一项原说明。第二项原说明。",
+                "createdBy": "mem_lin",
+            },
+        ).json()
+        source_tasks = client.post(
+            f"/api/workspaces/ws_nebula/meetings/{project['id']}/tasks",
+            json={
+                "actorId": "mem_lin",
+                "tasks": [
+                    {
+                        "title": "第一项",
+                        "assigneeId": "mem_lin",
+                        "dueDate": "2026-12-21",
+                        "sourcePassage": "第一项原说明。",
+                    },
+                    {
+                        "title": "第二项",
+                        "assigneeId": "mem_lin",
+                        "dueDate": "2026-12-22",
+                        "sourcePassage": "第二项原说明。",
+                    },
+                ],
+            },
+        ).json()["created"]
+        for task, item in zip(source_tasks, ("第一项核对", "第二项核对")):
+            response = client.patch(
+                f"/api/workspaces/ws_nebula/tasks/{task['id']}",
+                json={"actorId": "mem_lin", "checklistItems": [item]},
+            )
+            assert response.status_code == 200
+        template = client.post(
+            "/api/workspaces/ws_nebula/project-checklist-templates",
+            json={
+                "actorId": "mem_lin",
+                "name": "交付清单",
+                "projectId": project["id"],
+                "taskIds": [task["id"] for task in source_tasks],
+            },
+        ).json()
+        target = client.post(
+            "/api/workspaces/ws_nebula/meetings",
+            json={
+                "title": "按模板创建的项目",
+                "meetingDate": "2026-12-20",
+                "notes": "",
+                "createdBy": "mem_lin",
+            },
+        ).json()
+        applied = client.post(
+            f"/api/workspaces/ws_nebula/project-checklist-templates/{template['id']}/apply",
+            json={
+                "actorId": "mem_lin",
+                "projectId": target["id"],
+                "projectStartDate": "2026-12-20",
+                "tasks": [{
+                    "id": "task_2",
+                    "title": "第二项",
+                    "assigneeId": "mem_lin",
+                    "dueDateOffsetDays": 2,
+                }],
+            },
+        )
+        assert applied.status_code == 201
+        created_task = applied.json()["created"][0]
+        assert (created_task["title"], created_task["dueDate"]) == ("第二项", "2026-12-22")
+
+        updated = client.patch(
+            f"/api/workspaces/ws_nebula/project-checklist-templates/{template['id']}",
+            json={
+                "actorId": "mem_lin",
+                "name": "新版交付清单",
+                "tasks": [
+                    {
+                        "id": "task_2",
+                        "title": "更新后的第二项",
+                        "sourcePassage": "更新后的说明。",
+                        "checklistItems": ["更新后的核对"],
+                        "assigneeId": "mem_zhou",
+                        "dueDateOffsetDays": 4,
+                        "taskOrder": 1,
+                    },
+                    {
+                        "id": "task_1",
+                        "title": "第一项",
+                        "sourcePassage": "第一项原说明。",
+                        "checklistItems": ["第一项核对"],
+                        "assigneeId": "mem_lin",
+                        "dueDateOffsetDays": 1,
+                        "taskOrder": 2,
+                    },
+                ],
+            },
+        )
+        assert updated.status_code == 200
+        assert updated.json()["name"] == "新版交付清单"
+        assert [task["title"] for task in updated.json()["tasks"]] == ["更新后的第二项", "第一项"]
+        persisted_instance = next(
+            task for task in client.get("/api/workspaces/ws_nebula/tasks").json()
+            if task["id"] == created_task["id"]
+        )
+        assert (persisted_instance["title"], persisted_instance["dueDate"]) == (
+            "第二项", "2026-12-22"
+        )
+        assert persisted_instance["sourcePassage"] == "第二项原说明。"
+        assert persisted_instance["checklistItems"] == ["第二项核对"]
+
+        copied = client.post(
+            f"/api/workspaces/ws_nebula/project-checklist-templates/{template['id']}/copy",
+            json={"actorId": "mem_lin"},
+        )
+        assert copied.status_code == 201
+        assert copied.json()["name"] == "新版交付清单（副本）"
+        assert copied.json()["tasks"] == updated.json()["tasks"]
+        deleted = client.request(
+            "DELETE",
+            f"/api/workspaces/ws_nebula/project-checklist-templates/{copied.json()['id']}",
+            json={"actorId": "mem_lin"},
+        )
+        assert deleted.status_code == 204
+        remaining_templates = client.get(
+            "/api/workspaces/ws_nebula/project-checklist-templates"
+        ).json()
+        assert template["id"] in {item["id"] for item in remaining_templates}
+        assert copied.json()["id"] not in {item["id"] for item in remaining_templates}

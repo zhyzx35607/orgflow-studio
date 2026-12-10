@@ -3,18 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
 
-
-def relative_day_offset(project_start: date, due_date: date | None) -> int | None:
-    """返回截止日相对项目开始日的天数；没有截止日时返回空值。"""
-    return (due_date - project_start).days if due_date else None
-
-
-def date_from_offset(project_start: date, offset_days: int | None) -> date | None:
-    """按项目开始日和相对天数计算截止日。"""
-    return project_start + timedelta(days=offset_days) if offset_days is not None else None
+from orgflow_studio.project_task_templates import relative_day_offset
 
 
 def normalize_checklist_items(value: Any) -> list[str]:
