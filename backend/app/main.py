@@ -1691,7 +1691,6 @@ def create_app(db_path: str | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         ensure_workspace(ws_id, db)
         get_member_in_workspace(body.actorId, ws_id, db)
-        verify_permission(body.actorId, ws_id, "schema:edit", db)
         task = db.execute(
             "SELECT * FROM project_tasks WHERE workspace_id = ? AND id = ?",
             (ws_id, task_id),
@@ -1699,6 +1698,12 @@ def create_app(db_path: str | None = None) -> FastAPI:
         if not task:
             raise HTTPException(status_code=404, detail="在当前工作空间中找不到这条项目任务。")
         provided = body.model_fields_set - {"actorId"}
+        if not (
+            task["assignee_id"] == body.actorId
+            and provided
+            and provided <= {"status", "dueDate"}
+        ):
+            verify_permission(body.actorId, ws_id, "schema:edit", db)
         start_date = body.startDate.isoformat() if "startDate" in provided and body.startDate else task["start_date"]
         end_date = body.endDate.isoformat() if "endDate" in provided and body.endDate else task["end_date"]
         due_date = task["due_date"]

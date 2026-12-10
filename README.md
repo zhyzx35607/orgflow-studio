@@ -19,6 +19,7 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 - **项目工时与周报**：会议作为项目、会议行动项作为任务。成员在任务详情中开始或停止计时，也可补录历史记录，并修改或删除本人记录。计时状态会保存，刷新后仍可继续。负责人可从项目导航按自然周和成员查看项目、成员及任务汇总，下载 CSV，并从汇总行打开原任务。沿用项目所在空间的可见范围，工时只记录实际投入，不用于推断绩效，也不涉及考勤或薪资。
 - **项目任务日历**：按周或月查看有截止日期的项目任务，展示标题、负责人和截止日期，并醒目标记已逾期或三天内到期的未完成任务。可按项目和负责人筛选，在日历中调整排期，或打开任务侧栏修改截止日期并跳转到原任务详情。
 - **项目成员任务负载**：从顶栏按项目和成员查看未完成任务数，以及已逾期和未来 14 天内到期的任务；可筛选成员并从任务链接打开现有详情，调整负责人或状态后查看更新后的负载。
+- **个人今日清单**：从顶栏集中查看当前成员在多个项目中的逾期、今日和未来 14 天内到期任务，可直接完成任务、调整截止日期，或打开所属项目任务。
 - **项目任务清单模板**：从现有项目勾选任务保存模板，保留说明、检查项与顺序，不复制完成状态或讨论记录；新建项目时或已有项目的任务页均可预览并套用模板，调整任务名称、负责人映射和相对截止日期后一次生成普通项目任务。
 - **项目任务前置关系**：在任务详情中指定一个或多个前置任务；项目任务列表展示依赖与可开始状态，并可切换到按依赖顺序排列的视图。
 
@@ -138,6 +139,16 @@ PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.
 
 该冒烟使用真实 FastAPI、Vite 和 Chromium，不依赖假 Mock；服务启动最多等待 90 秒，API 请求超时为 15 秒，浏览器操作和页面导航超时均为 60 秒，切换 FastAPI 网关等待工作区快照最多 60 秒。任一超时都会令冒烟失败，并在退出时停止临时服务、清理临时数据库和日志；服务启动失败时，错误信息会附带对应服务日志。
 
+## 个人今日清单
+
+在顶栏打开「个人今日清单」，即可按当前工作区选中的成员汇总其负责的未完成任务。清单将任务分为逾期、今天到期和未来 14 天内到期，卡片显示任务及所属项目。完成任务或修改截止日期后，清单会更新；点击所属项目名称可打开该项目中的对应任务。切换顶栏的工作区或成员身份后，清单会对应显示该成员在当前工作区各项目中的任务。
+
+真实浏览器冒烟会启动临时 FastAPI 和前端，创建两个项目及不同截止日期的任务，检查分类，并从清单完成和改期后核对项目任务同步：
+
+```bash
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studio.personal_agenda.smoke
+```
+
 ## 项目任务清单模板
 
 项目任务清单模板可保存重复使用的任务标题、说明、检查项和顺序。模板保存在当前组织空间，可重命名、复制和删除，也可在模板管理界面直接修改任务内容与顺序。新建项目时可预览模板任务、逐项移除、调整负责人和相对截止日期，再一次生成普通项目任务。生成的任务与模板及来源项目相互独立，不复制评论、完成状态或历史活动。系统提供「活动筹备」和「版本发布」两份中文示例模板。
@@ -207,7 +218,7 @@ ORGFLOW_URL=http://127.0.0.1:8000 python -m orgflow_studio.meeting_actions.smoke
 
 ## 自动化验证
 
-GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及项目日历、清单模板、任务前置关系和成员任务负载等 Chromium 冒烟。主要检查命令如下：
+GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及项目日历、清单模板、任务前置关系、成员任务负载和个人今日清单等 Chromium 冒烟。主要检查命令如下：
 
 ```bash
 npm ci
@@ -219,7 +230,7 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/task_dependencies orgflow_studio/assignee_workload orgflow_studio/project_checklist_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/task_dependencies orgflow_studio/assignee_workload orgflow_studio/project_checklist_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
@@ -231,6 +242,7 @@ python -m orgflow_studio.project_timeline.smoke
 python -m orgflow_studio.task_dependencies.smoke
 python -m orgflow_studio.assignee_workload.smoke
 python scripts/smoke_project_checklist_templates.py
+python -m orgflow_studio.personal_agenda.smoke
 ```
 
 浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境可放在 `$TMPDIR/venv`，浏览器缓存可放在 `$TMPDIR/playwright-browsers`；若机器已有 Playwright 浏览器缓存，可将 `PLAYWRIGHT_BROWSERS_PATH` 指向该目录以复用并避免下载。会议行动项的 CI 冒烟会重启 FastAPI 后再次验证持久化；浏览器流程使用临时数据库和本地前端服务。

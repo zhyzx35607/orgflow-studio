@@ -3,6 +3,7 @@ import {
   Database,
   CalendarDays,
   CalendarClock,
+  ClipboardCheck,
   Clock3,
   FileSpreadsheet,
   GitPullRequest,
@@ -25,6 +26,7 @@ import { TeamDirectoryView } from './components/TeamDirectoryView';
 import { TimeEntriesView } from './components/TimeEntriesView';
 import { ProjectTimelineView } from './components/ProjectTimelineView';
 import { AssigneeWorkloadView } from './components/AssigneeWorkloadView';
+import { PersonalAgendaView } from './components/PersonalAgendaView';
 import { createTeamDirectoryProfiles } from './data/teamDirectory';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
@@ -35,6 +37,7 @@ type ActiveTab =
   | 'workflow-center'
   | 'meeting-actions'
   | 'project-timeline'
+  | 'personal-agenda'
   | 'assignee-workload'
   | 'meeting-finder'
   | 'workspace-docs'
@@ -71,6 +74,9 @@ export const App: React.FC = () => {
     entries: TimeEntry[];
   }>({ tasks: [], entries: [] });
   const [workloadTasks, setWorkloadTasks] = useState<ProjectTask[]>([]);
+  const [agendaTasks, setAgendaTasks] = useState<ProjectTask[]>([]);
+  const [agendaLoading, setAgendaLoading] = useState(false);
+  const [agendaError, setAgendaError] = useState('');
   const [workloadLoading, setWorkloadLoading] = useState(false);
   const [workloadError, setWorkloadError] = useState('');
   const [workloadRefreshVersion, setWorkloadRefreshVersion] = useState(0);
@@ -158,6 +164,24 @@ export const App: React.FC = () => {
       current = false;
     };
   }, [activeTab, currentWorkspaceId, gatewayMode, workloadRefreshVersion]);
+
+  useEffect(() => {
+    if (activeTab !== 'personal-agenda') return;
+    let current = true;
+    setAgendaTasks([]);
+    setAgendaLoading(true);
+    setAgendaError('');
+    void defaultGateway.listProjectTasks(currentWorkspaceId).then((tasks) => {
+      if (current) setAgendaTasks(tasks);
+    }).catch((error) => {
+      if (current) setAgendaError(error instanceof Error ? error.message : String(error));
+    }).finally(() => {
+      if (current) setAgendaLoading(false);
+    });
+    return () => {
+      current = false;
+    };
+  }, [activeTab, activeActorId, currentWorkspaceId, gatewayMode]);
 
   useEffect(() => {
     let mounted = true;
@@ -282,6 +306,13 @@ export const App: React.FC = () => {
             onClick={() => setActiveTab('project-timeline')}
           >
             <CalendarDays size={16} /> 项目日历
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'personal-agenda' ? 'active' : ''}
+            onClick={() => setActiveTab('personal-agenda')}
+          >
+            <ClipboardCheck size={16} /> 个人今日清单
           </button>
           <button
             type="button"
@@ -544,6 +575,26 @@ export const App: React.FC = () => {
             }}
             onRefreshTimeEntries={refreshTimeEntries}
             onOpenOriginalTask={(taskId) => {
+              setOriginalTaskFocusId(taskId);
+              setActiveTab('meeting-actions');
+            }}
+          />
+        )}
+        {activeTab === 'personal-agenda' && currentActor && (
+          <PersonalAgendaView
+            tasks={agendaTasks}
+            currentActorId={currentActor.id}
+            loading={agendaLoading}
+            error={agendaError}
+            onComplete={async (task) => {
+              await defaultGateway.updateProjectTask(currentWorkspaceId, task.id, currentActor.id, { status: 'completed' });
+              setAgendaTasks(await defaultGateway.listProjectTasks(currentWorkspaceId));
+            }}
+            onReschedule={async (task, dueDate) => {
+              await defaultGateway.updateProjectTask(currentWorkspaceId, task.id, currentActor.id, { dueDate });
+              setAgendaTasks(await defaultGateway.listProjectTasks(currentWorkspaceId));
+            }}
+            onOpenProject={(_projectId, taskId) => {
               setOriginalTaskFocusId(taskId);
               setActiveTab('meeting-actions');
             }}

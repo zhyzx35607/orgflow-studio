@@ -232,16 +232,6 @@ async def edit_template_in_browser(
     await page.get_by_role("button", name="保存模板修改").click()
     await wait_for_status(page, "模板已保存。")
 
-    persisted_project = next(
-        item for item in api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/meetings")
-        if item["title"] == project_title
-    )
-    project_tasks = sorted(
-        (task for task in api_request(f"{api_base}/workspaces/{WORKSPACE_ID}/tasks")
-         if task["meetingId"] == persisted_project["id"]),
-        key=lambda task: task["taskOrder"],
-    )
-
     await page.get_by_role("button", name="复制模板").click()
     copied_name = f"{updated_template_name}（副本）"
     await wait_for_status(page, f"已复制模板“{copied_name}”。")

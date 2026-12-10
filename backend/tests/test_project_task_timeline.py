@@ -34,6 +34,24 @@ def test_project_task_schedule_persists_and_uses_existing_edit_permission(tmp_pa
         task = created.json()["created"][0]
         assert task["startDate"] is None and task["endDate"] is None
 
+        completed = client.patch(
+            f"/api/workspaces/ws_nebula/tasks/{task['id']}",
+            json={"actorId": "mem_xu", "status": "completed"},
+        )
+        assert completed.status_code == 200
+        assert completed.json()["status"] == "completed"
+        rescheduled = client.patch(
+            f"/api/workspaces/ws_nebula/tasks/{task['id']}",
+            json={"actorId": "mem_xu", "dueDate": "2026-12-21"},
+        )
+        assert rescheduled.status_code == 200
+        assert rescheduled.json()["dueDate"] == "2026-12-21"
+        assigned_task_edit = client.patch(
+            f"/api/workspaces/ws_nebula/tasks/{task['id']}",
+            json={"actorId": "mem_xu", "title": "未经授权的标题修改"},
+        )
+        assert assigned_task_edit.status_code == 403
+
         scheduled = client.patch(
             f"/api/workspaces/ws_nebula/tasks/{task['id']}",
             json={"actorId": "mem_lin", "startDate": "2026-12-10", "endDate": "2026-12-12"},
