@@ -255,8 +255,8 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     first_end = (week_start + timedelta(days=2)).isoformat()
     await detail.get_by_label("排期开始日期").fill(first_start)
     await detail.get_by_label("排期结束日期").fill(first_end)
-    await detail.get_by_role("button", name="保存日期").click()
-    await page.get_by_role("status").filter(has_text="任务排期已保存").wait_for()
+    await detail.get_by_role("button", name="保存任务").click()
+    await page.get_by_role("status").filter(has_text="任务日期和前置关系已更新").wait_for()
     first_task_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
     expected_first_label = f"{task_titles[0]}，林知夏，截止 {task_due_dates[0]}，排期 {first_start} 至 {first_end}，进行中"
     if await first_task_bar.get_attribute("aria-label") != expected_first_label:
@@ -266,8 +266,8 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     updated_due_date = (week_start + timedelta(days=(today_date.weekday() + 1) % 7)).isoformat()
     await first_task_bar.click()
     await detail.get_by_label("任务截止日期").fill(updated_due_date)
-    await detail.get_by_role("button", name="保存日期").click()
-    await page.get_by_role("status").filter(has_text="截止日期和排期已更新").wait_for()
+    await detail.get_by_role("button", name="保存任务").click()
+    await page.get_by_role("status").filter(has_text="任务日期和前置关系已更新").wait_for()
     expected_updated_label = f"{task_titles[0]}，林知夏，截止 {updated_due_date}，排期 {first_start} 至 {first_end}，进行中"
     if await first_task_bar.get_attribute("aria-label") != expected_updated_label:
         raise RuntimeError("修改截止日期后，周视图没有立即更新任务排期。")
@@ -284,8 +284,8 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     second_end = (week_start + timedelta(days=4)).isoformat()
     await second_detail.get_by_label("排期开始日期").fill(second_start)
     await second_detail.get_by_label("排期结束日期").fill(second_end)
-    await second_detail.get_by_role("button", name="保存日期").click()
-    await page.get_by_role("status").filter(has_text="任务排期已保存").wait_for()
+    await second_detail.get_by_role("button", name="保存任务").click()
+    await page.get_by_role("status").filter(has_text="任务日期和前置关系已更新").wait_for()
     if await unscheduled.count() != 1 or task_titles[2] not in await unscheduled.first.inner_text():
         raise RuntimeError("安排两条任务后，未排期侧栏应只保留第三条任务。")
     second_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[1])
@@ -315,8 +315,8 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     final_end = (week_start + timedelta(days=4)).isoformat()
     await detail.get_by_label("排期开始日期").fill(final_start)
     await detail.get_by_label("排期结束日期").fill(final_end)
-    await detail.get_by_role("button", name="保存日期").click()
-    await page.get_by_role("status").filter(has_text="任务排期已保存").wait_for()
+    await detail.get_by_role("button", name="保存任务").click()
+    await page.get_by_role("status").filter(has_text="任务日期和前置关系已更新").wait_for()
     await page.get_by_role("button", name="刷新").click()
     final_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
     await final_bar.wait_for()
