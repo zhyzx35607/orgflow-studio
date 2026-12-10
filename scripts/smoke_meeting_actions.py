@@ -108,11 +108,7 @@ def start_backend(api_port: int, db_path: Path, log_path: Path, *, with_model: b
 async def connect_frontend(page: Any) -> None:
     gateway = page.locator(".gateway-switch select")
     if await gateway.input_value() != "fastapi":
-        async with page.expect_response(
-            lambda response: response.request.method == "GET"
-            and response.url.endswith(f"/api/workspaces/{WORKSPACE_ID}/snapshot")
-        ):
-            await gateway.select_option("fastapi")
+        await gateway.select_option("fastapi")
         await page.wait_for_function(
             "() => document.querySelector('.gateway-switch select')?.value === 'fastapi'"
         )

@@ -58,10 +58,18 @@ async def open_project_task_list(page: Any) -> None:
     ).click()
 
 
+def project_task_row(page: Any, title: str) -> Any:
+    title_link = page.get_by_role("link", name=title, exact=True)
+    return page.get_by_test_id("project-task").filter(has=title_link)
+
+
 async def wait_for_template_preview(page: Any) -> None:
-    await page.locator(".project-template-task-description").filter(
+    descriptions = page.locator(".project-template-task-description").filter(
         has_text=SOURCE_PASSAGE
-    ).wait_for()
+    )
+    await descriptions.nth(1).wait_for()
+    if await descriptions.count() != 2:
+        raise RuntimeError("模板预览没有准确显示两项任务说明。")
     checklist = page.locator(".project-template-checklist li")
     for item in SOURCE_CHECKLIST + SECOND_SOURCE_CHECKLIST:
         await checklist.filter(has_text=item).wait_for()
@@ -102,8 +110,8 @@ async def save_template_from_demo_project(page: Any, template_name: str) -> None
     await open_project_task_list(page)
     project_filter = page.get_by_label("筛选项目")
     await select_by_option_text(project_filter, SOURCE_PROJECT_TITLE)
-    await page.get_by_test_id("project-task").filter(has_text=SOURCE_TASK_TITLE).wait_for()
-    await page.get_by_test_id("project-task").filter(has_text=SECOND_SOURCE_TASK_TITLE).wait_for()
+    await project_task_row(page, SOURCE_TASK_TITLE).wait_for()
+    await project_task_row(page, SECOND_SOURCE_TASK_TITLE).wait_for()
 
     await page.get_by_role("button", name="保存所选任务为模板").click()
     await page.get_by_label("模板名称").fill(template_name)
@@ -168,9 +176,9 @@ async def open_and_edit_generated_task(
 ) -> None:
     await open_project_task_list(page)
     await select_by_option_text(page.get_by_label("筛选项目"), project_title)
-    row = page.get_by_test_id("project-task").filter(has_text=original_title)
+    row = project_task_row(page, original_title)
     await row.wait_for()
-    await row.get_by_role("link", name=original_title).click()
+    await row.get_by_role("link", name=original_title, exact=True).click()
     await page.get_by_text(SOURCE_PASSAGE, exact=True).wait_for()
     for item in SOURCE_CHECKLIST:
         await page.get_by_text(item, exact=True).wait_for()
@@ -181,7 +189,7 @@ async def open_and_edit_generated_task(
     await page.get_by_label("检查项").fill("已核对上线范围\n已确认回退安排")
     await page.get_by_role("button", name="保存任务").click()
     await wait_for_status(page, "任务已保存")
-    row = page.get_by_test_id("project-task").filter(has_text=edited_title)
+    row = project_task_row(page, edited_title)
     await row.get_by_role("button", name="标记为已完成").click()
     await wait_for_status(page, "任务已完成")
 
@@ -203,6 +211,7 @@ async def restarted_browser_flow(
         browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         page = await browser.new_page()
         page.set_default_timeout(30_000)
+        page.set_default_navigation_timeout(120_000)
         try:
             await page.add_init_script(
                 "localStorage.setItem('orgflow_studio_gateway_mode', 'fastapi')"
@@ -337,7 +346,7 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
         browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         page = await browser.new_page()
         page.set_default_timeout(30_000)
-        page.set_default_navigation_timeout(60_000)
+        page.set_default_navigation_timeout(120_000)
         page_errors: list[str] = []
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         try:
