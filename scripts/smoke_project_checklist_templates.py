@@ -179,7 +179,8 @@ async def create_project_with_template(
     await page.get_by_label("任务名称 2").wait_for()
     await wait_for_template_preview(page)
     await page.get_by_role("button", name="移除任务 2").click()
-    await page.get_by_label("任务名称 2").wait_for(state="detached")
+    # The remaining tasks are reindexed, so label "任务名称 2" stays present.
+    await page.locator(".project-template-task").nth(3).wait_for(state="detached")
     planned_tasks = [
         (task_title, assignee_id, offset_days),
         (THIRD_SOURCE_TASK_TITLE, "mem_lin", 6),
