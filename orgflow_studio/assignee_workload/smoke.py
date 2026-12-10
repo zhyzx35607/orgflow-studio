@@ -268,6 +268,8 @@ def main() -> int:
             )
         frontend_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(frontend_url, web_process, web_log)
+        # Warm and verify Vite's API proxy before Chromium's startup probe.
+        wait_for_server(f"{frontend_url}/api/health", web_process, web_log)
         asyncio.run(run_browser_flow(frontend_url, api_url, project_id, task_titles, task_ids))
         print(
             "PASS 真实端到端冒烟：FastAPI/SQLite + Vite + Chromium；按项目和成员筛选，"
