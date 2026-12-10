@@ -61,7 +61,7 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
   const taskBar = await screen.findByRole('button', { name: new RegExp(`待排期任务，周牧野，截止 ${dueDate}，排期 ${today}`) });
   fireEvent.click(taskBar);
   fireEvent.change(screen.getByLabelText('排期结束日期'), { target: { value: addDays(today, 2) } });
-  fireEvent.click(screen.getByRole('button', { name: '保存日期' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }));
   await screen.findByRole('status');
   await waitFor(async () => {
     const tasks = await defaultGateway.listProjectTasks('ws_nebula');
@@ -104,7 +104,7 @@ it('updates a task deadline from the calendar detail and opens its original task
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(taskTitle) }));
   const dueDate = addDays(localToday(), 2);
   fireEvent.change(screen.getByLabelText('任务截止日期'), { target: { value: dueDate } });
-  fireEvent.click(screen.getByRole('button', { name: '保存日期' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }));
   await screen.findByRole('status');
   const taskBar = await screen.findByRole('button', { name: new RegExp(`${taskTitle}，林知夏，截止 ${dueDate}`) });
   expect(taskBar.className).toContain('due-soon');
@@ -114,4 +114,45 @@ it('updates a task deadline from the calendar detail and opens its original task
 
   fireEvent.click(screen.getByRole('button', { name: '打开原任务' }));
   expect(onOpenOriginalTask).toHaveBeenCalledWith(task.id);
+});
+
+it('edits predecessor links from task details and reflects readiness after saving', async () => {
+  defaultGateway.setMode('local');
+  defaultGateway.resetLocalDemoData();
+  const seed = createDefaultSeedBundle();
+  const members = seed.members.filter((member) => member.workspaceId === 'ws_nebula');
+  const currentActor = members.find((member) => member.id === 'mem_lin')!;
+  const [predecessor, task] = await defaultGateway.createProjectTasks('ws_nebula', 'meeting_platform_launch_sync', currentActor.id, [
+    { title: '详情前置任务', assigneeId: currentActor.id, dueDate: addDays(localToday(), 1), sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
+    { title: '详情依赖任务', assigneeId: currentActor.id, dueDate: addDays(localToday(), 1), sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
+  ]);
+  render(<ProjectTimelineView
+    workspaceId="ws_nebula"
+    members={members}
+    currentActor={currentActor}
+    canEdit
+    timeEntries={[]}
+    onStartTimeEntry={vi.fn(async () => {})}
+    onStopTimeEntry={vi.fn(async () => {})}
+    onCreateTimeEntry={vi.fn(async () => {})}
+    onUpdateTimeEntry={vi.fn(async () => {})}
+    onDeleteTimeEntry={vi.fn(async () => {})}
+    onRefreshTimeEntries={vi.fn(async () => {})}
+    onOpenOriginalTask={vi.fn()}
+  />);
+
+  const unscheduledTask = (await screen.findAllByTestId('timeline-unscheduled-task'))
+    .find((button) => button.textContent?.includes(task.title));
+  expect(unscheduledTask).toBeTruthy();
+  fireEvent.click(unscheduledTask!);
+  const predecessorSelect = screen.getByLabelText('详情前置任务');
+  fireEvent.change(predecessorSelect, { target: { value: [predecessor.id] } });
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }));
+
+  await screen.findByText('开始条件：等待前置任务');
+  expect((await defaultGateway.listProjectTasks('ws_nebula')).find(({ id }) => id === task.id)?.dependsOnTaskIds)
+    .toEqual([predecessor.id]);
+  await defaultGateway.updateProjectTask('ws_nebula', predecessor.id, currentActor.id, { status: 'completed' });
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+  await screen.findByText('开始条件：可开始');
 });

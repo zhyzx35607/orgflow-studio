@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, CalendarDays, Check, Clock3, FilePlus2, ListChecks, Save, Sparkles } from 'lucide-react';
+import { areTaskDependenciesComplete, orderTasksByDependencies } from '../engine/taskDependencies';
 import { defaultGateway } from '../services/gateway';
 import { Meeting, MeetingActionSuggestion, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { TaskTimeEntryPanel } from './TaskTimeEntryPanel';
@@ -55,45 +56,6 @@ const compareTasksByCreation = (left: ProjectTask, right: ProjectTask) =>
   (left.taskOrder ?? 0) - (right.taskOrder ?? 0) ||
   left.createdAt.localeCompare(right.createdAt) ||
   left.id.localeCompare(right.id);
-
-function orderTasksByDependencies(tasks: ProjectTask[]): ProjectTask[] {
-  const taskIds = new Set(tasks.map((task) => task.id));
-  const dependencies = new Map(tasks.map((task) => [
-    task.id,
-    [...new Set(task.dependsOnTaskIds ?? [])].filter((id) => taskIds.has(id)),
-  ]));
-  const dependents = new Map(tasks.map((task) => [task.id, [] as string[]]));
-  const remainingDependencies = new Map<string, number>();
-
-  for (const task of tasks) {
-    const taskDependencies = dependencies.get(task.id) ?? [];
-    remainingDependencies.set(task.id, taskDependencies.length);
-    for (const dependencyId of taskDependencies) dependents.get(dependencyId)?.push(task.id);
-  }
-
-  const ready = tasks.filter((task) => remainingDependencies.get(task.id) === 0).sort(compareTasksByCreation);
-  const ordered: ProjectTask[] = [];
-  while (ready.length) {
-    const task = ready.shift();
-    if (!task) break;
-    ordered.push(task);
-    for (const dependentId of dependents.get(task.id) ?? []) {
-      const remaining = (remainingDependencies.get(dependentId) ?? 1) - 1;
-      remainingDependencies.set(dependentId, remaining);
-      if (remaining === 0) {
-        const dependent = tasks.find((candidate) => candidate.id === dependentId);
-        if (dependent) {
-          ready.push(dependent);
-          ready.sort(compareTasksByCreation);
-        }
-      }
-    }
-  }
-
-  // A malformed legacy cycle should not hide tasks from the project list.
-  const orderedIds = new Set(ordered.map((task) => task.id));
-  return [...ordered, ...tasks.filter((task) => !orderedIds.has(task.id)).sort(compareTasksByCreation)];
-}
 
 function fromSuggestion(
   suggestion: MeetingActionSuggestion,
@@ -846,10 +808,9 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
           </form>}
           {visibleTasks.length ? visibleTasks.map((task) => {
             const predecessorIds = task.dependsOnTaskIds ?? [];
-            const predecessorTasks = predecessorIds.map((id) => visibleTaskById.get(id));
             const readiness = task.status === 'completed'
               ? '已完成'
-              : predecessorTasks.every((predecessor) => predecessor?.status === 'completed')
+              : areTaskDependenciesComplete(task, visibleTasks)
                 ? '可开始'
                 : '等待前置任务';
             const eligiblePredecessors = tasks

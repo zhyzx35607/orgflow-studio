@@ -1283,7 +1283,8 @@ textarea {
 }
 
 .timeline-filters select,
-.timeline-task-details input {
+.timeline-task-details input,
+.timeline-task-details select {
   min-height: 34px;
   padding: 6px 9px;
   border: 1px solid var(--border-color);
@@ -1575,6 +1576,15 @@ textarea {
   margin: 12px 0;
 }
 
+.timeline-task-details form label small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.timeline-task-details select[multiple] {
+  min-height: 78px;
+}
+
 .timeline-detail-actions {
   flex-wrap: wrap;
 }
@@ -1583,6 +1593,12 @@ textarea {
   margin: 0;
   padding: 8px;
   border-radius: 6px;
+  font-size: 12px;
+}
+
+.timeline-task-readiness {
+  margin: 0;
+  color: var(--text-muted);
   font-size: 12px;
 }
 

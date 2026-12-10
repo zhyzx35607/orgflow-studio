@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, ExternalLink, RefreshCw, Save } from 'lucide-react';
 import { defaultGateway } from '../services/gateway';
 import { ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
+import { areTaskDependenciesComplete } from '../engine/taskDependencies';
 import { TaskTimeEntryPanel, TimeEntryEdits, TimeEntryInput } from './TaskTimeEntryPanel';
 
 interface ProjectTimelineViewProps {
@@ -91,6 +92,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   const [draftStartDate, setDraftStartDate] = useState('');
   const [draftEndDate, setDraftEndDate] = useState('');
   const [draftDueDate, setDraftDueDate] = useState('');
+  const [draftDependencyIds, setDraftDependencyIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -128,11 +130,24 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
     })
     .sort((left, right) => left.dueDate.localeCompare(right.dueDate) || left.title.localeCompare(right.title, 'zh-CN'));
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
+  const selectedProjectTasks = selectedTask
+    ? tasks.filter((task) => task.meetingId === selectedTask.meetingId)
+    : [];
+  const eligiblePredecessors = selectedProjectTasks
+    .filter((task) => task.id !== selectedTaskId)
+    .sort((left, right) => (left.taskOrder ?? 0) - (right.taskOrder ?? 0) || left.title.localeCompare(right.title, 'zh-CN'));
+  const dependenciesMatch = selectedTask && (selectedTask.dependsOnTaskIds ?? []).length === draftDependencyIds.length &&
+    (selectedTask.dependsOnTaskIds ?? []).every((id) => draftDependencyIds.includes(id));
+  const readiness = selectedTask?.status === 'completed'
+    ? '已完成'
+    : selectedTask && areTaskDependenciesComplete(selectedTask, selectedProjectTasks)
+      ? '可开始'
+      : '等待前置任务';
   const draftInvalid = !draftDueDate || Boolean(draftStartDate) !== Boolean(draftEndDate) ||
     Boolean(draftStartDate && draftEndDate && draftStartDate > draftEndDate);
   const draftChanged = selectedTask && (
     (selectedTask.startDate ?? '') !== draftStartDate || (selectedTask.endDate ?? '') !== draftEndDate ||
-    selectedTask.dueDate !== draftDueDate
+    selectedTask.dueDate !== draftDueDate || !dependenciesMatch
   );
 
   const openTask = (task: ProjectTask) => {
@@ -140,6 +155,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
     setDraftStartDate(task.startDate ?? '');
     setDraftEndDate(task.endDate ?? '');
     setDraftDueDate(task.dueDate ?? '');
+    setDraftDependencyIds(task.dependsOnTaskIds ?? []);
     setError('');
     setNotice('');
   };
@@ -177,12 +193,14 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
         dueDate: draftDueDate,
         startDate: draftStartDate || null,
         endDate: draftEndDate || null,
+        dependsOnTaskIds: draftDependencyIds,
       });
       setTasks((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
       setDraftStartDate(updated.startDate ?? '');
       setDraftEndDate(updated.endDate ?? '');
       setDraftDueDate(updated.dueDate);
-      setNotice('截止日期和排期已更新。');
+      setDraftDependencyIds(updated.dependsOnTaskIds ?? []);
+      setNotice('任务日期和前置关系已更新。');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -408,15 +426,26 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
               <label>结束日期
                 <input aria-label="排期结束日期" type="date" value={draftEndDate} disabled={saving} onChange={(event) => setDraftEndDate(event.target.value)} />
               </label>
+              <label>前置任务
+                <select aria-label="详情前置任务" multiple size={Math.min(Math.max(eligiblePredecessors.length, 3), 6)}
+                  value={draftDependencyIds} disabled={saving}
+                  onChange={(event) => setDraftDependencyIds(Array.from(event.currentTarget.selectedOptions, (option) => option.value))}>
+                  {eligiblePredecessors.map((predecessor) => <option key={predecessor.id} value={predecessor.id}>{predecessor.title}</option>)}
+                </select>
+                <small>按住 Ctrl 或 Command 可选择多个任务；所有前置任务完成后，此任务即可开始。</small>
+              </label>
+              <p className="timeline-task-readiness">开始条件：{readiness}</p>
               {draftInvalid && <p className="timeline-field-error" role="alert">请填写截止日期；排期开始和结束日期需同时填写，且结束日期不能早于开始日期。</p>}
               <div className="timeline-detail-actions">
-                <button type="submit" className="btn btn-primary" disabled={!draftChanged || draftInvalid || saving}><Save size={14} /> 保存日期</button>
+                <button type="submit" className="btn btn-primary" disabled={!draftChanged || draftInvalid || saving}><Save size={14} /> 保存任务</button>
                 <button type="button" className="btn btn-outline" disabled={saving || (!draftStartDate && !draftEndDate)} onClick={() => { setDraftStartDate(''); setDraftEndDate(''); }}>
                   清除日期
                 </button>
               </div>
             </form> : <p className="timeline-readonly-dates">截止日期：{selectedTask.dueDate}<br />排期日期：{selectedTask.startDate && selectedTask.endDate
-              ? `${selectedTask.startDate} 至 ${selectedTask.endDate}` : '尚未安排'}</p>}
+              ? `${selectedTask.startDate} 至 ${selectedTask.endDate}` : '尚未安排'}<br />前置任务：{(selectedTask.dependsOnTaskIds ?? []).length
+              ? (selectedTask.dependsOnTaskIds ?? []).map((id) => selectedProjectTasks.find((task) => task.id === id)?.title ?? '任务已不存在').join('、')
+              : '无'}<br />开始条件：{readiness}</p>}
             <button type="button" className="btn btn-outline timeline-original-task" onClick={() => onOpenOriginalTask(selectedTask.id)}>
               打开原任务 <ExternalLink size={14} />
             </button>

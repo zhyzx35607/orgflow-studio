@@ -165,9 +165,9 @@ python scripts/smoke_project_checklist_templates.py
 
 ## 项目任务前置关系
 
-在「项目任务列表」打开任务详情并编辑「前置任务」，选择一个或多个必须先完成的任务，然后按原有任务保存流程保存。项目列表会展示每项任务的前置关系；只有所有前置任务都已完成时，任务才显示为可开始。没有前置任务的任务可直接开始。
+在「项目任务列表」打开任务详情并编辑「前置任务」，按住 Ctrl 或 Command 可多选同一项目中必须先完成的任务，然后按原有任务保存流程保存。任务不能依赖自身，前置关系也不能形成循环。保存后项目列表会立即展示更新后的前置关系和开始条件；只有所有前置任务都已完成时，任务才显示为可开始。没有前置任务的任务可直接开始。
 
-例如，先创建「需求评审」「接口设计」「交互稿」「联调」「验收」五项任务，再设置：接口设计和交互稿以前置任务「需求评审」为条件；「联调」依赖「接口设计」；「验收」同时依赖「联调」和「交互稿」。项目页可切换到「依赖顺序」视图查看先后步骤，并在完成上游任务、保存依赖修改后立即查看更新后的状态。重新打开项目时，已保存的关系和顺序仍会保留。
+例如，先创建「需求评审」「接口设计」「交互稿」「联调」「验收」五项任务，再设置：接口设计和交互稿以前置任务「需求评审」为条件；「联调」依赖「接口设计」；「验收」同时依赖「联调」和「交互稿」。项目页可切换到「依赖顺序」视图，按先完成前置任务的顺序浏览工作；该视图会在完成上游任务或保存关系修改后立即显示更新状态。重新打开项目时，已保存的关系和顺序仍会保留。
 
 按上文安装 Playwright 和 Chromium 后，可运行以下真实浏览器验证。脚本会启动临时前后端，新增并修改三层前置关系，保存后重新打开项目，核对依赖顺序、等待状态与完成前置任务后的状态更新。
 
@@ -200,7 +200,7 @@ ORGFLOW_URL=http://127.0.0.1:8000 python -m orgflow_studio.meeting_actions.smoke
 
 ## 自动化验证
 
-GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及项目日历、清单模板和成员任务负载等 Chromium 冒烟。主要检查命令如下：
+GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及项目日历、清单模板、任务前置关系和成员任务负载等 Chromium 冒烟。主要检查命令如下：
 
 ```bash
 npm ci
@@ -221,6 +221,7 @@ python -m orgflow_studio.team_directory.smoke
 python scripts/smoke-meeting-finder.py
 python -m orgflow_studio.time_entries.smoke
 python -m orgflow_studio.project_timeline.smoke
+python -m orgflow_studio.task_dependencies.smoke
 python -m orgflow_studio.assignee_workload.smoke
 python scripts/smoke_project_checklist_templates.py
 ```
