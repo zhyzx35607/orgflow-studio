@@ -655,6 +655,145 @@ export class OrgFlowGateway {
     return template;
   }
 
+  public async updateProjectChecklistTemplate(
+    workspaceId: string,
+    actorId: string,
+    templateId: string,
+    name: string,
+    tasks: ProjectChecklistTemplateDraftTask[],
+  ): Promise<ProjectChecklistTemplate> {
+    const normalizedTasks = tasks.map((task, index) => ({
+      ...task,
+      id: task.id ?? '',
+      taskOrder: task.taskOrder ?? index + 1,
+    }));
+    if (!name.trim() || !normalizedTasks.length || normalizedTasks.some((task) => !task.id || !task.title.trim())) {
+      throw new Error('请填写模板名称，并为每项任务填写名称。');
+    }
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/project-checklist-templates/${templateId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, name: name.trim(), tasks: normalizedTasks }),
+      });
+      if (!response.ok) {
+        const rawDetail = await response.text();
+        let detail = '保存任务清单模板失败。';
+        try {
+          const body = JSON.parse(rawDetail) as { detail?: unknown };
+          if (typeof body.detail === 'string') detail = body.detail;
+        } catch {
+          // Keep the concise Chinese fallback for a non-JSON error response.
+        }
+        throw new Error(detail);
+      }
+      return (await response.json()) as ProjectChecklistTemplate;
+    }
+
+    const store = loadProjectChecklistTemplates();
+    const existing = store.items.find((template) => template.id === templateId && template.workspaceId === workspaceId);
+    if (!existing) throw new Error('未找到任务清单模板。');
+    const updated: ProjectChecklistTemplate = {
+      ...existing,
+      name: name.trim(),
+      taskCount: normalizedTasks.length,
+      tasks: normalizedTasks.map((task) => {
+        const previous = existing.tasks?.find((candidate) => (candidate.id ?? candidate.templateTaskId) === task.id);
+        return {
+          ...previous,
+          ...task,
+          checklistItems: [...task.checklistItems],
+        };
+      }),
+      updatedAt: new Date().toISOString(),
+    };
+    saveProjectChecklistTemplates({
+      items: store.items.map((template) => template.id === templateId ? updated : template),
+    });
+    return updated;
+  }
+
+  public async copyProjectChecklistTemplate(
+    workspaceId: string,
+    actorId: string,
+    templateId: string,
+    name?: string,
+  ): Promise<ProjectChecklistTemplate> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/project-checklist-templates/${templateId}/copy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, name }),
+      });
+      if (!response.ok) {
+        const rawDetail = await response.text();
+        let detail = '复制任务清单模板失败。';
+        try {
+          const body = JSON.parse(rawDetail) as { detail?: unknown };
+          if (typeof body.detail === 'string') detail = body.detail;
+        } catch {
+          // Keep the concise Chinese fallback for a non-JSON error response.
+        }
+        throw new Error(detail);
+      }
+      return (await response.json()) as ProjectChecklistTemplate;
+    }
+
+    const original = loadProjectChecklistTemplates().items.find(
+      (template) => template.id === templateId && template.workspaceId === workspaceId,
+    );
+    if (!original) throw new Error('未找到任务清单模板。');
+    const now = new Date().toISOString();
+    const id = `project_checklist_template_${Date.now().toString(36)}`;
+    const copy: ProjectChecklistTemplate = {
+      ...original,
+      id,
+      name: name?.trim() || `${original.name}（副本）`,
+      taskCount: original.tasks?.length ?? original.taskCount ?? 0,
+      tasks: original.tasks?.map((task, index) => ({
+        ...task,
+        id: `${id}_task_${index + 1}`,
+        checklistItems: [...task.checklistItems],
+      })),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const store = loadProjectChecklistTemplates();
+    saveProjectChecklistTemplates({ items: [copy, ...store.items] });
+    return copy;
+  }
+
+  public async deleteProjectChecklistTemplate(
+    workspaceId: string,
+    actorId: string,
+    templateId: string,
+  ): Promise<void> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/project-checklist-templates/${templateId}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId }),
+      });
+      if (!response.ok) {
+        const rawDetail = await response.text();
+        let detail = '删除任务清单模板失败。';
+        try {
+          const body = JSON.parse(rawDetail) as { detail?: unknown };
+          if (typeof body.detail === 'string') detail = body.detail;
+        } catch {
+          // Keep the concise Chinese fallback for a non-JSON error response.
+        }
+        throw new Error(detail);
+      }
+      return;
+    }
+
+    const store = loadProjectChecklistTemplates();
+    const items = store.items.filter((template) => template.id !== templateId || template.workspaceId !== workspaceId);
+    if (items.length === store.items.length) throw new Error('未找到任务清单模板。');
+    saveProjectChecklistTemplates({ items });
+  }
+
   public async previewProjectChecklistTemplate(
     workspaceId: string,
     templateId: string,

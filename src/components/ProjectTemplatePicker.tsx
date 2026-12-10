@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, ClipboardList, LoaderCircle, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ClipboardList, Copy, LoaderCircle, Save, Trash2, X } from 'lucide-react';
 import { defaultGateway } from '../services/gateway';
 import { ProjectTask, WorkspaceMember } from '../types/domain';
 import './ProjectTemplatePicker.css';
@@ -11,6 +11,7 @@ export interface ProjectChecklistTemplateDraftTask {
   checklistItems: string[];
   assigneeId: string;
   dueDateOffsetDays: number | null;
+  taskOrder?: number;
 }
 
 export interface ProjectChecklistTemplateSelection {
@@ -52,9 +53,14 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
   const [templates, setTemplates] = useState<Awaited<ReturnType<typeof defaultGateway.listProjectChecklistTemplates>>>([]);
   const [selectedId, setSelectedId] = useState('');
   const [localSelection, setLocalSelection] = useState<ProjectChecklistTemplateSelection | null>(null);
+  const [managing, setManaging] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+  const [editableTasks, setEditableTasks] = useState<ProjectChecklistTemplateDraftTask[]>([]);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [templateActionBusy, setTemplateActionBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const selection = value === undefined ? localSelection : value;
@@ -68,6 +74,22 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
     setLocalSelection(next);
     onChange?.(next);
     setNotice('');
+  };
+
+  const loadTemplateDraft = (template: NonNullable<typeof selectedTemplate>) => {
+    setTemplateName(template.name);
+    setEditableTasks((template.tasks ?? [])
+      .slice()
+      .sort((left, right) => left.taskOrder - right.taskOrder)
+      .map((task) => ({
+        id: task.id ?? task.templateTaskId ?? '',
+        title: task.title,
+        sourcePassage: task.sourcePassage,
+        checklistItems: [...task.checklistItems],
+        assigneeId: task.assigneeId,
+        dueDateOffsetDays: task.dueDateOffsetDays,
+        taskOrder: task.taskOrder,
+      })));
   };
 
   useEffect(() => {
@@ -90,10 +112,13 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
   }, [open, templateRevision, workspaceId]);
 
   useEffect(() => {
-    if (!open || !selectedId || !projectStartDate) return;
+    if (!open || managing || !selectedId || !projectStartDate) return;
     if (selection?.templateId === selectedId && selection.projectStartDate === projectStartDate) return;
     const template = templates.find((item) => item.id === selectedId);
     if (!template) return;
+    const fallbackAssigneeId = members.some((member) => member.id === actorId)
+      ? actorId
+      : members[0]?.id ?? '';
     const tasksToPreview = selection?.templateId === selectedId
       ? selection.tasks
       : (template.tasks ?? []).map((task) => ({
@@ -101,7 +126,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
         title: task.title,
         sourcePassage: task.sourcePassage,
         checklistItems: [...task.checklistItems],
-        assigneeId: members.some((member) => member.id === task.assigneeId) ? task.assigneeId : '',
+        assigneeId: members.some((member) => member.id === task.assigneeId) ? task.assigneeId : fallbackAssigneeId,
         dueDateOffsetDays: task.dueDateOffsetDays ?? null,
       }));
     if (!tasksToPreview.length || tasksToPreview.some((task) => !task.id)) {
@@ -139,7 +164,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
       .catch((cause) => active && setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => active && setLoadingPreview(false));
     return () => { active = false; };
-  }, [actorId, members, open, projectStartDate, selectedId, selection?.projectStartDate, selection?.templateId, templates, workspaceId]);
+  }, [actorId, managing, members, open, projectStartDate, selectedId, selection?.projectStartDate, selection?.templateId, templates, workspaceId]);
 
   const updateTask = (index: number, edits: Partial<ProjectChecklistTemplateDraftTask>) => {
     if (!selection || selection.templateId !== selectedId) return;
@@ -184,6 +209,91 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
     }
   };
 
+  const updateTemplateTask = (index: number, edits: Partial<ProjectChecklistTemplateDraftTask>) => {
+    setEditableTasks((current) => current.map((task, taskIndex) => taskIndex === index ? { ...task, ...edits } : task));
+  };
+
+  const moveTemplateTask = (index: number, direction: -1 | 1) => {
+    setEditableTasks((current) => {
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= current.length) return current;
+      const reordered = [...current];
+      [reordered[index], reordered[targetIndex]] = [reordered[targetIndex], reordered[index]];
+      return reordered.map((task, taskIndex) => ({ ...task, taskOrder: taskIndex + 1 }));
+    });
+  };
+
+  const saveTemplateChanges = async () => {
+    if (!selectedTemplate || !templateName.trim() || !editableTasks.length || editableTasks.some((task) => !task.id || !task.title.trim())) {
+      setError('请填写模板名称和每项任务名称。');
+      return;
+    }
+    setSavingTemplate(true);
+    setError('');
+    setNotice('');
+    try {
+      const saved = await defaultGateway.updateProjectChecklistTemplate(
+        workspaceId,
+        actorId,
+        selectedTemplate.id,
+        templateName,
+        editableTasks.map((task, index) => ({ ...task, taskOrder: index + 1 })),
+      );
+      setTemplates((current) => current.map((template) => template.id === saved.id ? saved : template));
+      loadTemplateDraft(saved);
+      publishSelection(null);
+      setNotice('模板已保存。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  const copyTemplate = async () => {
+    if (!selectedTemplate) return;
+    setTemplateActionBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const copy = await defaultGateway.copyProjectChecklistTemplate(workspaceId, actorId, selectedTemplate.id);
+      setTemplates((current) => [copy, ...current]);
+      setSelectedId(copy.id);
+      loadTemplateDraft(copy);
+      publishSelection(null);
+      setNotice(`已复制模板“${copy.name}”。`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setTemplateActionBusy(false);
+    }
+  };
+
+  const deleteTemplate = async () => {
+    if (!selectedTemplate) return;
+    setTemplateActionBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await defaultGateway.deleteProjectChecklistTemplate(workspaceId, actorId, selectedTemplate.id);
+      const remaining = templates.filter((template) => template.id !== selectedTemplate.id);
+      const nextId = remaining[0]?.id ?? '';
+      setTemplates(remaining);
+      setSelectedId(nextId);
+      if (remaining[0]) loadTemplateDraft(remaining[0]);
+      else {
+        setTemplateName('');
+        setEditableTasks([]);
+      }
+      publishSelection(null);
+      setNotice('模板已删除。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setTemplateActionBusy(false);
+    }
+  };
+
   const openPicker = () => {
     setOpen((current) => !current);
     setError('');
@@ -194,12 +304,23 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
 
   return (
     <section className="project-template-picker">
-      <button type="button" className="btn btn-outline project-template-toggle" onClick={openPicker} aria-expanded={open}>
-        <ClipboardList size={15} /> {open ? '收起模板' : '套用模板'}
-      </button>
+      <div className="project-template-actions">
+        <button type="button" className="btn btn-outline project-template-toggle" onClick={openPicker} aria-expanded={open}>
+          <ClipboardList size={15} /> {open ? '收起模板' : '套用模板'}
+        </button>
+        {open && <button type="button" className="btn btn-outline project-template-toggle" aria-pressed={managing} onClick={() => {
+          setManaging((current) => {
+            const next = !current;
+            if (next && selectedTemplate) loadTemplateDraft(selectedTemplate);
+            setError('');
+            setNotice('');
+            return next;
+          });
+        }}>{managing ? '完成管理' : '管理模板'}</button>}
+      </div>
       {open && <div className="project-template-panel">
         <div className="project-template-heading">
-          <div><h3>套用任务清单模板</h3><p className="muted">可调整任务名称、负责人和相对截止日期；任务说明和检查项会一并保留。</p></div>
+          <div><h3>{managing ? '管理任务清单模板' : '套用任务清单模板'}</h3><p className="muted">{managing ? '编辑模板名称、任务说明和顺序。' : '可调整任务名称、负责人和相对截止日期；任务说明和检查项会一并保留。'}</p></div>
         </div>
         {loadingTemplates ? <p className="muted">正在读取清单模板…</p> : empty ? (
           <p className="muted">当前空间还没有任务清单模板。可先从现有项目任务列表保存模板。</p>
@@ -207,16 +328,47 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
           <div className="project-template-controls">
             <label>清单模板
               <select aria-label="清单模板" value={selectedId} onChange={(event) => {
-                setSelectedId(event.target.value);
+                const nextId = event.target.value;
+                setSelectedId(nextId);
                 publishSelection(null);
+                if (managing) {
+                  const nextTemplate = templates.find((template) => template.id === nextId);
+                  if (nextTemplate) loadTemplateDraft(nextTemplate);
+                }
               }}>
                 {templates.map((template) => <option key={template.id} value={template.id}>{template.name}（{template.taskCount ?? template.tasks?.length ?? 0} 项）</option>)}
               </select>
             </label>
-            <div className="project-template-start-date"><span>项目开始日</span><strong>{projectStartDate || '请选择项目开始日'}</strong></div>
+            {!managing && <div className="project-template-start-date"><span>项目开始日</span><strong>{projectStartDate || '请选择项目开始日'}</strong></div>}
           </div>
-          {selectedTemplate && <p className="project-template-source muted">模板来源：{selectedTemplate.sourceProjectTitle}</p>}
-          {loadingPreview ? <p className="muted">正在生成预览…</p> : <>
+          {selectedTemplate && !managing && <p className="project-template-source muted">模板来源：{selectedTemplate.sourceProjectTitle}</p>}
+          {managing ? selectedTemplate ? <>
+            <label className="project-template-name-editor">模板名称<input aria-label="模板名称" value={templateName} onChange={(event) => setTemplateName(event.target.value)} /></label>
+            <div className="project-template-manage-list">
+              {editableTasks.map((task, index) => <article className="project-template-manage-task" key={`${selectedId}-${task.id}`}>
+                <div className="project-template-manage-heading">
+                  <strong>任务 {index + 1}</strong>
+                  <div>
+                    <button type="button" className="project-template-icon-button" aria-label={`上移任务 ${index + 1}`} title="上移" disabled={index === 0 || savingTemplate || templateActionBusy} onClick={() => moveTemplateTask(index, -1)}><ArrowUp size={15} /></button>
+                    <button type="button" className="project-template-icon-button" aria-label={`下移任务 ${index + 1}`} title="下移" disabled={index === editableTasks.length - 1 || savingTemplate || templateActionBusy} onClick={() => moveTemplateTask(index, 1)}><ArrowDown size={15} /></button>
+                  </div>
+                </div>
+                <label>任务名称<input aria-label={`模板任务名称 ${index + 1}`} value={task.title} onChange={(event) => updateTemplateTask(index, { title: event.target.value })} /></label>
+                <label>任务说明<textarea aria-label={`模板任务说明 ${index + 1}`} value={task.sourcePassage} onChange={(event) => updateTemplateTask(index, { sourcePassage: event.target.value })} rows={3} /></label>
+              </article>)}
+            </div>
+            <div className="project-template-manage-actions">
+              <button type="button" className="btn btn-primary" onClick={() => void saveTemplateChanges()} disabled={savingTemplate || templateActionBusy || !editableTasks.length}>
+                {savingTemplate ? <LoaderCircle size={15} className="project-template-spinner" /> : <Save size={15} />} 保存模板修改
+              </button>
+              <button type="button" className="btn btn-outline" onClick={() => void copyTemplate()} disabled={savingTemplate || templateActionBusy}>
+                {templateActionBusy ? <LoaderCircle size={15} className="project-template-spinner" /> : <Copy size={15} />} 复制模板
+              </button>
+              <button type="button" className="btn btn-outline project-template-delete" onClick={() => void deleteTemplate()} disabled={savingTemplate || templateActionBusy}>
+                <Trash2 size={15} /> 删除模板
+              </button>
+            </div>
+          </> : <p className="muted">当前空间还没有可管理的任务清单模板。</p> : loadingPreview ? <p className="muted">正在生成预览…</p> : <>
             <div className="project-template-task-list">
               {tasks.map((task, index) => <article className="project-template-task" key={`${selectedId}-${index}`}>
                 <div className="project-template-task-title"><span>{index + 1}</span><label>任务名称<input aria-label={`任务名称 ${index + 1}`} value={task.title} onChange={(event) => updateTask(index, { title: event.target.value })} /></label><button type="button" className="project-template-remove-task" aria-label={`移除任务 ${index + 1}`} title={tasks.length === 1 ? '模板至少需要保留一项任务' : '从本次套用中移除此任务'} disabled={tasks.length === 1} onClick={() => removeTask(index)}><X size={15} />移除</button></div>

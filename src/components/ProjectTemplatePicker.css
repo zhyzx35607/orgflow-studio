@@ -8,6 +8,7 @@
   container-type: inline-size;
 }
 
+.project-template-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .project-template-toggle { white-space: nowrap; }
 
 .project-template-panel {
@@ -37,9 +38,23 @@
   font-size: 13px;
 }
 
+.project-template-name-editor,
+.project-template-manage-task label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-secondary, #526173);
+  font-size: 13px;
+}
+
+.project-template-name-editor { margin-top: 14px; }
+
 .project-template-controls select,
 .project-template-task input,
-.project-template-task select {
+.project-template-task select,
+.project-template-name-editor input,
+.project-template-manage-task input,
+.project-template-manage-task textarea {
   min-height: 36px;
   padding: 7px 9px;
   border: 1px solid var(--border, #dce3ec);
@@ -47,6 +62,33 @@
   background: var(--surface, #fff);
   color: var(--text-primary, #1e293b);
 }
+
+.project-template-manage-list { display: grid; gap: 10px; margin: 14px 0; }
+.project-template-manage-task {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid var(--border, #e1e7ef);
+  border-radius: 9px;
+  background: var(--surface-muted, #f8fafc);
+}
+.project-template-manage-task textarea { resize: vertical; font: inherit; }
+.project-template-manage-heading { display: flex; align-items: center; justify-content: space-between; color: var(--text-primary, #1e293b); }
+.project-template-manage-heading > div { display: flex; gap: 5px; }
+.project-template-icon-button {
+  display: inline-grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid var(--border, #dce3ec);
+  border-radius: 7px;
+  background: var(--surface, #fff);
+  color: var(--text-secondary, #526173);
+  cursor: pointer;
+}
+.project-template-icon-button:disabled { opacity: .45; cursor: not-allowed; }
+.project-template-manage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.project-template-delete { color: #b42318; }
 
 .project-template-start-date {
   display: flex;
