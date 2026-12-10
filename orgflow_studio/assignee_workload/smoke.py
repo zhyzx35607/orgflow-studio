@@ -27,7 +27,7 @@ WORKSPACE_ID = "ws_nebula"
 def create_example_project(api_url: str) -> tuple[str, list[str], list[str]]:
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     project_title = f"成员负载浏览器冒烟项目 {stamp}"
-    task_titles = [f"负载冒烟任务 {stamp}-{index}" for index in range(1, 5)]
+    task_titles = [f"负载冒烟任务 {stamp}-{index}" for index in range(1, 6)]
     passages = [f"推进 {title}。" for title in task_titles]
     today = date.today()
     meeting = api_request(api_url, f"/workspaces/{WORKSPACE_ID}/meetings", "POST", {
@@ -36,8 +36,8 @@ def create_example_project(api_url: str) -> tuple[str, list[str], list[str]]:
         "notes": "\n".join(passages),
         "createdBy": "mem_lin",
     })
-    task_assignments = ["mem_lin", "mem_lin", "mem_zhou", "mem_lin"]
-    due_offsets = [1, 3, 5, 21]
+    task_assignments = ["mem_lin", "mem_lin", "mem_lin", "mem_zhou", "mem_lin"]
+    due_offsets = [-2, 1, 3, 5, 21]
     tasks = api_request(api_url, f"/workspaces/{WORKSPACE_ID}/meetings/{meeting['id']}/tasks", "POST", {
         "actorId": "mem_lin",
         "tasks": [
@@ -123,10 +123,13 @@ async def run_browser_flow(
             await expect(lin).to_have_count(1)
             await expect(zhou).to_have_count(1)
             await expect(lin.locator(".assignee-workload-stats")).to_contain_text(
-                "3 项未完成"
+                "4 项未完成"
             )
             await expect(lin.locator(".assignee-workload-stats")).to_contain_text(
-                "2 项近期到期"
+                "3 项近期到期"
+            )
+            await expect(lin.locator(".assignee-workload-overdue-count")).to_contain_text(
+                "其中 1 项已逾期"
             )
             await expect(zhou.locator(".assignee-workload-stats")).to_contain_text(
                 "1 项未完成"
@@ -134,8 +137,8 @@ async def run_browser_flow(
             await expect(zhou.locator(".assignee-workload-stats")).to_contain_text(
                 "1 项近期到期"
             )
-            await expect(lin.locator(".assignee-workload-task-link")).to_have_count(2)
-            await expect(lin).not_to_contain_text(task_titles[3])
+            await expect(lin.locator(".assignee-workload-task-link")).to_have_count(3)
+            await expect(lin).not_to_contain_text(task_titles[4])
 
             await page.get_by_label("按成员筛选").select_option("mem_lin")
             await expect(page.locator(".assignee-workload-member")).to_have_count(1)
@@ -169,10 +172,13 @@ async def run_browser_flow(
             await page.get_by_label("按项目筛选").select_option(project_id)
             lin = page.locator(".assignee-workload-member").filter(has_text="林知夏")
             zhou = page.locator(".assignee-workload-member").filter(has_text="周牧野")
-            await expect(lin.locator(".assignee-workload-stats")).to_contain_text("2 项未完成")
-            await expect(lin.locator(".assignee-workload-stats")).to_contain_text("1 项近期到期")
+            await expect(lin.locator(".assignee-workload-stats")).to_contain_text("3 项未完成")
+            await expect(lin.locator(".assignee-workload-stats")).to_contain_text("2 项近期到期")
             await expect(zhou.locator(".assignee-workload-stats")).to_contain_text("2 项未完成")
             await expect(zhou.locator(".assignee-workload-stats")).to_contain_text("2 项近期到期")
+            await expect(zhou.locator(".assignee-workload-overdue-count")).to_contain_text(
+                "其中 1 项已逾期"
+            )
             await expect(zhou.locator(".assignee-workload-task-link").filter(has_text=task_titles[0])).to_have_count(1)
 
             await zhou.locator(".assignee-workload-task-link").filter(has_text=task_titles[0]).click()
