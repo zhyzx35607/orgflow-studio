@@ -133,6 +133,28 @@ def test_project_task_dependencies_persist_and_reject_cycles(tmp_path: Path) -> 
         )
         assert linked.status_code == 200
 
+        # The API returns the persisted dependency graph and current status in
+        # the same shape used by the task list, so clients can recompute readiness.
+        listed = {
+            task["id"]: task
+            for task in client.get("/api/workspaces/ws_nebula/tasks").json()
+        }
+        assert listed[second["id"]]["dependsOnTaskIds"] == [first["id"]]
+        assert listed[first["id"]]["status"] == "open"
+
+        completed = client.patch(
+            f"/api/workspaces/ws_nebula/tasks/{first['id']}",
+            json={"actorId": "mem_xu", "status": "completed"},
+        )
+        assert completed.status_code == 200
+        assert completed.json()["status"] == "completed"
+        after_completion = {
+            task["id"]: task
+            for task in client.get("/api/workspaces/ws_nebula/tasks").json()
+        }
+        assert after_completion[second["id"]]["dependsOnTaskIds"] == [first["id"]]
+        assert after_completion[first["id"]]["status"] == "completed"
+
         cycle = client.patch(
             f"/api/workspaces/ws_nebula/tasks/{first['id']}",
             json={"actorId": "mem_lin", "dependsOnTaskIds": [third["id"]]},
