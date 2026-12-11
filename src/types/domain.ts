@@ -330,6 +330,8 @@ export interface ProjectTask {
   endDate?: string | null;
   checklistItems?: string[];
   taskOrder?: number;
+  groupName?: string | null;
+  groupId?: string | null;
   dependsOnTaskIds: string[];
   createdAt: string;
   updatedAt: string;
@@ -346,6 +348,9 @@ export interface ProjectChecklistTemplateTask {
   dueDateOffsetDays: number | null;
   dueDate?: string;
   taskOrder: number;
+  groupName?: string | null;
+  groupId?: string | null;
+  dependsOnTaskIds?: string[];
 }
 
 export interface ProjectChecklistTemplate {
@@ -367,7 +372,14 @@ export interface ProjectChecklistTemplatePreview {
 
 export type ProjectChecklistTemplateDraftTask = Pick<
   ProjectChecklistTemplateTask,
-  'title' | 'sourcePassage' | 'checklistItems' | 'assigneeId' | 'dueDateOffsetDays'
+  | 'title'
+  | 'sourcePassage'
+  | 'checklistItems'
+  | 'assigneeId'
+  | 'dueDateOffsetDays'
+  | 'groupName'
+  | 'groupId'
+  | 'dependsOnTaskIds'
 > & { id?: string; taskOrder?: number };
 
 export interface ProjectTaskEdits {

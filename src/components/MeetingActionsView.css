@@ -23,6 +23,22 @@
   color: #a43a30;
 }
 
+.meeting-task-edit-dependencies {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--surface-muted, #f7f8fa);
+}
+
+.meeting-task-edit-dependency {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .save-task-template {
   display: contents;
 }

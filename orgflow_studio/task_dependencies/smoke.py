@@ -145,6 +145,28 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
                 "aria-pressed", "true",
             )
 
+            # Remove the prerequisite from the task editor, verify it becomes
+            # startable, then restore the chain for the remaining checks.
+            await reloaded_first.get_by_role("button", name="编辑任务").click()
+            first_editor = reloaded_first.locator(".meeting-task-edit")
+            await first_editor.get_by_role(
+                "button", name=f"移除前置任务 {titles[1]}",
+            ).click()
+            await first_editor.get_by_role("button", name="保存任务").click()
+            await first_editor.wait_for(state="detached")
+            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text("可开始")
+            stored = {task["id"]: task for task in api_request(api_url, f"/workspaces/{WORKSPACE_ID}/tasks")}
+            if stored[task_ids[0]]["dependsOnTaskIds"]:
+                raise RuntimeError("移除前置任务后，后端仍保留依赖关系。")
+
+            reloaded_first = await save_dependencies(titles[0], [task_ids[1]])
+            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text(
+                "阻塞中，等待前置任务",
+            )
+            stored = {task["id"]: task for task in api_request(api_url, f"/workspaces/{WORKSPACE_ID}/tasks")}
+            if stored[task_ids[0]]["dependsOnTaskIds"] != [task_ids[1]]:
+                raise RuntimeError("重新添加前置任务后，后端没有恢复依赖关系。")
+
             list_predecessor_link = reloaded_first.get_by_role(
                 "button", name=f"{titles[1]} · 未完成",
             )
@@ -208,7 +230,7 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
             await context.close()
             await browser.close()
 
-    print("实测通过：项目任务列表与日历均显示阻塞状态，两个视图中的前置任务入口均可打开任务；完成前置任务后，列表状态变为可开始，日历排期条的阻塞样式、文字和标记均消失。")
+    print("实测通过：编辑器可移除并恢复前置关系；项目任务列表与日历均显示阻塞状态，前置任务入口可打开任务；完成前置任务后，列表变为可开始，日历阻塞样式、文字和标记均消失。")
 
 
 def main() -> int:

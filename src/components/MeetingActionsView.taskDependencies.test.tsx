@@ -71,4 +71,13 @@ it('saves an edited prerequisite and updates its task row readiness immediately'
   await expect(defaultGateway.listProjectTasks('ws_nebula')).resolves.toEqual(
     expect.arrayContaining([expect.objectContaining({ id: followUp.id, dependsOnTaskIds: [prerequisite.id] })]),
   );
+
+  fireEvent.click(within(row).getByRole('button', { name: '编辑任务' }));
+  fireEvent.click(within(row).getByRole('button', { name: `移除前置任务 ${prerequisite.title}` }));
+  fireEvent.click(within(row).getByRole('button', { name: '保存任务' }));
+  await waitFor(() => expect(readiness.textContent).toBe('可开始'));
+  expect(row.textContent).toContain('前置任务：无');
+  await expect(defaultGateway.listProjectTasks('ws_nebula')).resolves.toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: followUp.id, dependsOnTaskIds: [] })]),
+  );
 }, 30_000);

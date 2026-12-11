@@ -933,6 +933,21 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                   </select>
                   <small>按住 Ctrl 或 Command 可选择多个任务；所有前置任务完成后，此任务即可开始。</small>
                 </label>
+                {!!taskEditDependencyIds.length && <div className="meeting-task-edit-dependencies" aria-label="已选前置任务">
+                  <strong>已选前置任务</strong>
+                  {taskEditDependencyIds.map((dependencyId) => {
+                    const predecessor = eligiblePredecessors.find((candidate) => candidate.id === dependencyId);
+                    if (!predecessor) return null;
+                    return <div className="meeting-task-edit-dependency" key={dependencyId}>
+                      <span>{predecessor.title} · {predecessor.status === 'completed' ? '已完成' : '未完成'}</span>
+                      <button type="button" className="btn btn-outline"
+                        aria-label={`移除前置任务 ${predecessor.title}`}
+                        onClick={() => setTaskEditDependencyIds((current) => current.filter((id) => id !== dependencyId))}>
+                        移除
+                      </button>
+                    </div>;
+                  })}
+                </div>}
                 <button type="submit" className="btn btn-primary" disabled={!taskEditTitle.trim() || !taskEditAssigneeId || savingTask}>
                   {savingTask ? '正在保存…' : '保存任务'}
                 </button>

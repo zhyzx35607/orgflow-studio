@@ -69,13 +69,6 @@ function addDateOffset(date: string, offsetDays: number | null): string {
   return new Date(Date.UTC(year, month - 1, day + offsetDays)).toISOString().slice(0, 10);
 }
 
-function differenceInDays(startDate: string, endDate: string): number | null {
-  if (!endDate) return null;
-  const start = Date.parse(`${startDate}T00:00:00.000Z`);
-  const end = Date.parse(`${endDate}T00:00:00.000Z`);
-  return Math.round((end - start) / 86_400_000);
-}
-
 function loadProjectChecklistTemplates(): ProjectChecklistTemplateStore {
   try {
     const raw = localStorage.getItem(PROJECT_CHECKLIST_TEMPLATE_STORAGE_KEY);
