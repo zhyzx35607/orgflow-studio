@@ -87,15 +87,26 @@ def project_task_row(page: Any, title: str) -> Any:
 
 
 async def wait_for_template_preview(page: Any) -> None:
-    descriptions = page.locator(".project-template-task-description").filter(
-        has_text=SOURCE_PASSAGE
-    )
-    await descriptions.nth(3).wait_for()
-    if await descriptions.count() != 4:
-        raise RuntimeError("模板预览没有准确显示四项任务说明。")
-    checklist = page.locator(".project-template-checklist li")
-    for item in SOURCE_CHECKLIST + SECOND_SOURCE_CHECKLIST + THIRD_SOURCE_CHECKLIST + FOURTH_SOURCE_CHECKLIST:
-        await checklist.filter(has_text=item).wait_for()
+    preview_tasks = page.locator(".project-template-task")
+    await preview_tasks.nth(3).wait_for(state="visible")
+    if await preview_tasks.count() != 4:
+        raise RuntimeError("模板预览没有准确显示四项任务。")
+
+    expected_tasks = [
+        (SOURCE_TASK_TITLE, SOURCE_CHECKLIST),
+        (SECOND_SOURCE_TASK_TITLE, SECOND_SOURCE_CHECKLIST),
+        (THIRD_SOURCE_TASK_TITLE, THIRD_SOURCE_CHECKLIST),
+        (FOURTH_SOURCE_TASK_TITLE, FOURTH_SOURCE_CHECKLIST),
+    ]
+    for index, (title, checklist_items) in enumerate(expected_tasks, start=1):
+        task = preview_tasks.nth(index - 1)
+        if await task.get_by_label(f"任务名称 {index}").input_value() != title:
+            raise RuntimeError(f"模板预览第 {index} 项任务标题不正确。")
+        if await task.get_by_label(f"任务说明 {index}").input_value() != SOURCE_PASSAGE:
+            raise RuntimeError(f"模板预览第 {index} 项任务说明不正确。")
+        checklist = await task.get_by_label(f"检查项 {index}").input_value()
+        if checklist.splitlines() != checklist_items:
+            raise RuntimeError(f"模板预览第 {index} 项检查项不正确。")
 
 
 def prepare_demo_project_with_four_tasks(api_base: str) -> list[dict[str, Any]]:
@@ -238,7 +249,7 @@ async def edit_template_in_browser(
     await page.get_by_role("button", name="套用模板").click()
     template_select = page.get_by_label("清单模板")
     await template_select.select_option(template_id)
-    await page.locator(".project-template-task-description").first.wait_for()
+    await wait_for_template_preview(page)
     await page.get_by_role("button", name="管理模板").click()
     await page.get_by_label("模板任务名称 1").wait_for()
 
@@ -288,9 +299,9 @@ async def open_and_edit_generated_task(
     row = project_task_row(page, original_title)
     await row.wait_for()
     await row.get_by_role("link", name=original_title, exact=True).click()
-    await page.get_by_text(SOURCE_PASSAGE, exact=True).wait_for()
+    await row.get_by_text(SOURCE_PASSAGE, exact=True).wait_for()
     for item in SOURCE_CHECKLIST:
-        await page.get_by_text(item, exact=True).wait_for()
+        await row.get_by_text(item, exact=True).wait_for()
     await row.get_by_role("button", name="编辑任务").click()
     await page.get_by_label("任务名称").fill(edited_title)
     await page.get_by_label("任务负责人").select_option("mem_zhou")
@@ -582,7 +593,7 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
                 or actual_tasks[0]["title"] != edited_task_title
                 or actual_tasks[0]["sourcePassage"] != "模板生成后的任务说明独立修改。"
                 or actual_tasks[0]["checklistItems"] != ["已核对上线范围", "已确认回退安排"]
-                or actual_tasks[0]["status"] != "done"
+                or actual_tasks[0]["status"] != "completed"
             ):
                 raise RuntimeError(f"模板生成后的普通任务编辑没有完整保存：{actual_tasks!r}")
 
