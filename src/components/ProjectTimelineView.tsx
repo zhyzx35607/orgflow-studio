@@ -229,7 +229,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
       ? daysBetween(draggedTask.startDate, draggedTask.endDate)
       : 0;
     const endDate = addDays(date, duration);
-    setSelectedTaskId(draggedTask.id);
+    openTask(draggedTask);
     setDraftStartDate(date);
     setDraftEndDate(endDate);
     void saveSchedule(draggedTask, date, endDate, `“${draggedTask.title}”已调整至 ${date}。`);

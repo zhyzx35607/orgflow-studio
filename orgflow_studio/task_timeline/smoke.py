@@ -247,12 +247,15 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
         raise RuntimeError("按负责人筛选没有只显示周牧野负责的任务。")
     await page.get_by_label("按负责人筛选").select_option("all")
 
-    # 先用详情表单安排一条任务，这会在时间线上生成可拖动的任务条。
+    # 将未排期任务拖入日历，并验证打开的详情继续保留截止日期草稿。
     first_unscheduled = unscheduled.filter(has_text=task_titles[0])
-    await first_unscheduled.click()
-    detail = page.get_by_role("region", name="任务详情")
     first_start = (week_start + timedelta(days=1)).isoformat()
     first_end = (week_start + timedelta(days=2)).isoformat()
+    await first_unscheduled.drag_to(page.get_by_label(f"{first_start} 排期放置区").first, steps=8)
+    detail = page.get_by_role("region", name="任务详情")
+    if await detail.get_by_label("任务截止日期").input_value() != task_due_dates[0]:
+        raise RuntimeError("从未排期列表拖入日历后，任务详情没有保留截止日期。")
+    await page.get_by_role("status").filter(has_text=f"已调整至 {first_start}").wait_for()
     await detail.get_by_label("排期开始日期").fill(first_start)
     await detail.get_by_label("排期结束日期").fill(first_end)
     await detail.get_by_role("button", name="保存任务").click()

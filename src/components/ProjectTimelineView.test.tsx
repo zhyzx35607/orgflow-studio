@@ -59,6 +59,8 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
   };
   fireEvent.drop(screen.getByLabelText(`${today} 排期放置区`), { dataTransfer });
   const taskBar = await screen.findByRole('button', { name: new RegExp(`待排期任务，周牧野，截止 ${dueDate}，排期 ${today}`) });
+  expect(screen.getByLabelText('任务截止日期')).toHaveProperty('value', dueDate);
+  expect(screen.getByLabelText('详情前置任务')).toBeTruthy();
   fireEvent.click(taskBar);
   fireEvent.change(screen.getByLabelText('排期结束日期'), { target: { value: addDays(today, 2) } });
   fireEvent.click(screen.getByRole('button', { name: '保存任务' }));
