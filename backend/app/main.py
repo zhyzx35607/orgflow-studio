@@ -156,6 +156,7 @@ class UpdateProjectTaskSchedulePayload(BaseModel):
     sourcePassage: str | None = None
     checklistItems: list[str] | None = None
     dependsOnTaskIds: list[str] | None = None
+    groupName: str | None = None
     startDate: date | None = None
     endDate: date | None = None
 
@@ -183,6 +184,8 @@ class ProjectChecklistTemplateTaskEditPayload(BaseModel):
     checklistItems: list[str] | None = None
     assigneeId: str
     dueDateOffsetDays: int | None = None
+    groupName: str | None = None
+    dependsOnTaskIds: list[str] | None = None
 
 
 class ProjectChecklistTemplateTaskPayload(BaseModel):
@@ -193,6 +196,8 @@ class ProjectChecklistTemplateTaskPayload(BaseModel):
     assigneeId: str = Field(min_length=1)
     dueDateOffsetDays: int | None = None
     taskOrder: int = Field(ge=1)
+    groupName: str | None = None
+    dependsOnTaskIds: list[str] | None = None
 
 
 class UpdateProjectChecklistTemplatePayload(BaseModel):
@@ -300,6 +305,7 @@ def project_task_from_row(row: sqlite3.Row) -> dict[str, Any]:
         "sourcePassage": row["source_passage"],
         "checklistItems": normalize_checklist_items(json.loads(row["checklist_items_json"] or "[]")),
         "dependsOnTaskIds": json.loads(row["dependency_ids_json"] or "[]"),
+        "groupName": row["group_name"] or "",
         "taskOrder": row["task_order"],
         "status": row["status"],
         "createdAt": row["created_at"],
@@ -324,6 +330,8 @@ def project_checklist_template_from_row(
             "assigneeName": task.get("assigneeName", ""),
             "dueDateOffsetDays": task.get("dueDateOffsetDays"),
             "taskOrder": task.get("taskOrder", index),
+            "groupName": task.get("groupName", ""),
+            "dependsOnTaskIds": task.get("dependsOnTaskIds", []),
         })
     return {
         "id": row["id"],
@@ -366,8 +374,8 @@ def checklist_template_tasks_for_selection(
         assignee = db.execute(
             "SELECT id, name FROM members WHERE id = ? AND workspace_id = ?",
             (draft.assigneeId, ws_id),
-        ).fetchone()
-        if not assignee:
+        ).fetchone() if draft.assigneeId else None
+        if draft.assigneeId and not assignee:
             raise HTTPException(status_code=422, detail="负责人必须属于当前工作空间。")
         due_date = date_from_offset(project_start_date, draft.dueDateOffsetDays)
         prepared.append({
@@ -383,9 +391,18 @@ def checklist_template_tasks_for_selection(
                 if draft.checklistItems is not None
                 else original.get("checklistItems")
             ),
-            "assigneeId": assignee["id"],
-            "assigneeName": assignee["name"],
+            "assigneeId": assignee["id"] if assignee else "",
+            "assigneeName": assignee["name"] if assignee else "",
             "dueDateOffsetDays": draft.dueDateOffsetDays,
+            "groupName": draft.groupName if draft.groupName is not None else original.get("groupName", ""),
+            "dependsOnTaskIds": [
+                dependency_id for dependency_id in (
+                    draft.dependsOnTaskIds
+                    if draft.dependsOnTaskIds is not None
+                    else original.get("dependsOnTaskIds", [])
+                )
+                if dependency_id in requested_ids and dependency_id != draft.id
+            ],
             "dueDate": due_date.isoformat() if due_date else "",
         })
     return sorted(prepared, key=lambda task: task["taskOrder"])
@@ -1406,9 +1423,12 @@ def create_app(db_path: str | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail="所选任务必须全部属于来源项目。")
         project_start = date.fromisoformat(project["meeting_date"])
         selected_tasks = [{
+            "id": row["id"],
             "title": row["title"],
             "sourcePassage": row["source_passage"],
             "checklistItems": json.loads(row["checklist_items_json"] or "[]"),
+            "groupName": row["group_name"] or "",
+            "dependsOnTaskIds": json.loads(row["dependency_ids_json"] or "[]"),
             "assigneeId": row["assignee_id"],
             "assigneeName": row["assignee_name"],
             "dueDate": row["due_date"],
@@ -1499,6 +1519,12 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 "assigneeName": assignee["name"],
                 "dueDateOffsetDays": draft.dueDateOffsetDays,
                 "taskOrder": draft.taskOrder,
+                "groupName": draft.groupName if draft.groupName is not None else existing_by_id[draft.id].get("groupName", ""),
+                "dependsOnTaskIds": (
+                    draft.dependsOnTaskIds
+                    if draft.dependsOnTaskIds is not None
+                    else existing_by_id[draft.id].get("dependsOnTaskIds", [])
+                ),
             })
         for index, task in enumerate(sorted(edited_tasks, key=lambda item: item["taskOrder"]), start=1):
             task["taskOrder"] = index
@@ -1699,20 +1725,30 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 """,
                 (ws_id, body.projectId),
             ).fetchone()[0]
+            created_id_by_template_id = {
+                task["id"]: f"task_{uuid.uuid4().hex[:12]}"
+                for task in tasks
+            }
             for task_index, task in enumerate(tasks, start=1):
-                task_id = f"task_{uuid.uuid4().hex[:12]}"
+                task_id = created_id_by_template_id[task["id"]]
+                dependency_ids = [
+                    created_id_by_template_id[dependency_id]
+                    for dependency_id in task["dependsOnTaskIds"]
+                    if dependency_id in created_id_by_template_id
+                ]
                 db.execute(
                     """
                     INSERT INTO project_tasks
                         (id, workspace_id, meeting_id, title, assignee_id, assignee_name,
                          due_date, start_date, end_date, source_passage, checklist_items_json,
-                         task_order, status, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, 'open', ?, ?)
+                         dependency_ids_json, group_name, task_order, status, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, 'open', ?, ?)
                     """,
                     (
                         task_id, ws_id, body.projectId, task["title"], task["assigneeId"],
                         task["assigneeName"], task["dueDate"] or None, task["sourcePassage"],
                         json.dumps(task["checklistItems"], ensure_ascii=False),
+                        json.dumps(dependency_ids, ensure_ascii=False), task["groupName"],
                         current_order + task_index, now, now,
                     ),
                 )
@@ -2047,6 +2083,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         assignee_name = task["assignee_name"]
         status = task["status"]
         source_passage = task["source_passage"]
+        group_name = task["group_name"] or ""
         checklist_items = normalize_checklist_items(json.loads(task["checklist_items_json"] or "[]"))
         dependency_ids = json.loads(task["dependency_ids_json"] or "[]")
         if "title" in provided:
@@ -2065,6 +2102,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
             status = body.status
         if "sourcePassage" in provided:
             source_passage = body.sourcePassage or ""
+        if "groupName" in provided:
+            group_name = body.groupName or ""
         if "checklistItems" in provided:
             checklist_items = normalize_checklist_items(body.checklistItems)
         if "dependsOnTaskIds" in provided:
@@ -2113,13 +2152,13 @@ def create_app(db_path: str | None = None) -> FastAPI:
             """
             UPDATE project_tasks
             SET title = ?, assignee_id = ?, assignee_name = ?, due_date = ?, status = ?, source_passage = ?,
-                checklist_items_json = ?, dependency_ids_json = ?, start_date = ?, end_date = ?, updated_at = ?
+                checklist_items_json = ?, dependency_ids_json = ?, group_name = ?, start_date = ?, end_date = ?, updated_at = ?
             WHERE workspace_id = ? AND id = ?
             """,
             (
                 title, assignee_id, assignee_name, due_date, status, source_passage,
                 json.dumps(checklist_items, ensure_ascii=False),
-                json.dumps(dependency_ids, ensure_ascii=False), start_date, end_date,
+                json.dumps(dependency_ids, ensure_ascii=False), group_name, start_date, end_date,
                 utc_now_iso(),
                 ws_id,
                 task_id,

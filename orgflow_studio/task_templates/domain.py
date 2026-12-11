@@ -25,11 +25,16 @@ def snapshot_selected_tasks(
         enumerate(tasks),
         key=lambda pair: (pair[1].get("taskOrder", pair[0] + 1), pair[0]),
     )
+    template_id_by_source_id = {
+        task["id"]: f"task_{index}"
+        for index, (_, task) in enumerate(ordered, start=1)
+        if task.get("id")
+    }
     snapshot = []
     for index, (_, task) in enumerate(ordered, start=1):
         due_value = task.get("dueDate")
         due_date = date.fromisoformat(due_value) if isinstance(due_value, str) and due_value else due_value
-        snapshot.append({
+        reusable = {
             "id": f"task_{index}",
             "title": task["title"],
             "sourcePassage": task.get("sourcePassage", ""),
@@ -38,5 +43,16 @@ def snapshot_selected_tasks(
             "assigneeName": task.get("assigneeName", ""),
             "dueDateOffsetDays": relative_day_offset(project_start, due_date),
             "taskOrder": index,
-        })
+        }
+        if "groupName" in task:
+            reusable["groupName"] = task.get("groupName") or ""
+        if "dependsOnTaskIds" in task:
+            dependencies = [
+                template_id_by_source_id[dependency_id]
+                for dependency_id in task.get("dependsOnTaskIds", [])
+                if dependency_id in template_id_by_source_id
+            ]
+            if dependencies:
+                reusable["dependsOnTaskIds"] = dependencies
+        snapshot.append(reusable)
     return snapshot

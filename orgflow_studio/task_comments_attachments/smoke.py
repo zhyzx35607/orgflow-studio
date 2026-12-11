@@ -7,6 +7,7 @@ import asyncio
 import os
 import re
 import shutil
+import signal
 import sys
 import tempfile
 import time
@@ -156,7 +157,11 @@ async def run_browser_flow(
             if [next(text for text in comment_texts if expected in text) for expected in expected_comment_order] != comment_texts:
                 raise RuntimeError("评论没有按时间从早到晚显示。")
 
-            first_comment_container = first_comment
+            # The comment text changes while editing, so keep a position-based
+            # locator for the same list item after the content-based assertion
+            # above.  Reusing ``first_comment`` would make Playwright reapply
+            # its old-text filter and lose the row as soon as the edit starts.
+            first_comment_container = discussion.locator(".task-comment").nth(1)
             await first_comment_container.get_by_role("button", name="编辑评论", exact=True).click()
             edit_box = first_comment_container.get_by_label("编辑评论内容")
             await edit_box.fill("请确认交付范围、验收口径和负责人。")
@@ -372,9 +377,14 @@ def run_smoke() -> int:
                 env=web_env,
                 stdout=log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=(os.name == "posix"),
             )
         frontend_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(frontend_url, web_process, web_log)
+        # Vite can serve its shell before the API proxy has accepted requests.
+        # Confirm the proxy reaches this run's FastAPI before Chromium's startup
+        # probe, so it cannot fall back to the offline gateway during startup.
+        wait_for_server(f"{frontend_url}/api/health", web_process, web_log)
 
         first_file_name = "验收清单.txt"
         first_file_content = f"项目：{project_title}\n日期：{today}\n".encode()
@@ -409,7 +419,15 @@ def run_smoke() -> int:
                 print(log_path.read_text(errors="replace"), file=sys.stderr)
         return 1
     finally:
-        stop(web_process)
+        if web_process is not None and web_process.poll() is None and os.name == "posix":
+            try:
+                os.killpg(web_process.pid, signal.SIGTERM)
+                web_process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(web_process.pid, signal.SIGKILL)
+                web_process.wait(timeout=5)
+        else:
+            stop(web_process)
         stop(api_process)
         shutil.rmtree(run_dir, ignore_errors=True)
 

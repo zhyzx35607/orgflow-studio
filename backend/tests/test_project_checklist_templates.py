@@ -60,6 +60,8 @@ def test_template_save_preview_apply_edit_and_restart(tmp_path: Path) -> None:
             "assigneeName": "周牧野",
             "dueDateOffsetDays": 8,
             "taskOrder": 1,
+            "groupName": "",
+            "dependsOnTaskIds": [],
         }]
 
         changed_source = client.patch(
