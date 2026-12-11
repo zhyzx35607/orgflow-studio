@@ -384,8 +384,8 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
                     <span>{task.dueDateOffsetDays === null ? '无截止日期' : `天 · ${addDays(projectStartDate, task.dueDateOffsetDays)}`}</span>
                   </div>
                 </label>
-                {task.sourcePassage && <p className="project-template-task-description"><strong>任务说明</strong>{task.sourcePassage}</p>}
-                {task.checklistItems.length > 0 && <div className="project-template-checklist"><strong>检查项</strong><ul>{task.checklistItems.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ul></div>}
+                <label>任务说明<textarea aria-label={`任务说明 ${index + 1}`} value={task.sourcePassage} onChange={(event) => updateTask(index, { sourcePassage: event.target.value })} rows={3} /></label>
+                <label>检查项<textarea aria-label={`检查项 ${index + 1}`} value={task.checklistItems.join('\n')} onChange={(event) => updateTask(index, { checklistItems: event.target.value.split('\n').map((item) => item.trim()).filter(Boolean) })} rows={3} placeholder="每行一项" /></label>
               </article>)}
             </div>
             {projectId ? <button type="button" className="btn btn-primary" onClick={() => void handleApply()} disabled={!canApply || applying || loadingPreview}>

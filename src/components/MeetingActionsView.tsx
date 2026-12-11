@@ -5,6 +5,7 @@ import { defaultGateway } from '../services/gateway';
 import { Meeting, MeetingActionSuggestion, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { TaskTimeEntryPanel } from './TaskTimeEntryPanel';
 import { ProjectChecklistTemplateSelection, ProjectTemplatePicker } from './ProjectTemplatePicker';
+import { SaveTaskAsTemplateButton } from './SaveTaskAsTemplateButton';
 import './MeetingActionsView.css';
 
 interface TimeEntryInput {
@@ -488,6 +489,19 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     }
   };
 
+  const saveTaskAsTemplate = async (task: ProjectTask, name: string) => {
+    const saved = await defaultGateway.saveProjectChecklistTemplate(
+      workspaceId,
+      currentActor.id,
+      name,
+      task.meetingId,
+      [task.id],
+    );
+    setTemplateRevision((revision) => revision + 1);
+    setNotice(`模板“${saved.name}”已保存。`);
+    setError('');
+  };
+
   const startTaskEdit = (task: ProjectTask) => {
     setEditingTaskId(task.id);
     setTaskEditTitle(task.title);
@@ -850,6 +864,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                 {!!task.checklistItems?.length && <div className="meeting-task-checklist"><strong>检查项</strong><ul>{task.checklistItems.map((item, index) => <li key={`${task.id}-check-${index}`}>{item}</li>)}</ul></div>}
               </div>
               <div className="meeting-task-actions">
+                <SaveTaskAsTemplateButton task={task} onSave={saveTaskAsTemplate} />
                 <button type="button" className="btn btn-outline" aria-expanded={editingTaskId === task.id}
                   onClick={() => editingTaskId === task.id ? setEditingTaskId('') : startTaskEdit(task)}>
                   {editingTaskId === task.id ? '取消编辑' : '编辑任务'}

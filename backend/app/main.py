@@ -25,7 +25,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from orgflow_studio.project_task_templates import date_from_offset
+from orgflow_studio.task_templates import date_from_offset
 
 from .database import connect_db, init_schema_and_seed, persist_ticket_with_audits
 from .expression_engine import (
@@ -160,6 +160,8 @@ class SaveProjectChecklistTemplatePayload(BaseModel):
 class ProjectChecklistTemplateTaskEditPayload(BaseModel):
     id: str
     title: str = Field(min_length=1)
+    sourcePassage: str | None = None
+    checklistItems: list[str] | None = None
     assigneeId: str
     dueDateOffsetDays: int | None = None
 
@@ -352,6 +354,16 @@ def checklist_template_tasks_for_selection(
         prepared.append({
             **original,
             "title": title,
+            "sourcePassage": (
+                draft.sourcePassage
+                if draft.sourcePassage is not None
+                else original.get("sourcePassage", "")
+            ),
+            "checklistItems": normalize_checklist_items(
+                draft.checklistItems
+                if draft.checklistItems is not None
+                else original.get("checklistItems")
+            ),
             "assigneeId": assignee["id"],
             "assigneeName": assignee["name"],
             "dueDateOffsetDays": draft.dueDateOffsetDays,

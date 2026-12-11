@@ -87,6 +87,8 @@ def test_template_save_preview_apply_edit_and_restart(tmp_path: Path) -> None:
         edited_task = {
             "id": "task_1",
             "title": "调整后的上线检查",
+            "sourcePassage": "新的项目说明。",
+            "checklistItems": [" 复核最终交付 ", "", "确认回滚方案"],
             "assigneeId": "mem_lin",
             "dueDateOffsetDays": 3,
         }
@@ -105,8 +107,8 @@ def test_template_save_preview_apply_edit_and_restart(tmp_path: Path) -> None:
             "调整后的上线检查", "mem_lin", "林知夏"
         )
         assert draft["dueDate"] == "2026-12-23"
-        assert draft["sourcePassage"] == "周牧野将在 2026-12-11 前确认上线清单。"
-        assert draft["checklistItems"] == ["确认上线范围和负责人", "核对验收条件与回退安排"]
+        assert draft["sourcePassage"] == "新的项目说明。"
+        assert draft["checklistItems"] == ["复核最终交付", "确认回滚方案"]
 
         applied = client.post(
             f"/api/workspaces/ws_nebula/project-checklist-templates/{template_id}/apply",
@@ -117,7 +119,8 @@ def test_template_save_preview_apply_edit_and_restart(tmp_path: Path) -> None:
         assert created["status"] == "open"
         assert created["dueDate"] == "2026-12-23"
         assert created["meetingId"] == project_id
-        assert created["checklistItems"] == template["tasks"][0]["checklistItems"]
+        assert created["sourcePassage"] == "新的项目说明。"
+        assert created["checklistItems"] == ["复核最终交付", "确认回滚方案"]
 
         edited = client.patch(
             f"/api/workspaces/ws_nebula/tasks/{created['id']}",

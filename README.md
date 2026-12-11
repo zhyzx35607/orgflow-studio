@@ -22,6 +22,7 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 - **成员周负载**：按周一至周日查看项目成员的任务负载、本周截止任务和逾期数量，并单独列出所选项目范围内全部未分配的未完成任务；可打开任务详情调整负责人或截止日期，保存后立即查看最新统计。
 - **个人今日清单**：从顶栏集中查看当前成员在多个项目中的逾期、今日和未来 14 天内到期任务，可直接完成任务、调整截止日期，或打开所属项目任务。
 - **项目任务清单模板**：从现有项目勾选任务保存模板，保留说明、检查项与顺序，不复制完成状态或讨论记录；新建项目时或已有项目的任务页均可预览并套用模板，调整任务名称、负责人映射和相对截止日期后一次生成普通项目任务。
+- **单项任务模板**可从真实任务保存可复用字段，在其他项目的任务创建流程中预览、编辑并套用。模板按组织空间管理，生成任务的项目状态独立维护。
 - **项目任务前置关系**：在任务详情中指定一个或多个前置任务；项目任务列表展示依赖与可开始状态，并可切换到按依赖顺序排列的视图。
 
 ## 快速运行
@@ -191,6 +192,27 @@ PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python scripts/smoke_proj
 
 清单模板可独立使用，无需启用项目日历或工时模块。
 
+## 单项任务模板
+
+单项任务模板适用于跨项目重复使用同一类任务。在「会议纪要行动项」的「项目任务列表」中找到任务，选择「保存为模板」并填写模板名称。具备 `schema:edit` 权限的成员可保存模板。模板按当前组织空间保存，可在该空间的其他项目中复用。保存内容包括标题、任务说明、检查项、默认负责人，以及相对项目开始日的截止日期偏移；完成状态、实际用时、排期和前置关系不会带入模板。
+
+在另一项目的任务创建入口选择已有任务模板，预览并调整标题、说明、检查项、负责人和截止日期后创建任务。模板管理入口可用于编辑、复制和删除已有模板。生成后的任务与模板相互独立，之后可以像普通任务一样继续编辑。
+
+可使用真实浏览器验证从现有任务保存模板，再切换到另一个项目预览、编辑并创建任务：
+
+```bash
+export TMPDIR="$PWD/.tmp"
+mkdir -p "$TMPDIR"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+npm ci
+PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python scripts/smoke_task_templates.py
+```
+
+该流程使用临时 SQLite 数据库，通过 FastAPI、Vite 和 Chromium 操作真实应用。
+
 ## 项目任务前置关系
 
 在「项目任务列表」打开任务详情并编辑「前置任务」，选择同一项目中必须先完成的任务，再按原有任务保存流程保存。可以添加多个前置任务；任务不能依赖自身，关系也不能形成循环。任务详情会列出前置任务，点击名称可打开对应任务处理。项目列表会展示前置任务和当前状态：只要仍有前置任务未完成，就标记为「等待前置任务」；所有前置任务完成后会更新为「可开始」。没有前置任务的任务可直接开始。
@@ -231,7 +253,7 @@ ORGFLOW_URL=http://127.0.0.1:8000 python -m orgflow_studio.meeting_actions.smoke
 
 ## 自动化验证
 
-GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及项目日历、清单模板、任务前置关系、成员任务负载、成员周负载和个人今日清单等 Chromium 冒烟。主要检查命令如下：
+GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及项目日历、清单模板、单项任务模板、任务前置关系、成员任务负载、成员周负载和个人今日清单等 Chromium 冒烟。主要检查命令如下：
 
 ```bash
 npm ci
@@ -243,7 +265,7 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/task_dependencies orgflow_studio/assignee_workload orgflow_studio/project_checklist_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/task_dependencies orgflow_studio/assignee_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_task_templates.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
@@ -252,6 +274,7 @@ python -m orgflow_studio.team_directory.smoke
 python scripts/smoke-meeting-finder.py
 python -m orgflow_studio.time_entries.smoke
 python -m orgflow_studio.project_timeline.smoke
+python scripts/smoke_task_templates.py
 python -m orgflow_studio.task_dependencies.smoke
 python -m orgflow_studio.assignee_workload.smoke
 python -m orgflow_studio.weekly_workload.smoke

@@ -52,6 +52,7 @@
 .project-template-controls select,
 .project-template-task input,
 .project-template-task select,
+.project-template-task textarea,
 .project-template-name-editor input,
 .project-template-manage-task input,
 .project-template-manage-task textarea {
@@ -73,6 +74,7 @@
   background: var(--surface-muted, #f8fafc);
 }
 .project-template-manage-task textarea { resize: vertical; font: inherit; }
+.project-template-task textarea { width: 100%; min-width: 0; resize: vertical; font: inherit; }
 .project-template-manage-heading { display: flex; align-items: center; justify-content: space-between; color: var(--text-primary, #1e293b); }
 .project-template-manage-heading > div { display: flex; gap: 5px; }
 .project-template-icon-button {
