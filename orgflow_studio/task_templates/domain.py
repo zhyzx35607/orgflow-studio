@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
-from orgflow_studio.project_task_templates import date_from_offset, relative_day_offset
+from orgflow_studio.project_task_templates import relative_day_offset
 
 
 def normalize_checklist_items(value: Any) -> list[str]:

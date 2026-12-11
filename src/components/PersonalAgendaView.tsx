@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowUpRight, CalendarClock, Check, Circle } from 'lucide-react';
+import { addPersonalAgendaDays, getPersonalAgendaBuckets } from '../engine/personalAgenda';
 import { ProjectTask } from '../types/domain';
 import './PersonalAgendaView.css';
 
@@ -24,13 +25,6 @@ function localDateString(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function addDays(date: string, count: number): string {
-  const [year, month, day] = date.split('-').map(Number);
-  const result = new Date(year, month - 1, day);
-  result.setDate(result.getDate() + count);
-  return localDateString(result);
-}
-
 function formatDate(date: string): string {
   const [, month, day] = date.split('-').map(Number);
   return `${month}月${day}日`;
@@ -46,38 +40,33 @@ export const PersonalAgendaView: React.FC<PersonalAgendaViewProps> = ({
   onOpenProject,
 }) => {
   const today = localDateString(new Date());
-  const horizon = addDays(today, 14);
   const [newDueDates, setNewDueDates] = useState<Record<string, string>>({});
   const [savingTaskId, setSavingTaskId] = useState('');
   const [actionError, setActionError] = useState('');
 
   const sections = useMemo<AgendaSection[]>(() => {
-    const assigned = tasks
-      .filter((task) => task.assigneeId === currentActorId && task.status === 'open' && Boolean(task.dueDate))
-      .filter((task) => task.dueDate <= horizon)
-      .sort((left, right) => left.dueDate.localeCompare(right.dueDate)
-        || left.title.localeCompare(right.title, 'zh-CN'));
+    const buckets = getPersonalAgendaBuckets(tasks, currentActorId, today);
     return [
       {
         id: 'overdue',
         title: '逾期',
         description: '截止日期已过',
-        tasks: assigned.filter((task) => task.dueDate < today),
+        tasks: buckets.overdue,
       },
       {
         id: 'today',
         title: '今天',
         description: '今天需要处理',
-        tasks: assigned.filter((task) => task.dueDate === today),
+        tasks: buckets.today,
       },
       {
         id: 'upcoming',
         title: '即将到期',
         description: '未来 14 天内到期',
-        tasks: assigned.filter((task) => task.dueDate > today),
+        tasks: buckets.upcoming,
       },
     ];
-  }, [currentActorId, horizon, tasks, today]);
+  }, [currentActorId, tasks, today]);
 
   const runAction = async (task: ProjectTask, action: () => Promise<void>) => {
     setSavingTaskId(task.id);
@@ -92,7 +81,7 @@ export const PersonalAgendaView: React.FC<PersonalAgendaViewProps> = ({
   };
 
   const reschedule = (task: ProjectTask) => {
-    const dueDate = newDueDates[task.id] ?? addDays(today, 1);
+    const dueDate = newDueDates[task.id] ?? addPersonalAgendaDays(today, 1);
     if (!dueDate || dueDate === task.dueDate) return;
     void runAction(task, async () => {
       await onReschedule(task, dueDate);
@@ -131,7 +120,7 @@ export const PersonalAgendaView: React.FC<PersonalAgendaViewProps> = ({
           {section.tasks.length ? (
             <ul className="personal-agenda-task-list">
               {section.tasks.map((task) => {
-                const dateValue = newDueDates[task.id] ?? addDays(today, 1);
+                const dateValue = newDueDates[task.id] ?? addPersonalAgendaDays(today, 1);
                 const saving = savingTaskId === task.id;
                 return (
                   <li className="personal-agenda-task" key={task.id}>
