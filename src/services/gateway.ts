@@ -16,6 +16,8 @@ import {
   MeetingActionSuggestion,
   MeetingAction,
   ProjectTask,
+  TaskAttachment,
+  TaskComment,
   ProjectChecklistTemplate,
   ProjectChecklistTemplateDraftTask,
   ProjectChecklistTemplatePreview,
@@ -35,6 +37,7 @@ const MEETING_STORAGE_KEY = 'orgflow_studio_meeting_actions_v1';
 const LEAVE_STORAGE_KEY = 'orgflow_studio_leave_requests_v1';
 const TIME_ENTRY_STORAGE_KEY = 'orgflow_studio_time_entries_v1';
 const PROJECT_CHECKLIST_TEMPLATE_STORAGE_KEY = 'orgflow_studio_project_checklist_templates_v1';
+const TASK_DISCUSSION_STORAGE_KEY = 'orgflow_studio_task_discussion_v1';
 
 function isValidTimeEntryDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -61,6 +64,40 @@ interface MeetingStore {
 
 interface ProjectChecklistTemplateStore {
   items: ProjectChecklistTemplate[];
+}
+
+interface LocalTaskDiscussionStore {
+  comments: TaskComment[];
+  attachments: Array<TaskAttachment & { dataUrl: string }>;
+  readAt: Record<string, string>;
+}
+
+function loadTaskDiscussionStore(): LocalTaskDiscussionStore {
+  try {
+    const raw = localStorage.getItem(TASK_DISCUSSION_STORAGE_KEY);
+    if (raw) return JSON.parse(raw) as LocalTaskDiscussionStore;
+  } catch {
+    // Start with an empty discussion store if saved browser data is unavailable.
+  }
+  return { comments: [], attachments: [], readAt: {} };
+}
+
+function saveTaskDiscussionStore(store: LocalTaskDiscussionStore): void {
+  localStorage.setItem(TASK_DISCUSSION_STORAGE_KEY, JSON.stringify(store));
+}
+
+function taskReadKey(actorId: string, taskId: string): string {
+  return `${actorId}:${taskId}`;
+}
+
+function localTaskCounts(task: ProjectTask, actorId: string, store: LocalTaskDiscussionStore) {
+  const comments = store.comments.filter((comment) => comment.taskId === task.id);
+  const readAt = store.readAt[taskReadKey(actorId, task.id)] ?? '';
+  return {
+    commentCount: comments.length,
+    attachmentCount: store.attachments.filter((attachment) => attachment.taskId === task.id).length,
+    unreadCommentCount: comments.filter((comment) => comment.authorId !== actorId && comment.createdAt > readAt).length,
+  };
 }
 
 function addDateOffset(date: string, offsetDays: number | null): string {
@@ -567,15 +604,201 @@ export class OrgFlowGateway {
     return created;
   }
 
-  public async listProjectTasks(workspaceId: string): Promise<ProjectTask[]> {
+  public async listProjectTasks(workspaceId: string, actorId = ''): Promise<ProjectTask[]> {
     if (this.mode === 'fastapi') {
-      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks`);
+      const query = actorId ? `?actorId=${encodeURIComponent(actorId)}` : '';
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks${query}`);
       if (!response.ok) throw new Error('无法读取项目任务。');
       return (await response.json()) as ProjectTask[];
     }
+    const discussionStore = loadTaskDiscussionStore();
     return (loadMeetingStore().projectTasks ?? []).filter(
       (task) => task.workspaceId === workspaceId,
-    );
+    ).map((task) => ({
+      ...task,
+      ...localTaskCounts(task, actorId, discussionStore),
+    }));
+  }
+
+  public async listTaskComments(
+    workspaceId: string,
+    taskId: string,
+    actorId: string,
+  ): Promise<{ comments: TaskComment[]; unreadCount: number }> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks/${taskId}/comments?actorId=${encodeURIComponent(actorId)}`);
+      if (!response.ok) throw new Error('无法读取任务评论。');
+      return (await response.json()) as { comments: TaskComment[]; unreadCount: number };
+    }
+
+    const store = loadTaskDiscussionStore();
+    const comments = store.comments
+      .filter((comment) => comment.workspaceId === workspaceId && comment.taskId === taskId)
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
+    const readKey = taskReadKey(actorId, taskId);
+    const lastRead = store.readAt[readKey] ?? '';
+    const unreadCount = comments.filter((comment) => comment.authorId !== actorId && comment.createdAt > lastRead).length;
+    store.readAt[readKey] = new Date().toISOString();
+    saveTaskDiscussionStore(store);
+    return { comments, unreadCount };
+  }
+
+  public async createTaskComment(
+    workspaceId: string,
+    taskId: string,
+    actorId: string,
+    actorName: string,
+    content: string,
+  ): Promise<TaskComment> {
+    const cleanedContent = content.trim();
+    if (!cleanedContent) throw new Error('请填写评论内容。');
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks/${taskId}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, content: cleanedContent }),
+      });
+      if (!response.ok) throw new Error('发表评论失败。');
+      return (await response.json()) as TaskComment;
+    }
+
+    const taskExists = (await this.listProjectTasks(workspaceId)).some((task) => task.id === taskId);
+    if (!taskExists) throw new Error('找不到此项目任务。');
+    const store = loadTaskDiscussionStore();
+    const now = new Date().toISOString();
+    const comment: TaskComment = {
+      id: `comment_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      workspaceId, taskId, authorId: actorId, authorName: actorName, content: cleanedContent,
+      createdAt: now, updatedAt: now,
+    };
+    store.comments.push(comment);
+    saveTaskDiscussionStore(store);
+    return comment;
+  }
+
+  public async updateTaskComment(
+    workspaceId: string,
+    taskId: string,
+    commentId: string,
+    actorId: string,
+    content: string,
+  ): Promise<TaskComment> {
+    const cleanedContent = content.trim();
+    if (!cleanedContent) throw new Error('请填写评论内容。');
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks/${taskId}/comments/${commentId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId, content: cleanedContent }),
+      });
+      if (!response.ok) throw new Error('编辑评论失败。');
+      return (await response.json()) as TaskComment;
+    }
+
+    const store = loadTaskDiscussionStore();
+    const index = store.comments.findIndex((comment) => comment.id === commentId && comment.taskId === taskId && comment.workspaceId === workspaceId);
+    if (index < 0) throw new Error('找不到此评论。');
+    if (store.comments[index].authorId !== actorId) throw new Error('只能编辑自己发表的评论。');
+    const updated = { ...store.comments[index], content: cleanedContent, updatedAt: new Date().toISOString() };
+    store.comments[index] = updated;
+    saveTaskDiscussionStore(store);
+    return updated;
+  }
+
+  public async deleteTaskComment(workspaceId: string, taskId: string, commentId: string, actorId: string): Promise<void> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks/${taskId}/comments/${commentId}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorId }),
+      });
+      if (!response.ok) throw new Error('删除评论失败。');
+      return;
+    }
+
+    const store = loadTaskDiscussionStore();
+    const comment = store.comments.find((item) => item.id === commentId && item.taskId === taskId && item.workspaceId === workspaceId);
+    if (!comment) throw new Error('找不到此评论。');
+    if (comment.authorId !== actorId) throw new Error('只能删除自己发表的评论。');
+    store.comments = store.comments.filter((item) => item.id !== commentId);
+    saveTaskDiscussionStore(store);
+  }
+
+  public async listTaskAttachments(workspaceId: string, taskId: string): Promise<TaskAttachment[]> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks/${taskId}/attachments`);
+      if (!response.ok) throw new Error('无法读取任务附件。');
+      return (await response.json()) as TaskAttachment[];
+    }
+
+    return loadTaskDiscussionStore().attachments
+      .filter((attachment) => attachment.workspaceId === workspaceId && attachment.taskId === taskId)
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+      .map(({ dataUrl, ...attachment }) => ({ ...attachment, downloadUrl: dataUrl }));
+  }
+
+  public async uploadTaskAttachment(
+    workspaceId: string,
+    taskId: string,
+    uploaderId: string,
+    uploaderName: string,
+    file: File,
+  ): Promise<TaskAttachment> {
+    if (this.mode === 'fastapi') {
+      const formData = new FormData();
+      formData.set('file', file);
+      formData.set('uploaderId', uploaderId);
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks/${taskId}/attachments`, {
+        method: 'POST',
+        body: formData,
+      });
+      if (!response.ok) throw new Error('上传附件失败。');
+      return (await response.json()) as TaskAttachment;
+    }
+
+    const taskExists = (await this.listProjectTasks(workspaceId)).some((task) => task.id === taskId);
+    if (!taskExists) throw new Error('找不到此项目任务。');
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('无法读取附件文件。'));
+      reader.onerror = () => reject(new Error('无法读取附件文件。'));
+      reader.readAsDataURL(file);
+    });
+    const store = loadTaskDiscussionStore();
+    const attachment: TaskAttachment & { dataUrl: string } = {
+      id: `attachment_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      workspaceId,
+      taskId,
+      fileName: file.name,
+      contentType: file.type || 'application/octet-stream',
+      size: file.size,
+      uploaderId,
+      uploaderName,
+      createdAt: new Date().toISOString(),
+      downloadUrl: '',
+      dataUrl,
+    };
+    store.attachments.push(attachment);
+    saveTaskDiscussionStore(store);
+    const { dataUrl: savedDataUrl, ...result } = attachment;
+    return { ...result, downloadUrl: savedDataUrl };
+  }
+
+  public async deleteTaskAttachment(workspaceId: string, taskId: string, attachmentId: string, actorId: string): Promise<void> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks/${taskId}/attachments/${attachmentId}?uploaderId=${encodeURIComponent(actorId)}`, {
+        method: 'DELETE',
+      });
+      if (!response.ok) throw new Error('删除附件失败。');
+      return;
+    }
+
+    const store = loadTaskDiscussionStore();
+    const attachment = store.attachments.find((item) => item.id === attachmentId && item.taskId === taskId && item.workspaceId === workspaceId);
+    if (!attachment) throw new Error('找不到此附件。');
+    if (attachment.uploaderId !== actorId) throw new Error('只能删除自己上传的附件。');
+    store.attachments = store.attachments.filter((item) => item.id !== attachmentId);
+    saveTaskDiscussionStore(store);
   }
 
   public async listProjectChecklistTemplates(workspaceId: string): Promise<ProjectChecklistTemplate[]> {

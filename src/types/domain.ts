@@ -333,8 +333,35 @@ export interface ProjectTask {
   groupName?: string | null;
   groupId?: string | null;
   dependsOnTaskIds: string[];
+  commentCount?: number;
+  attachmentCount?: number;
+  unreadCommentCount?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TaskComment {
+  id: string;
+  workspaceId: string;
+  taskId: string;
+  authorId: string;
+  authorName: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskAttachment {
+  id: string;
+  workspaceId: string;
+  taskId: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+  uploaderId: string;
+  uploaderName: string;
+  createdAt: string;
+  downloadUrl: string;
 }
 
 export interface ProjectChecklistTemplateTask {

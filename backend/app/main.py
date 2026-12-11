@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import mimetypes
 import os
 import re
 import sqlite3
@@ -17,9 +18,10 @@ import uuid
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import quote
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
@@ -44,6 +46,14 @@ from .project_checklist_templates import (
     snapshot_selected_tasks,
 )
 from .studio_tools import audit_snapshot, schema_diff
+from .task_comments_attachments import (
+    ATTACHMENT_EXTENSIONS,
+    MAX_ATTACHMENT_SIZE,
+    attachment_from_row,
+    comment_from_row,
+    init_task_comments_schema,
+    safe_attachment_name,
+)
 from .time_entries import (
     create_manual_time_entry,
     delete_time_entry,
@@ -148,6 +158,15 @@ class UpdateProjectTaskSchedulePayload(BaseModel):
     dependsOnTaskIds: list[str] | None = None
     startDate: date | None = None
     endDate: date | None = None
+
+
+class TaskCommentPayload(BaseModel):
+    actorId: str = Field(min_length=1)
+    content: str = Field(min_length=1, max_length=10_000)
+
+
+class TaskActorPayload(BaseModel):
+    actorId: str = Field(min_length=1)
 
 
 class SaveProjectChecklistTemplatePayload(BaseModel):
@@ -393,6 +412,7 @@ def project_tasks_for_workspace(
 def create_app(db_path: str | None = None) -> FastAPI:
     bootstrap_conn = connect_db(db_path)
     init_schema_and_seed(bootstrap_conn)
+    init_task_comments_schema(bootstrap_conn)
     if db_path == ":memory:":
         memory_conn = bootstrap_conn
         memory_lock = threading.Lock()
@@ -883,20 +903,42 @@ def create_app(db_path: str | None = None) -> FastAPI:
             "actions": meeting_actions_for_meeting(ws_id, meeting_id, db),
         }
 
-    def project_tasks_for_workspace(ws_id: str, db: sqlite3.Connection) -> list[dict[str, Any]]:
+    def project_tasks_for_workspace(
+        ws_id: str,
+        db: sqlite3.Connection,
+        actor_id: str | None = None,
+    ) -> list[dict[str, Any]]:
         rows = db.execute(
             """
-            SELECT tasks.*, meetings.title AS meeting_title
+            SELECT tasks.*, meetings.title AS meeting_title,
+                (SELECT COUNT(*) FROM task_comments AS comments
+                 WHERE comments.workspace_id = tasks.workspace_id AND comments.task_id = tasks.id)
+                    AS comment_count,
+                (SELECT COUNT(*) FROM task_attachments AS attachments
+                 WHERE attachments.workspace_id = tasks.workspace_id AND attachments.task_id = tasks.id)
+                    AS attachment_count,
+                (SELECT COUNT(*) FROM task_comments AS comments
+                 WHERE comments.workspace_id = tasks.workspace_id AND comments.task_id = tasks.id
+                   AND (reads.last_read_at IS NULL OR comments.created_at > reads.last_read_at))
+                    AS unread_comment_count
             FROM project_tasks AS tasks
             JOIN meetings ON meetings.id = tasks.meeting_id
                 AND meetings.workspace_id = tasks.workspace_id
+            LEFT JOIN task_comment_reads AS reads
+                ON reads.workspace_id = tasks.workspace_id AND reads.task_id = tasks.id
+                AND reads.member_id = ?
             WHERE tasks.workspace_id = ?
             ORDER BY CASE tasks.status WHEN 'open' THEN 0 ELSE 1 END,
                 tasks.due_date, tasks.created_at
             """,
-            (ws_id,),
+            (actor_id or "", ws_id),
         ).fetchall()
-        return [project_task_from_row(row) for row in rows]
+        tasks = [project_task_from_row(row) for row in rows]
+        for task, row in zip(tasks, rows):
+            task["commentCount"] = row["comment_count"]
+            task["attachmentCount"] = row["attachment_count"]
+            task["unreadCommentCount"] = row["unread_comment_count"] if actor_id else 0
+        return tasks
 
     def time_entry_result(action: Any) -> Any:
         try:
@@ -1689,10 +1731,279 @@ def create_app(db_path: str | None = None) -> FastAPI:
     @app.get("/api/workspaces/{ws_id}/tasks")
     def list_project_tasks(
         ws_id: str,
+        actor_id: str | None = Query(default=None, alias="actorId"),
         db: sqlite3.Connection = Depends(get_conn),
     ) -> list[dict[str, Any]]:
         ensure_workspace(ws_id, db)
-        return project_tasks_for_workspace(ws_id, db)
+        if actor_id:
+            get_member_in_workspace(actor_id, ws_id, db)
+        return project_tasks_for_workspace(ws_id, db, actor_id)
+
+    def ensure_project_task(ws_id: str, task_id: str, db: sqlite3.Connection) -> None:
+        task = db.execute(
+            "SELECT id FROM project_tasks WHERE workspace_id = ? AND id = ?",
+            (ws_id, task_id),
+        ).fetchone()
+        if not task:
+            raise HTTPException(status_code=404, detail="在当前工作空间中找不到这条项目任务。")
+
+    @app.get("/api/workspaces/{ws_id}/tasks/{task_id}/comments")
+    def list_task_comments(
+        ws_id: str,
+        task_id: str,
+        actor_id: str | None = Query(default=None, alias="actorId"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        ensure_project_task(ws_id, task_id, db)
+        if actor_id:
+            get_member_in_workspace(actor_id, ws_id, db)
+        rows = db.execute(
+            """
+            SELECT * FROM task_comments
+            WHERE workspace_id = ? AND task_id = ?
+            ORDER BY created_at ASC, id ASC
+            """,
+            (ws_id, task_id),
+        ).fetchall()
+        if actor_id:
+            read_at = rows[-1]["created_at"] if rows else utc_now_iso()
+            db.execute(
+                """
+                INSERT INTO task_comment_reads (workspace_id, task_id, member_id, last_read_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(workspace_id, task_id, member_id)
+                DO UPDATE SET last_read_at = excluded.last_read_at
+                """,
+                (ws_id, task_id, actor_id, read_at),
+            )
+            db.commit()
+        return {"comments": [comment_from_row(row) for row in rows], "unreadCount": 0}
+
+    @app.post("/api/workspaces/{ws_id}/tasks/{task_id}/comments", status_code=201)
+    def create_task_comment(
+        ws_id: str,
+        task_id: str,
+        body: TaskCommentPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        ensure_project_task(ws_id, task_id, db)
+        author = get_member_in_workspace(body.actorId, ws_id, db)
+        content = body.content.strip()
+        if not content:
+            raise HTTPException(status_code=422, detail="评论内容不能为空。")
+        now = utc_now_iso()
+        comment_id = f"comment_{uuid.uuid4().hex[:12]}"
+        db.execute(
+            """
+            INSERT INTO task_comments
+                (id, workspace_id, task_id, author_id, author_name, content, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (comment_id, ws_id, task_id, author["id"], author["name"], content, now, now),
+        )
+        db.execute(
+            """
+            INSERT INTO task_comment_reads (workspace_id, task_id, member_id, last_read_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(workspace_id, task_id, member_id)
+            DO UPDATE SET last_read_at = excluded.last_read_at
+            """,
+            (ws_id, task_id, author["id"], now),
+        )
+        db.commit()
+        row = db.execute("SELECT * FROM task_comments WHERE id = ?", (comment_id,)).fetchone()
+        return comment_from_row(row)
+
+    @app.put("/api/workspaces/{ws_id}/tasks/{task_id}/comments/{comment_id}")
+    def update_task_comment(
+        ws_id: str,
+        task_id: str,
+        comment_id: str,
+        body: TaskCommentPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        ensure_project_task(ws_id, task_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        row = db.execute(
+            """
+            SELECT * FROM task_comments
+            WHERE workspace_id = ? AND task_id = ? AND id = ?
+            """,
+            (ws_id, task_id, comment_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="找不到这条评论。")
+        if row["author_id"] != body.actorId:
+            raise HTTPException(status_code=403, detail="只有评论作者可以编辑这条评论。")
+        content = body.content.strip()
+        if not content:
+            raise HTTPException(status_code=422, detail="评论内容不能为空。")
+        updated_at = utc_now_iso()
+        db.execute(
+            "UPDATE task_comments SET content = ?, updated_at = ? WHERE id = ?",
+            (content, updated_at, comment_id),
+        )
+        db.commit()
+        updated = db.execute("SELECT * FROM task_comments WHERE id = ?", (comment_id,)).fetchone()
+        return comment_from_row(updated)
+
+    @app.delete("/api/workspaces/{ws_id}/tasks/{task_id}/comments/{comment_id}")
+    def delete_task_comment(
+        ws_id: str,
+        task_id: str,
+        comment_id: str,
+        body: TaskActorPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, bool]:
+        ensure_workspace(ws_id, db)
+        ensure_project_task(ws_id, task_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
+        row = db.execute(
+            """
+            SELECT author_id FROM task_comments
+            WHERE workspace_id = ? AND task_id = ? AND id = ?
+            """,
+            (ws_id, task_id, comment_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="找不到这条评论。")
+        if row["author_id"] != body.actorId:
+            raise HTTPException(status_code=403, detail="只有评论作者可以删除这条评论。")
+        db.execute("DELETE FROM task_comments WHERE id = ?", (comment_id,))
+        db.commit()
+        return {"deleted": True}
+
+    @app.get("/api/workspaces/{ws_id}/tasks/{task_id}/attachments")
+    def list_task_attachments(
+        ws_id: str,
+        task_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict[str, Any]]:
+        ensure_workspace(ws_id, db)
+        ensure_project_task(ws_id, task_id, db)
+        rows = db.execute(
+            """
+            SELECT id, workspace_id, task_id, uploader_id, uploader_name,
+                   file_name, media_type, size_bytes, created_at
+            FROM task_attachments
+            WHERE workspace_id = ? AND task_id = ?
+            ORDER BY created_at ASC, id ASC
+            """,
+            (ws_id, task_id),
+        ).fetchall()
+        base_url = f"/api/workspaces/{ws_id}/tasks/{task_id}/attachments"
+        return [attachment_from_row(row, f"{base_url}/{row['id']}") for row in rows]
+
+    @app.post("/api/workspaces/{ws_id}/tasks/{task_id}/attachments", status_code=201)
+    async def upload_task_attachment(
+        ws_id: str,
+        task_id: str,
+        request: Request,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        ensure_project_task(ws_id, task_id, db)
+        try:
+            form = await request.form()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="无法读取附件表单。") from exc
+        upload = form.get("file")
+        uploader_id = str(form.get("uploaderId", "")).strip()
+        if not upload or not hasattr(upload, "read") or not uploader_id:
+            raise HTTPException(status_code=422, detail="请选择附件并提供上传者。")
+        uploader = get_member_in_workspace(uploader_id, ws_id, db)
+        file_name = safe_attachment_name(getattr(upload, "filename", None))
+        suffix = Path(file_name).suffix.lower()
+        if not file_name or suffix not in ATTACHMENT_EXTENSIONS:
+            raise HTTPException(status_code=415, detail="仅支持常见文档和图片格式。")
+        content = await upload.read(MAX_ATTACHMENT_SIZE + 1)
+        if not content:
+            raise HTTPException(status_code=422, detail="附件内容不能为空。")
+        if len(content) > MAX_ATTACHMENT_SIZE:
+            raise HTTPException(status_code=413, detail="附件不能超过 25 MB。")
+        content_type = mimetypes.guess_type(file_name)[0] or "application/octet-stream"
+        now = utc_now_iso()
+        attachment_id = f"attachment_{uuid.uuid4().hex[:12]}"
+        db.execute(
+            """
+            INSERT INTO task_attachments
+                (id, workspace_id, task_id, uploader_id, uploader_name,
+                 file_name, media_type, size_bytes, content, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                attachment_id, ws_id, task_id, uploader["id"], uploader["name"],
+                file_name, content_type, len(content), content, now,
+            ),
+        )
+        db.commit()
+        row = db.execute(
+            """
+            SELECT id, workspace_id, task_id, uploader_id, uploader_name,
+                   file_name, media_type, size_bytes, created_at
+            FROM task_attachments WHERE id = ?
+            """,
+            (attachment_id,),
+        ).fetchone()
+        download_url = f"/api/workspaces/{ws_id}/tasks/{task_id}/attachments/{attachment_id}"
+        return attachment_from_row(row, download_url)
+
+    @app.get("/api/workspaces/{ws_id}/tasks/{task_id}/attachments/{attachment_id}")
+    def download_task_attachment(
+        ws_id: str,
+        task_id: str,
+        attachment_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> Response:
+        ensure_workspace(ws_id, db)
+        ensure_project_task(ws_id, task_id, db)
+        row = db.execute(
+            """
+            SELECT file_name, media_type, content FROM task_attachments
+            WHERE workspace_id = ? AND task_id = ? AND id = ?
+            """,
+            (ws_id, task_id, attachment_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="找不到这份附件。")
+        encoded_name = quote(row["file_name"], safe="")
+        return Response(
+            content=row["content"],
+            media_type=row["media_type"],
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @app.delete("/api/workspaces/{ws_id}/tasks/{task_id}/attachments/{attachment_id}")
+    def delete_task_attachment(
+        ws_id: str,
+        task_id: str,
+        attachment_id: str,
+        uploader_id: str = Query(alias="uploaderId"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, bool]:
+        ensure_workspace(ws_id, db)
+        ensure_project_task(ws_id, task_id, db)
+        get_member_in_workspace(uploader_id, ws_id, db)
+        row = db.execute(
+            """
+            SELECT uploader_id FROM task_attachments
+            WHERE workspace_id = ? AND task_id = ? AND id = ?
+            """,
+            (ws_id, task_id, attachment_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="找不到这份附件。")
+        if row["uploader_id"] != uploader_id:
+            raise HTTPException(status_code=403, detail="只有附件上传者可以删除这份附件。")
+        db.execute("DELETE FROM task_attachments WHERE id = ?", (attachment_id,))
+        db.commit()
+        return {"deleted": True}
 
     @app.patch("/api/workspaces/{ws_id}/tasks/{task_id}")
     def update_project_task_schedule(

@@ -4,6 +4,7 @@ import { defaultGateway } from '../services/gateway';
 import { ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { areTaskDependenciesComplete } from '../engine/taskDependencies';
 import { TaskTimeEntryPanel, TimeEntryEdits, TimeEntryInput } from './TaskTimeEntryPanel';
+import { TaskCommentsAttachments } from './TaskCommentsAttachments';
 
 interface ProjectTimelineViewProps {
   workspaceId: string;
@@ -102,13 +103,13 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
     setLoading(true);
     setError('');
     try {
-      setTasks(await defaultGateway.listProjectTasks(workspaceId));
+      setTasks(await defaultGateway.listProjectTasks(workspaceId, currentActor.id));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setLoading(false);
     }
-  }, [workspaceId]);
+  }, [currentActor.id, workspaceId]);
 
   useEffect(() => { void refreshTasks(); }, [refreshTasks]);
 
@@ -499,6 +500,12 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
               onUpdate={onUpdateTimeEntry}
               onDelete={onDeleteTimeEntry}
               onRefresh={onRefreshTimeEntries}
+            />
+            <TaskCommentsAttachments
+              workspaceId={workspaceId}
+              task={selectedTask}
+              currentActor={currentActor}
+              onCountsChanged={refreshTasks}
             />
           </section>}
         </aside>

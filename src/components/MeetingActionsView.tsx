@@ -4,6 +4,7 @@ import { areTaskDependenciesComplete, orderTasksByDependencies } from '../engine
 import { defaultGateway } from '../services/gateway';
 import { Meeting, MeetingActionSuggestion, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { TaskTimeEntryPanel } from './TaskTimeEntryPanel';
+import { TaskCommentsAttachments } from './TaskCommentsAttachments';
 import { ProjectChecklistTemplateSelection, ProjectTemplatePicker, ProjectTemplatePreviewState } from './ProjectTemplatePicker';
 import { SaveTaskAsTemplateButton } from './SaveTaskAsTemplateButton';
 import './MeetingActionsView.css';
@@ -133,6 +134,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [createdResults, setCreatedResults] = useState<ProjectTask[]>([]);
   const [focusedTaskId, setFocusedTaskId] = useState('');
   const [expandedTaskId, setExpandedTaskId] = useState('');
+  const [discussionTaskId, setDiscussionTaskId] = useState('');
   const [scheduleEditorTaskId, setScheduleEditorTaskId] = useState('');
   const [scheduleStartDate, setScheduleStartDate] = useState('');
   const [scheduleEndDate, setScheduleEndDate] = useState('');
@@ -160,7 +162,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     try {
       const [nextMeetings, nextTasks] = await Promise.all([
         defaultGateway.listMeetings(workspaceId),
-        defaultGateway.listProjectTasks(workspaceId),
+        defaultGateway.listProjectTasks(workspaceId, currentActor.id),
       ]);
       const requestedId = preferredMeetingId ?? selectedMeetingRef.current;
       const nextSelectedId = nextMeetings.some((meeting) => meeting.id === requestedId)
@@ -176,7 +178,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [workspaceId]);
+  }, [currentActor.id, workspaceId]);
 
   useEffect(() => {
     void refreshData();
@@ -219,6 +221,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     setTaskProjectId(initialFocusedProjectId ?? task.meetingId);
     setFocusedTaskId(initialFocusedTaskId);
     setExpandedTaskId(initialFocusedTaskId);
+    setDiscussionTaskId(initialFocusedTaskId);
   }, [initialFocusedProjectId, initialFocusedTaskId, tasks]);
 
   useEffect(() => {
@@ -424,6 +427,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     setTaskProjectId(task.meetingId);
     setFocusedTaskId(task.id);
     setExpandedTaskId(task.id);
+    setDiscussionTaskId(task.id);
   };
 
   const openTaskSource = (task: ProjectTask) => {
@@ -859,7 +863,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
             return (
             <article className="meeting-task-row" key={task.id} id={`project-task-${task.id}`} data-testid="project-task">
               <div className="meeting-task-copy">
-                <a className="meeting-task-title" href={`#project-task-${task.id}`} onClick={() => setFocusedTaskId(task.id)}>{task.title}</a>
+                <a className="meeting-task-title" href={`#project-task-${task.id}`} onClick={() => { setFocusedTaskId(task.id); setDiscussionTaskId(task.id); }}>{task.title}</a>
                 {task.groupName && <div className="muted">分组：{task.groupName}</div>}
                 <div className="muted">负责人：{task.assigneeName || '未分配'} · 截止日期：{task.dueDate || '未设置'} · 任务排期：{task.startDate && task.endDate ? `${task.startDate} 至 ${task.endDate}` : '未安排'} · 状态：{task.status === 'open' ? '进行中' : '已完成'}</div>
                 <div className="meeting-task-dependencies muted">
@@ -899,6 +903,12 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                 <button type="button" className="btn btn-outline" aria-expanded={expandedTaskId === task.id}
                   aria-controls={`task-time-${task.id}`} onClick={() => setExpandedTaskId((id) => id === task.id ? '' : task.id)}>
                   <Clock3 size={14} /> {expandedTaskId === task.id ? '收起实际用时' : '记录实际用时'}
+                </button>
+                <button type="button" className="btn btn-outline" aria-expanded={discussionTaskId === task.id}
+                  aria-controls={`task-discussion-${task.id}`} onClick={() => setDiscussionTaskId((id) => id === task.id ? '' : task.id)}
+                  aria-label={`讨论与附件，评论 ${task.commentCount ?? 0} 条，附件 ${task.attachmentCount ?? 0} 个，未读 ${task.unreadCommentCount ?? 0} 条`}>
+                  讨论与附件 <span className="meeting-task-discussion-counts">{task.commentCount ?? 0} 条评论 · {task.attachmentCount ?? 0} 个附件</span>
+                  {(task.unreadCommentCount ?? 0) > 0 && <span className="meeting-task-unread-count">未读 {task.unreadCommentCount}</span>}
                 </button>
                 <button type="button" className="btn btn-outline" onClick={() => openTaskSource(task)}>查看纪要原文</button>
               </div>
@@ -988,6 +998,14 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                   onUpdate={onUpdateTimeEntry}
                   onDelete={onDeleteTimeEntry}
                   onRefresh={onRefreshTimeEntries}
+                />
+              </div>}
+              {discussionTaskId === task.id && <div className="meeting-task-discussion" id={`task-discussion-${task.id}`}>
+                <TaskCommentsAttachments
+                  workspaceId={workspaceId}
+                  task={task}
+                  currentActor={currentActor}
+                  onCountsChanged={refreshData}
                 />
               </div>}
             </article>

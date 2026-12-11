@@ -21,6 +21,7 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 - **休假与团队日历**：成员可提交休假申请，具备现有审批权限的经理可审批。可查看团队日历和日期可用情况，并下载 ICS 与 CSV。
 - **团队目录**：搜索成员、查看汇报关系与团队资料，并通过链接打开相应团队筛选。
 - **项目工时与周报**：会议作为项目、会议行动项作为任务。成员在任务详情中开始或停止计时，也可补录历史记录，并修改或删除本人记录。计时状态会保存，刷新后仍可继续。负责人可从项目导航按自然周和成员查看项目、成员及任务汇总，下载 CSV，并从汇总行打开原任务。沿用项目所在空间的可见范围，工时只记录实际投入，不用于推断绩效，也不涉及考勤或薪资。
+- **任务评论与附件**：在任务详情中按时间查看讨论、补充说明和决策，评论显示作者与时间并可编辑或删除；可上传常见文档和图片，查看附件数量、下载或删除附件。刷新后评论和附件仍保留，并可从项目任务列表与项目日历的任务入口查看。
 - **项目任务日历**：按周或月查看有截止日期的项目任务，展示标题、负责人和截止日期，并醒目标记已逾期或三天内到期的未完成任务。可按项目和负责人筛选，在日历中调整排期，或打开任务侧栏修改截止日期并跳转到原任务详情。
 - **项目成员任务负载**：从顶栏按项目和成员查看未完成任务数，以及已逾期和未来 14 天内到期的任务；可筛选成员并从任务链接打开现有详情，调整负责人或状态后查看更新后的负载。
 - **成员周负载**：按周一至周日查看项目成员的任务负载、本周截止任务和逾期数量，并单独列出所选项目范围内全部未分配的未完成任务；可打开任务详情调整负责人或截止日期，保存后立即查看最新统计。
@@ -222,6 +223,24 @@ PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python scripts/smoke_proj
 PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.task_dependencies.smoke
 ```
 
+## 任务评论与附件
+
+从项目导航打开「项目任务列表」，选择任务查看详情，即可连续记录讨论、补充说明和决策。评论按时间排列，并显示作者和时间，可编辑或删除；未读提示会标出尚未查看的评论。上传常见文档或图片后，附件会列在任务详情中，可下载或删除，详情同时显示附件数量。项目任务列表和项目日历可进入相应任务详情，继续查看该任务的评论与附件。
+
+任务评论和附件随项目数据保存在应用后端中。发表评论或上传文件后刷新页面，仍可查看评论并下载附件。按快速运行段落安装后端依赖、npm 包和 Playwright/Chromium 后，可查看简体中文命令帮助：
+
+```bash
+python -m orgflow_studio.task_comments_attachments.smoke --help
+```
+
+真实浏览器烟测命令为：
+
+```bash
+mkdir -p .tmp
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studio.task_comments_attachments.smoke
+```
+
 ## 其他演示与验证
 
 休假演示使用星云空间中的许星河和周牧野。成员可提交休假申请并跟进状态，具有审批权限的经理可批准或拒绝。休假日期日历和可用情况可查看及导出。工作区目录搜索和组织关系导航可通过下列真实浏览器流程检查：
@@ -248,7 +267,7 @@ ORGFLOW_URL=http://127.0.0.1:8000 python -m orgflow_studio.meeting_actions.smoke
 
 ## 自动化验证
 
-GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及项目日历、清单模板、任务前置关系、成员任务负载、成员周负载和个人今日清单等 Chromium 冒烟。主要检查命令如下：
+GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及项目日历、清单模板、任务前置关系、任务评论与附件、成员任务负载、成员周负载和个人今日清单等 Chromium 冒烟。主要检查命令如下：
 
 ```bash
 npm ci
@@ -260,7 +279,7 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/task_dependencies orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
@@ -270,13 +289,14 @@ python scripts/smoke-meeting-finder.py
 python -m orgflow_studio.time_entries.smoke
 python -m orgflow_studio.project_timeline.smoke
 python -m orgflow_studio.task_dependencies.smoke
+python -m orgflow_studio.task_comments_attachments.smoke
 python -m orgflow_studio.assignee_workload.smoke
 python -m orgflow_studio.weekly_workload.smoke
 python scripts/smoke_project_checklist_templates.py
 python -m orgflow_studio.personal_agenda.smoke
 ```
 
-浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境可放在 `$TMPDIR/venv`，浏览器缓存可放在 `$TMPDIR/playwright-browsers`；若机器已有 Playwright 浏览器缓存，可将 `PLAYWRIGHT_BROWSERS_PATH` 指向该目录以复用并避免下载。会议行动项的 CI 冒烟会重启 FastAPI 后再次验证持久化；浏览器流程使用临时数据库和本地前端服务。
+浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境可放在 `$TMPDIR/venv`，浏览器缓存可放在工作区 `.tmp/playwright-browsers`。任务评论与附件流程使用临时数据库和本地前端服务。会议行动项的 CI 冒烟会重启 FastAPI 后再次验证持久化。
 
 ## 项目结构
 
