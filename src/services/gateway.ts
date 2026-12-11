@@ -631,6 +631,9 @@ export class OrgFlowGateway {
     if (selectedTasks.length !== new Set(taskIds).size) throw new Error('所选任务必须属于来源项目。');
     const now = new Date().toISOString();
     const id = `project_checklist_template_${Date.now().toString(36)}`;
+    const templateTaskIds = new Map(
+      selectedTasks.map((task, index) => [task.id, `${id}_task_${index + 1}`]),
+    );
     const template: ProjectChecklistTemplate = {
       id,
       workspaceId,
@@ -639,13 +642,18 @@ export class OrgFlowGateway {
       sourceProjectTitle: meeting.title,
       taskCount: selectedTasks.length,
       tasks: selectedTasks.map((task, index) => ({
-        id: `${id}_task_${index + 1}`,
+        id: templateTaskIds.get(task.id)!,
         title: task.title,
         sourcePassage: task.sourcePassage,
         checklistItems: [...(task.checklistItems ?? [])],
-        assigneeId: task.assigneeId,
-        assigneeName: task.assigneeName,
-        dueDateOffsetDays: differenceInDays(meeting.meetingDate, task.dueDate),
+        assigneeId: '',
+        assigneeName: '',
+        dueDateOffsetDays: null,
+        groupName: task.groupName ?? null,
+        groupId: task.groupId ?? null,
+        dependsOnTaskIds: (task.dependsOnTaskIds ?? [])
+          .map((taskId) => templateTaskIds.get(taskId))
+          .filter((taskId): taskId is string => Boolean(taskId)),
         taskOrder: task.taskOrder ?? index,
       })),
       createdAt: now,
@@ -893,25 +901,32 @@ export class OrgFlowGateway {
     const sourceTasks = template.tasks ?? [];
     const byId = new Map(sourceTasks.map((task) => [task.id ?? task.templateTaskId ?? '', task]));
     const now = new Date().toISOString();
+    const createdTaskIds = new Map(
+      tasks.map((draft) => [draft.id ?? '', `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`]),
+    );
     const created = tasks.map((draft, index) => {
       const original = byId.get(draft.id ?? '') ?? sourceTasks[index];
       const assignee = members.find((member) => member.id === draft.assigneeId);
-      if (!draft.title.trim() || !assignee) throw new Error('请为每项任务填写名称并映射到当前空间成员。');
+      if (!draft.title.trim() || (draft.assigneeId && !assignee)) throw new Error('请为每项任务填写名称并选择当前空间成员。');
       return {
-        id: `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        id: createdTaskIds.get(draft.id ?? '')!,
         workspaceId,
         meetingId: projectId,
         meetingTitle: meeting.title,
         title: draft.title.trim(),
-        assigneeId: assignee.id,
-        assigneeName: assignee.name,
+        assigneeId: assignee?.id ?? '',
+        assigneeName: assignee?.name ?? '',
         dueDate: addDateOffset(projectStartDate, draft.dueDateOffsetDays),
         startDate: null,
         endDate: null,
         sourcePassage: draft.sourcePassage,
         checklistItems: [...draft.checklistItems],
         taskOrder: original?.taskOrder ?? draft.taskOrder ?? index,
-        dependsOnTaskIds: [],
+        dependsOnTaskIds: (draft.dependsOnTaskIds ?? [])
+          .map((taskId) => createdTaskIds.get(taskId))
+          .filter((taskId): taskId is string => Boolean(taskId)),
+        groupName: draft.groupName ?? original?.groupName ?? null,
+        groupId: draft.groupId ?? original?.groupId ?? null,
         status: 'open' as const,
         createdAt: now,
         updatedAt: now,

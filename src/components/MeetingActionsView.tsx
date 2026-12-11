@@ -4,7 +4,7 @@ import { areTaskDependenciesComplete, orderTasksByDependencies } from '../engine
 import { defaultGateway } from '../services/gateway';
 import { Meeting, MeetingActionSuggestion, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { TaskTimeEntryPanel } from './TaskTimeEntryPanel';
-import { ProjectChecklistTemplateSelection, ProjectTemplatePicker } from './ProjectTemplatePicker';
+import { ProjectChecklistTemplateSelection, ProjectTemplatePicker, ProjectTemplatePreviewState } from './ProjectTemplatePicker';
 import { SaveTaskAsTemplateButton } from './SaveTaskAsTemplateButton';
 import './MeetingActionsView.css';
 
@@ -108,6 +108,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [newMeetingTitle, setNewMeetingTitle] = useState('');
   const [newMeetingDate, setNewMeetingDate] = useState(today());
   const [newMeetingTemplateSelection, setNewMeetingTemplateSelection] = useState<ProjectChecklistTemplateSelection | null>(null);
+  const [newMeetingTemplatePreviewState, setNewMeetingTemplatePreviewState] = useState<ProjectTemplatePreviewState>('idle');
   const [creatingProject, setCreatingProject] = useState(false);
   const [taskProjectId, setTaskProjectId] = useState('');
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
@@ -261,8 +262,12 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const createMeeting = async (event: React.FormEvent) => {
     event.preventDefault();
     if (creatingProject || !newMeetingTitle.trim() || !newMeetingDate) return;
-    if (newMeetingTemplateSelection?.tasks.some((task) => !task.title.trim() || !task.assigneeId)) {
-      setError('请先在模板预览中填写任务名称并为每项任务选择负责人。');
+    if (newMeetingTemplatePreviewState === 'loading' || newMeetingTemplatePreviewState === 'error') {
+      setError('请先完成模板预览，确认模板任务后再创建项目。');
+      return;
+    }
+    if (newMeetingTemplateSelection?.tasks.some((task) => !task.title.trim())) {
+      setError('请先在模板预览中填写每项任务的名称。');
       return;
     }
     if (newMeetingTemplateSelection && newMeetingTemplateSelection.projectStartDate !== newMeetingDate) {
@@ -285,6 +290,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       setNewMeetingTitle('');
       setNewMeetingDate(today());
       setNewMeetingTemplateSelection(null);
+      setNewMeetingTemplatePreviewState('idle');
       setNewMeetingOpen(false);
       if (newMeetingTemplateSelection?.tasks.length) {
         try {
@@ -294,8 +300,8 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
             created.id,
             newMeetingTemplateSelection.templateId,
             created.meetingDate,
-            newMeetingTemplateSelection.tasks.map(({ id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays }) => ({
-              id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays,
+            newMeetingTemplateSelection.tasks.map(({ id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays, groupName, groupId, dependsOnTaskIds }) => ({
+              id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays, groupName, groupId, dependsOnTaskIds,
             })),
           );
           setTasks((current) => [...createdTasks, ...current]);
@@ -598,7 +604,10 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
           <aside className="panel meeting-list-panel">
             <div className="panel-header">
               <h3>会议纪要</h3>
-              <button type="button" className="icon-btn" title="新建项目" aria-label="新建项目" onClick={() => setNewMeetingOpen((open) => !open)}>
+              <button type="button" className="icon-btn" title="新建项目" aria-label="新建项目" onClick={() => {
+                setNewMeetingTemplatePreviewState('ready');
+                setNewMeetingOpen((open) => !open);
+              }}>
                 <FilePlus2 size={17} />
               </button>
             </div>
@@ -614,9 +623,11 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                   templateRevision={templateRevision}
                   value={newMeetingTemplateSelection}
                   onChange={setNewMeetingTemplateSelection}
+                  onPreviewStateChange={setNewMeetingTemplatePreviewState}
                 />
-                <button type="submit" className="btn btn-primary" disabled={creatingProject}>
-                  {creatingProject ? '正在创建项目并生成任务…' : '创建项目'}
+                {newMeetingTemplatePreviewState === 'error' && <p className="meeting-message error" role="alert">模板预览未完成，请处理上方错误后重新选择模板。</p>}
+                <button type="submit" className="btn btn-primary" disabled={creatingProject || newMeetingTemplatePreviewState === 'loading' || newMeetingTemplatePreviewState === 'error'}>
+                  {creatingProject ? '正在创建项目并生成任务…' : newMeetingTemplatePreviewState === 'loading' ? '正在准备模板预览…' : '创建项目'}
                 </button>
               </form>
             )}
@@ -811,9 +822,13 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                 <input aria-label="模板名称" value={templateName} onChange={(event) => setTemplateName(event.target.value)} placeholder="例如：活动筹备" required />
               </label>
             </div>
-            <p className="muted">勾选要保存的任务；任务说明、检查项和顺序会保留，完成状态与讨论不会带入模板。</p>
+            <p className="muted">勾选要保存的任务。分组、说明、检查项、顺序以及所选任务间的前置依赖会保留；新任务默认不分配人员、不复制日期，并从未完成状态开始。评论、工时和运行记录不会带入模板。</p>
             <div className="meeting-save-template-tasks">
-              {templateSourceTasks.map((task, index) => <label key={task.id}>
+              {templateSourceTasks.map((task, index) => {
+                const groupedTask = task as ProjectTask & { groupName?: string; section?: string };
+                const groupName = groupedTask.groupName ?? groupedTask.section;
+                const dependencyCount = task.dependsOnTaskIds?.length ?? 0;
+                return <label key={task.id}>
                 <input
                   type="checkbox"
                   aria-label={`选择任务 ${index + 1}`}
@@ -822,8 +837,9 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                     ? [...current, task.id]
                     : current.filter((id) => id !== task.id))}
                 />
-                <span>{task.title}<small>{task.assigneeName} · {task.dueDate}</small></span>
-              </label>)}
+                <span>{groupName ? `${groupName} · ` : ''}{task.title}<small>人员默认不分配，日期不复制{dependencyCount ? ` · 当前有 ${dependencyCount} 项前置依赖` : ''}</small></span>
+              </label>;
+              })}
               {!templateSourceTasks.length && <span className="muted">来源项目还没有任务。</span>}
             </div>
             <button type="submit" className="btn btn-primary" disabled={!templateName.trim() || !templateTaskIds.length || savingTemplate}>
@@ -844,7 +860,8 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
             <article className="meeting-task-row" key={task.id} id={`project-task-${task.id}`} data-testid="project-task">
               <div className="meeting-task-copy">
                 <a className="meeting-task-title" href={`#project-task-${task.id}`} onClick={() => setFocusedTaskId(task.id)}>{task.title}</a>
-                <div className="muted">负责人：{task.assigneeName} · 截止日期：{task.dueDate || '未设置'} · 任务排期：{task.startDate && task.endDate ? `${task.startDate} 至 ${task.endDate}` : '未安排'} · 状态：{task.status === 'open' ? '进行中' : '已完成'}</div>
+                {task.groupName && <div className="muted">分组：{task.groupName}</div>}
+                <div className="muted">负责人：{task.assigneeName || '未分配'} · 截止日期：{task.dueDate || '未设置'} · 任务排期：{task.startDate && task.endDate ? `${task.startDate} 至 ${task.endDate}` : '未安排'} · 状态：{task.status === 'open' ? '进行中' : '已完成'}</div>
                 <div className="meeting-task-dependencies muted">
                   <span>前置任务：</span>
                   {predecessorIds.length

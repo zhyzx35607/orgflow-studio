@@ -11,6 +11,9 @@ export interface ProjectChecklistTemplateDraftTask {
   checklistItems: string[];
   assigneeId: string;
   dueDateOffsetDays: number | null;
+  groupName?: string | null;
+  groupId?: string | null;
+  dependsOnTaskIds?: string[];
   taskOrder?: number;
 }
 
@@ -19,6 +22,8 @@ export interface ProjectChecklistTemplateSelection {
   projectStartDate: string;
   tasks: ProjectChecklistTemplateDraftTask[];
 }
+
+export type ProjectTemplatePreviewState = 'idle' | 'loading' | 'ready' | 'error';
 
 interface TemplatePickerProps {
   workspaceId: string;
@@ -29,6 +34,7 @@ interface TemplatePickerProps {
   templateRevision?: number;
   value?: ProjectChecklistTemplateSelection | null;
   onChange?: (selection: ProjectChecklistTemplateSelection | null) => void;
+  onPreviewStateChange?: (state: ProjectTemplatePreviewState) => void;
   onApplied?: (tasks: ProjectTask[]) => void;
 }
 
@@ -47,6 +53,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
   templateRevision = 0,
   value,
   onChange,
+  onPreviewStateChange,
   onApplied,
 }) => {
   const [open, setOpen] = useState(false);
@@ -66,14 +73,17 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
   const selection = value === undefined ? localSelection : value;
   const selectedTemplate = templates.find((template) => template.id === selectedId);
   const tasks = selection?.templateId === selectedId ? selection.tasks : [];
-  const canApply = Boolean(projectId && tasks.length && tasks.every((task) =>
-    task.title.trim() && members.some((member) => member.id === task.assigneeId),
-  ));
+  const taskTitles = new Map(tasks.map((task) => [task.id, task.title]));
+  const canApply = Boolean(projectId && tasks.length && tasks.every((task) => task.title.trim()));
 
   const publishSelection = (next: ProjectChecklistTemplateSelection | null) => {
     setLocalSelection(next);
     onChange?.(next);
     setNotice('');
+  };
+
+  const publishPreviewState = (state: ProjectTemplatePreviewState) => {
+    onPreviewStateChange?.(state);
   };
 
   const loadTemplateDraft = (template: NonNullable<typeof selectedTemplate>) => {
@@ -88,6 +98,9 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
         checklistItems: [...task.checklistItems],
         assigneeId: task.assigneeId,
         dueDateOffsetDays: task.dueDateOffsetDays,
+        groupName: task.groupName ?? null,
+        groupId: task.groupId ?? null,
+        dependsOnTaskIds: [...(task.dependsOnTaskIds ?? [])],
         taskOrder: task.taskOrder,
       })));
   };
@@ -105,8 +118,13 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
           ? selection.templateId
           : items[0]?.id ?? '';
         setSelectedId(nextId);
+        if (!nextId) publishPreviewState('ready');
       })
-      .catch((cause) => active && setError(cause instanceof Error ? cause.message : String(cause)))
+      .catch((cause) => {
+        if (!active) return;
+        setError(cause instanceof Error ? cause.message : String(cause));
+        publishPreviewState('ready');
+      })
       .finally(() => active && setLoadingTemplates(false));
     return () => { active = false; };
   }, [open, templateRevision, workspaceId]);
@@ -115,10 +133,10 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
     if (!open || managing || !selectedId || !projectStartDate) return;
     if (selection?.templateId === selectedId && selection.projectStartDate === projectStartDate) return;
     const template = templates.find((item) => item.id === selectedId);
-    if (!template) return;
-    const fallbackAssigneeId = members.some((member) => member.id === actorId)
-      ? actorId
-      : members[0]?.id ?? '';
+    if (!template) {
+      publishPreviewState('error');
+      return;
+    }
     const tasksToPreview = selection?.templateId === selectedId
       ? selection.tasks
       : (template.tasks ?? []).map((task) => ({
@@ -126,42 +144,62 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
         title: task.title,
         sourcePassage: task.sourcePassage,
         checklistItems: [...task.checklistItems],
-        assigneeId: members.some((member) => member.id === task.assigneeId) ? task.assigneeId : fallbackAssigneeId,
-        dueDateOffsetDays: task.dueDateOffsetDays ?? null,
+        assigneeId: projectId && members.some((member) => member.id === task.assigneeId) ? task.assigneeId : '',
+        dueDateOffsetDays: projectId ? task.dueDateOffsetDays ?? null : null,
+        groupName: task.groupName ?? null,
+        groupId: task.groupId ?? null,
+        dependsOnTaskIds: [...(task.dependsOnTaskIds ?? [])],
       }));
     if (!tasksToPreview.length || tasksToPreview.some((task) => !task.id)) {
       setError('模板任务数据不完整，暂时无法生成预览。');
+      publishPreviewState('error');
       return;
     }
     let active = true;
     setLoadingPreview(true);
+    publishPreviewState('loading');
     setError('');
     defaultGateway.previewProjectChecklistTemplate(
       workspaceId,
       selectedId,
       actorId,
       projectStartDate,
-      tasksToPreview.map(({ id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays }) => ({
-        id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays,
+      tasksToPreview.map(({ id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays, groupName, groupId, dependsOnTaskIds }) => ({
+        id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays, groupName, groupId, dependsOnTaskIds,
       })),
     )
       .then((preview) => {
         if (!active) return;
+        const draftById = new Map(tasksToPreview.map((task) => [task.id, task]));
         const next: ProjectChecklistTemplateSelection = {
           templateId: selectedId,
           projectStartDate,
-          tasks: preview.tasks.map((task) => ({
-            id: task.id ?? task.templateTaskId ?? '',
-            title: task.title,
-            sourcePassage: task.sourcePassage,
-            checklistItems: [...task.checklistItems],
-            assigneeId: members.some((member) => member.id === task.assigneeId) ? task.assigneeId : '',
-            dueDateOffsetDays: task.dueDateOffsetDays ?? null,
-          })),
+          tasks: preview.tasks.map((task, index) => {
+            const taskId = task.id ?? task.templateTaskId ?? '';
+            const draft = draftById.get(taskId) ?? tasksToPreview[index];
+            return {
+              id: taskId,
+              title: task.title,
+              sourcePassage: task.sourcePassage,
+              checklistItems: [...task.checklistItems],
+              assigneeId: projectId && members.some((member) => member.id === task.assigneeId)
+                ? task.assigneeId
+                : draft?.assigneeId ?? '',
+              dueDateOffsetDays: draft?.dueDateOffsetDays ?? null,
+              groupName: task.groupName ?? draft?.groupName ?? null,
+              groupId: task.groupId ?? draft?.groupId ?? null,
+              dependsOnTaskIds: [...(task.dependsOnTaskIds ?? draft?.dependsOnTaskIds ?? [])],
+            };
+          }),
         };
         publishSelection(next);
+        publishPreviewState('ready');
       })
-      .catch((cause) => active && setError(cause instanceof Error ? cause.message : String(cause)))
+      .catch((cause) => {
+        if (!active) return;
+        setError(cause instanceof Error ? cause.message : String(cause));
+        publishPreviewState('error');
+      })
       .finally(() => active && setLoadingPreview(false));
     return () => { active = false; };
   }, [actorId, managing, members, open, projectStartDate, selectedId, selection?.projectStartDate, selection?.templateId, templates, workspaceId]);
@@ -177,10 +215,16 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
 
   const removeTask = (index: number) => {
     if (!selection || selection.templateId !== selectedId || selection.tasks.length <= 1) return;
+    const removedTaskId = selection.tasks[index]?.id;
     publishSelection({
       ...selection,
       projectStartDate,
-      tasks: selection.tasks.filter((_, taskIndex) => taskIndex !== index),
+      tasks: selection.tasks
+        .filter((_, taskIndex) => taskIndex !== index)
+        .map((task) => ({
+          ...task,
+          dependsOnTaskIds: (task.dependsOnTaskIds ?? []).filter((taskId) => taskId !== removedTaskId),
+        })),
     });
   };
 
@@ -196,8 +240,8 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
         projectId,
         selection.templateId,
         projectStartDate,
-        selection.tasks.map(({ id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays }) => ({
-          id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays,
+        selection.tasks.map(({ id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays, groupName, groupId, dependsOnTaskIds }) => ({
+          id, title, sourcePassage, checklistItems, assigneeId, dueDateOffsetDays, groupName, groupId, dependsOnTaskIds,
         })),
       );
       onApplied?.(created);
@@ -295,7 +339,9 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
   };
 
   const openPicker = () => {
-    setOpen((current) => !current);
+    const nextOpen = !open;
+    setOpen(nextOpen);
+    publishPreviewState(nextOpen ? 'loading' : 'ready');
     setError('');
     setNotice('');
   };
@@ -312,6 +358,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
           setManaging((current) => {
             const next = !current;
             if (next && selectedTemplate) loadTemplateDraft(selectedTemplate);
+            publishPreviewState(next || (selection?.templateId === selectedId && selection.projectStartDate === projectStartDate) ? 'ready' : 'loading');
             setError('');
             setNotice('');
             return next;
@@ -320,7 +367,11 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
       </div>
       {open && <div className="project-template-panel">
         <div className="project-template-heading">
-          <div><h3>{managing ? '管理任务清单模板' : '套用任务清单模板'}</h3><p className="muted">{managing ? '编辑模板名称、任务说明和顺序。' : '可调整任务名称、负责人和相对截止日期；任务说明和检查项会一并保留。'}</p></div>
+          <div><h3>{managing ? '管理任务清单模板' : '套用任务清单模板'}</h3><p className="muted">{managing
+            ? '编辑模板名称、任务说明和顺序。'
+            : projectId
+              ? '任务说明、检查项、分组和依赖会保留，可在预览中调整负责人和日期。'
+              : '任务说明、检查项、分组和依赖会保留。新项目默认不分配人员、不复制日期，可在预览中设置。'}</p></div>
         </div>
         {loadingTemplates ? <p className="muted">正在读取清单模板…</p> : empty ? (
           <p className="muted">当前空间还没有任务清单模板。可先从现有项目任务列表保存模板。</p>
@@ -331,6 +382,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
                 const nextId = event.target.value;
                 setSelectedId(nextId);
                 publishSelection(null);
+                publishPreviewState('loading');
                 if (managing) {
                   const nextTemplate = templates.find((template) => template.id === nextId);
                   if (nextTemplate) loadTemplateDraft(nextTemplate);
@@ -370,23 +422,30 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
             </div>
           </> : <p className="muted">当前空间还没有可管理的任务清单模板。</p> : loadingPreview ? <p className="muted">正在生成预览…</p> : <>
             <div className="project-template-task-list">
-              {tasks.map((task, index) => <article className="project-template-task" key={`${selectedId}-${index}`}>
+              {tasks.map((task, index) => {
+                const dependencyTitles = (task.dependsOnTaskIds ?? [])
+                  .map((taskId) => taskTitles.get(taskId) ?? '未纳入本次套用的任务')
+                  .join('、');
+                return <article className="project-template-task" key={`${selectedId}-${index}`}>
                 <div className="project-template-task-title"><span>{index + 1}</span><label>任务名称<input aria-label={`任务名称 ${index + 1}`} value={task.title} onChange={(event) => updateTask(index, { title: event.target.value })} /></label><button type="button" className="project-template-remove-task" aria-label={`移除任务 ${index + 1}`} title={tasks.length === 1 ? '模板至少需要保留一项任务' : '从本次套用中移除此任务'} disabled={tasks.length === 1} onClick={() => removeTask(index)}><X size={15} />移除</button></div>
-                <label>负责人映射
+                <p className="project-template-task-description"><strong>分组</strong>{task.groupName || '未分组'}</p>
+                <p className="project-template-task-description"><strong>前置任务</strong>{dependencyTitles || '无'}</p>
+                <label>负责人
                   <select aria-label={`负责人 ${index + 1}`} value={task.assigneeId} onChange={(event) => updateTask(index, { assigneeId: event.target.value })}>
-                    <option value="">请选择负责人</option>
+                    <option value="">暂不分配</option>
                     {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
                   </select>
                 </label>
                 <label>截止日期（项目开始后天数）
                   <div className="project-template-due-editor">
                     <input aria-label={`截止日期偏移 ${index + 1}`} type="number" step="1" value={task.dueDateOffsetDays ?? ''} onChange={(event) => updateTask(index, { dueDateOffsetDays: event.target.value === '' ? null : Number.parseInt(event.target.value, 10) || 0 })} />
-                    <span>{task.dueDateOffsetDays === null ? '无截止日期' : `天 · ${addDays(projectStartDate, task.dueDateOffsetDays)}`}</span>
+                    <span>{task.dueDateOffsetDays === null ? '暂不设置日期' : `天 · ${addDays(projectStartDate, task.dueDateOffsetDays)}`}</span>
                   </div>
                 </label>
                 <label>任务说明<textarea aria-label={`任务说明 ${index + 1}`} value={task.sourcePassage} onChange={(event) => updateTask(index, { sourcePassage: event.target.value })} rows={3} /></label>
                 <label>检查项<textarea aria-label={`检查项 ${index + 1}`} value={task.checklistItems.join('\n')} onChange={(event) => updateTask(index, { checklistItems: event.target.value.split('\n').map((item) => item.trim()).filter(Boolean) })} rows={3} placeholder="每行一项" /></label>
-              </article>)}
+              </article>;
+              })}
             </div>
             {projectId ? <button type="button" className="btn btn-primary" onClick={() => void handleApply()} disabled={!canApply || applying || loadingPreview}>
               {applying ? <LoaderCircle size={15} className="project-template-spinner" /> : <Check size={15} />} 套用到当前项目（{tasks.length} 项）
