@@ -118,6 +118,11 @@ async def run_browser_flow(frontend_url: str, api_url: str, example: dict[str, A
                 if (await snapshot_response.value).status != 200:
                     raise RuntimeError("切换 FastAPI 网关失败。")
 
+            current_member = page.get_by_label("当前成员")
+            await current_member.select_option(ACTOR_ID)
+            if await current_member.input_value() != ACTOR_ID:
+                raise RuntimeError("未能切换到冒烟任务所属的当前成员。")
+
             await page.get_by_role("button", name="个人今日清单").click()
             overdue = page.locator(".personal-agenda-overdue")
             today = page.locator(".personal-agenda-today")

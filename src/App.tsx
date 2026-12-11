@@ -93,7 +93,7 @@ export const App: React.FC = () => {
     window.localStorage.getItem(ACTIVE_ACTOR_KEY) ?? 'mem_lin',
   );
   const activeActorIdRef = useRef(activeActorId);
-  const [originalTaskFocusId, setOriginalTaskFocusId] = useState('');
+  const [originalTaskFocus, setOriginalTaskFocus] = useState<{ taskId: string; projectId?: string }>({ taskId: '' });
   const [returnToWeeklyWorkload, setReturnToWeeklyWorkload] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
@@ -557,7 +557,8 @@ export const App: React.FC = () => {
               members={snapshot.members}
               currentActor={currentActor}
               canEditTaskSchedule={canEditTaskSchedule}
-              initialFocusedTaskId={originalTaskFocusId}
+              initialFocusedTaskId={originalTaskFocus.taskId}
+              initialFocusedProjectId={originalTaskFocus.projectId}
               timeEntries={timeEntryData.entries}
               onStartTimeEntry={async (taskId) => {
                 await defaultGateway.startTimeEntry(currentWorkspaceId, currentActor.id, taskId);
@@ -603,7 +604,7 @@ export const App: React.FC = () => {
             }}
             onRefreshTimeEntries={refreshTimeEntries}
             onOpenOriginalTask={(taskId) => {
-              setOriginalTaskFocusId(taskId);
+              setOriginalTaskFocus({ taskId });
               setActiveTab('meeting-actions');
             }}
           />
@@ -623,7 +624,7 @@ export const App: React.FC = () => {
               setAgendaTasks(await defaultGateway.listProjectTasks(currentWorkspaceId));
             }}
             onOpenProject={(_projectId, taskId) => {
-              setOriginalTaskFocusId(taskId);
+              setOriginalTaskFocus({ taskId, projectId: _projectId });
               setActiveTab('meeting-actions');
             }}
           />
@@ -640,7 +641,7 @@ export const App: React.FC = () => {
             error={workloadError}
             onRefresh={() => setWorkloadRefreshVersion((version) => version + 1)}
             onOpenTask={(taskId) => {
-              setOriginalTaskFocusId(taskId);
+              setOriginalTaskFocus({ taskId });
               setActiveTab('meeting-actions');
             }}
           />
@@ -659,7 +660,7 @@ export const App: React.FC = () => {
             error={workloadError}
             onRefresh={() => setWorkloadRefreshVersion((version) => version + 1)}
             onOpenTask={(taskId) => {
-              setOriginalTaskFocusId(taskId);
+              setOriginalTaskFocus({ taskId });
               setReturnToWeeklyWorkload(true);
               setActiveTab('meeting-actions');
             }}
@@ -715,7 +716,7 @@ export const App: React.FC = () => {
             tasks={timeEntryData.tasks}
             entries={timeEntryData.entries}
             onOpenOriginalTask={(taskId) => {
-              setOriginalTaskFocusId(taskId);
+              setOriginalTaskFocus({ taskId });
               setActiveTab('meeting-actions');
             }}
           />
