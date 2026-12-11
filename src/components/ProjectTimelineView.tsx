@@ -70,6 +70,19 @@ function formatRange(dates: string[], period: TimelinePeriod): string {
   return `${first.getFullYear()}年${first.getMonth() + 1}月${first.getDate()}日 – ${last.getMonth() + 1}月${last.getDate()}日`;
 }
 
+function hasDependencyCycle(tasks: ProjectTask[], taskId: string, dependencyIds: string[]): boolean {
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
+  const visited = new Set<string>();
+  const reachesTask = (candidateId: string): boolean => {
+    if (candidateId === taskId) return true;
+    if (visited.has(candidateId)) return false;
+    visited.add(candidateId);
+    const candidate = taskById.get(candidateId);
+    return (candidate?.dependsOnTaskIds ?? []).some(reachesTask);
+  };
+  return dependencyIds.some(reachesTask);
+}
+
 export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   workspaceId,
   members,
@@ -144,7 +157,16 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   const selectedProjectTasks = selectedTask
     ? tasks.filter((task) => task.meetingId === selectedTask.meetingId)
     : [];
-  const selectedPredecessors = selectedTask ? getPredecessors(selectedTask) : [];
+  const detailDependencyIds = canEdit ? draftDependencyIds : selectedTask?.dependsOnTaskIds ?? [];
+  const selectedPredecessors = selectedTask
+    ? detailDependencyIds
+      .map((id) => selectedProjectTasks.find((task) => task.id === id))
+      .filter((predecessor): predecessor is ProjectTask => Boolean(predecessor))
+    : [];
+  const unfinishedPredecessorCount = selectedTask
+    ? detailDependencyIds.filter((id) => selectedProjectTasks.find((task) => task.id === id)?.status !== 'completed').length
+    : 0;
+  const draftDependencyCycle = selectedTask && hasDependencyCycle(selectedProjectTasks, selectedTask.id, draftDependencyIds);
   const eligiblePredecessors = selectedProjectTasks
     .filter((task) => task.id !== selectedTaskId)
     .sort((left, right) => (left.taskOrder ?? 0) - (right.taskOrder ?? 0) || left.title.localeCompare(right.title, 'zh-CN'));
@@ -152,7 +174,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
     (selectedTask.dependsOnTaskIds ?? []).every((id) => draftDependencyIds.includes(id));
   const readiness = selectedTask?.status === 'completed'
     ? '已完成'
-    : selectedTask && areTaskDependenciesComplete(selectedTask, selectedProjectTasks)
+    : selectedTask && unfinishedPredecessorCount === 0
       ? '可开始'
       : '等待前置任务';
   const draftInvalid = !draftDueDate || Boolean(draftStartDate) !== Boolean(draftEndDate) ||
@@ -469,8 +491,9 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
               </label>
               <p className="timeline-task-readiness">开始条件：{readiness}</p>
               {draftInvalid && <p className="timeline-field-error" role="alert">请填写截止日期；排期开始和结束日期需同时填写，且结束日期不能早于开始日期。</p>}
+              {draftDependencyCycle && <p className="timeline-field-error" role="alert">这些前置任务会形成循环，请移除其中的任务后再保存。</p>}
               <div className="timeline-detail-actions">
-                <button type="submit" className="btn btn-primary" disabled={!draftChanged || draftInvalid || saving}><Save size={14} /> 保存任务</button>
+                <button type="submit" className="btn btn-primary" disabled={!draftChanged || draftInvalid || Boolean(draftDependencyCycle) || saving}><Save size={14} /> 保存任务</button>
                 <button type="button" className="btn btn-outline" disabled={saving || (!draftStartDate && !draftEndDate)} onClick={() => { setDraftStartDate(''); setDraftEndDate(''); }}>
                   清除日期
                 </button>
@@ -478,7 +501,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
             </form> : <p className="timeline-readonly-dates">截止日期：{selectedTask.dueDate}<br />排期日期：{selectedTask.startDate && selectedTask.endDate
               ? `${selectedTask.startDate} 至 ${selectedTask.endDate}` : '尚未安排'}<br />开始条件：{readiness}</p>}
             <div className="timeline-task-predecessors" aria-label="已设置的前置任务">
-              <strong>前置任务：</strong>
+              <strong>前置任务 · 未完成 {unfinishedPredecessorCount} 项：</strong>
               {selectedPredecessors.length ? selectedPredecessors.map((predecessor) => <button key={predecessor.id} type="button"
                 className={predecessor.status === 'completed' ? 'completed' : 'pending'}
                 onClick={() => openTask(predecessor)}>

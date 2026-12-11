@@ -149,6 +149,7 @@ it('edits predecessor links from task details and reflects readiness after savin
   fireEvent.click(unscheduledTask!);
   const predecessorSelect = screen.getByLabelText('详情前置任务');
   fireEvent.change(predecessorSelect, { target: { value: [predecessor.id] } });
+  expect(screen.getByText('前置任务 · 未完成 1 项：')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '保存任务' }));
 
   await screen.findByText('开始条件：等待前置任务');
@@ -157,6 +158,7 @@ it('edits predecessor links from task details and reflects readiness after savin
   await defaultGateway.updateProjectTask('ws_nebula', predecessor.id, currentActor.id, { status: 'completed' });
   fireEvent.click(screen.getByRole('button', { name: '刷新' }));
   await screen.findByText('开始条件：可开始');
+  expect(await screen.findByText('前置任务 · 未完成 0 项：')).toBeTruthy();
 }, 30000);
 
 it('marks blocked tasks in the schedule and opens predecessors, then clears the block when they complete', async () => {
@@ -205,4 +207,36 @@ it('marks blocked tasks in the schedule and opens predecessors, then clears the 
     expect(blockedTaskBar.className).not.toContain('blocked');
     expect(blockedTaskBar.getAttribute('aria-label')).not.toContain('阻塞中');
   });
+}, 30000);
+
+it('explains a dependency cycle as soon as the selection would create one', async () => {
+  defaultGateway.setMode('local');
+  defaultGateway.resetLocalDemoData();
+  const members = createDefaultSeedBundle().members.filter((member) => member.workspaceId === 'ws_nebula');
+  const currentActor = members.find((member) => member.id === 'mem_lin')!;
+  const [firstTask, secondTask] = await defaultGateway.createProjectTasks('ws_nebula', 'meeting_platform_launch_sync', currentActor.id, [
+    { title: '循环前置任务', assigneeId: currentActor.id, dueDate: addDays(localToday(), 1), sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
+    { title: '循环目标任务', assigneeId: currentActor.id, dueDate: addDays(localToday(), 1), sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
+  ]);
+  await defaultGateway.updateProjectTask('ws_nebula', firstTask.id, currentActor.id, { dependsOnTaskIds: [secondTask.id] });
+  render(<ProjectTimelineView
+    workspaceId="ws_nebula"
+    members={members}
+    currentActor={currentActor}
+    canEdit
+    timeEntries={[]}
+    onStartTimeEntry={vi.fn(async () => {})}
+    onStopTimeEntry={vi.fn(async () => {})}
+    onCreateTimeEntry={vi.fn(async () => {})}
+    onUpdateTimeEntry={vi.fn(async () => {})}
+    onDeleteTimeEntry={vi.fn(async () => {})}
+    onRefreshTimeEntries={vi.fn(async () => {})}
+    onOpenOriginalTask={vi.fn()}
+  />);
+
+  const targetButton = await screen.findByRole('button', { name: new RegExp(`循环目标任务，林知夏`) });
+  fireEvent.click(targetButton);
+  fireEvent.change(screen.getByLabelText('详情前置任务'), { target: { value: [firstTask.id] } });
+  expect(screen.getByRole('alert').textContent).toContain('这些前置任务会形成循环');
+  expect(screen.getByRole('button', { name: '保存任务' })).toHaveProperty('disabled', true);
 }, 30000);

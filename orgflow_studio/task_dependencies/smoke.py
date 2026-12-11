@@ -27,7 +27,7 @@ WORKSPACE_ID = "ws_nebula"
 def create_example_project(api_url: str) -> tuple[str, list[str], list[str]]:
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     project_title = f"任务依赖浏览器冒烟项目 {stamp}"
-    task_titles = [f"依赖冒烟任务 {stamp}-{index}" for index in range(1, 4)]
+    task_titles = ["设计", "开发", "验收"]
     passages = [f"执行 {title}。" for title in task_titles]
     meeting = api_request(api_url, f"/workspaces/{WORKSPACE_ID}/meetings", "POST", {
         "title": project_title,
@@ -68,10 +68,21 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
             raise RuntimeError("未找到 Chromium，请在工作区 .tmp/playwright-browsers 下安装 Chromium。") from exc
         context = await browser.new_context()
         page = await context.new_page()
+        browser_diagnostics: list[str] = []
+        page.on("console", lambda message: browser_diagnostics.append(
+            f"console.{message.type}: {message.text}"
+        ))
+        page.on("pageerror", lambda error: browser_diagnostics.append(f"pageerror: {error}"))
+        page.on("requestfailed", lambda request: browser_diagnostics.append(
+            f"requestfailed: {request.method} {request.url} ({request.failure})"
+        ))
+        page.on("response", lambda response: browser_diagnostics.append(
+            f"response.{response.status}: {response.request.method} {response.url}"
+        ) if response.status >= 400 else None)
         page.set_default_timeout(60_000)
         page.set_default_navigation_timeout(60_000)
         try:
-            await page.goto(frontend_url, wait_until="domcontentloaded")
+            await page.goto(frontend_url, wait_until="commit")
             await page.locator(".app-shell").wait_for()
             gateway = page.locator(".gateway-switch select")
             if await gateway.input_value() != "fastapi":
@@ -99,29 +110,37 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
                 await row.locator(".meeting-task-edit").wait_for(state="detached")
                 return row
 
-            # 先建立两条前置关系，再把第一条任务改为依赖第二条，组成三层链。
-            await save_dependencies(titles[0], [task_ids[2]])
-            await save_dependencies(titles[1], [task_ids[2]])
-            first = await save_dependencies(titles[0], [task_ids[1]])
-            await expect(first).to_contain_text(f"前置任务：{titles[1]}")
-            await expect(first.get_by_test_id("task-readiness")).to_have_text("阻塞中，等待前置任务")
-            second = page.locator(f"#project-task-{task_ids[1]}")
-            third = page.locator(f"#project-task-{task_ids[2]}")
-            await expect(second.get_by_test_id("task-readiness")).to_have_text("阻塞中，等待前置任务")
-            await expect(third.get_by_test_id("task-readiness")).to_have_text("可开始")
+            # 建立设计 → 开发 → 验收的依赖链。
+            design = page.locator(f"#project-task-{task_ids[0]}")
+            development = await save_dependencies(titles[1], [task_ids[0]])
+            acceptance = await save_dependencies(titles[2], [task_ids[1]])
+            await expect(design.get_by_test_id("task-readiness")).to_have_text("可开始")
+            await expect(development).to_contain_text(f"前置任务：{titles[0]}")
+            await expect(development.get_by_test_id("task-readiness")).to_have_text("阻塞中，等待前置任务")
+            await expect(acceptance).to_contain_text(f"前置任务：{titles[1]}")
+            await expect(acceptance.get_by_test_id("task-readiness")).to_have_text("阻塞中，等待前置任务")
+
+            readiness_filter = page.get_by_label("按开始状态筛选")
+            await readiness_filter.select_option("waiting")
+            await expect(rows.locator(".meeting-task-title")).to_have_text(titles[1:])
+            await readiness_filter.select_option("ready")
+            await expect(rows.locator(".meeting-task-title")).to_have_text([titles[0]])
+            await readiness_filter.select_option("all")
 
             await page.get_by_role("button", name="依赖顺序").click()
-            expected_order = [titles[2], titles[1], titles[0]]
+            expected_order = titles
             await expect(rows.locator(".meeting-task-title")).to_have_text(expected_order)
 
             stored = {task["id"]: task for task in api_request(api_url, f"/workspaces/{WORKSPACE_ID}/tasks")}
             if [stored[task_id]["dependsOnTaskIds"] for task_id in task_ids] != [
-                [task_ids[1]], [task_ids[2]], [],
+                [], [task_ids[0]], [task_ids[1]],
             ]:
                 raise RuntimeError("前置关系没有持久化到后端。")
+            if [stored[task_id]["status"] for task_id in task_ids] != ["open"] * 3:
+                raise RuntimeError("配置前置关系时不应自动修改任务进度。")
 
             # Reopen while the chain is unfinished to verify persisted readiness.
-            await page.reload(wait_until="domcontentloaded")
+            await page.reload(wait_until="commit")
             await page.locator(".app-shell").wait_for()
             await page.get_by_role("button", name="会议纪要行动项").click()
             await page.get_by_role("button", name="项目任务列表").click()
@@ -130,61 +149,59 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
             rows = page.get_by_test_id("project-task")
             await rows.nth(2).wait_for()
             await expect(rows.locator(".meeting-task-title")).to_have_text(expected_order)
-            reloaded_first = page.locator(f"#project-task-{task_ids[0]}")
-            reloaded_second = page.locator(f"#project-task-{task_ids[1]}")
-            reloaded_third = page.locator(f"#project-task-{task_ids[2]}")
-            await expect(reloaded_first).to_contain_text(f"前置任务：{titles[1]}")
-            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text(
+            reloaded_design = page.locator(f"#project-task-{task_ids[0]}")
+            reloaded_development = page.locator(f"#project-task-{task_ids[1]}")
+            reloaded_acceptance = page.locator(f"#project-task-{task_ids[2]}")
+            await expect(reloaded_development).to_contain_text(f"前置任务：{titles[0]}")
+            await expect(reloaded_design.get_by_test_id("task-readiness")).to_have_text("可开始")
+            await expect(reloaded_development.get_by_test_id("task-readiness")).to_have_text(
                 "阻塞中，等待前置任务",
             )
-            await expect(reloaded_second.get_by_test_id("task-readiness")).to_have_text(
+            await expect(reloaded_acceptance.get_by_test_id("task-readiness")).to_have_text(
                 "阻塞中，等待前置任务",
             )
-            await expect(reloaded_third.get_by_test_id("task-readiness")).to_have_text("可开始")
             await expect(page.get_by_role("button", name="依赖顺序")).to_have_attribute(
                 "aria-pressed", "true",
             )
 
-            # Remove the prerequisite from the task editor, verify it becomes
-            # startable, then restore the chain for the remaining checks.
-            await reloaded_first.get_by_role("button", name="编辑任务").click()
-            first_editor = reloaded_first.locator(".meeting-task-edit")
-            await first_editor.get_by_role(
-                "button", name=f"移除前置任务 {titles[1]}",
+            # Remove the development prerequisite, verify readiness, then restore the chain.
+            await reloaded_development.get_by_role("button", name="编辑任务").click()
+            development_editor = reloaded_development.locator(".meeting-task-edit")
+            await development_editor.get_by_role(
+                "button", name=f"移除前置任务 {titles[0]}",
             ).click()
-            await first_editor.get_by_role("button", name="保存任务").click()
-            await first_editor.wait_for(state="detached")
-            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text("可开始")
+            await development_editor.get_by_role("button", name="保存任务").click()
+            await development_editor.wait_for(state="detached")
+            await expect(reloaded_development.get_by_test_id("task-readiness")).to_have_text("可开始")
             stored = {task["id"]: task for task in api_request(api_url, f"/workspaces/{WORKSPACE_ID}/tasks")}
-            if stored[task_ids[0]]["dependsOnTaskIds"]:
+            if stored[task_ids[1]]["dependsOnTaskIds"]:
                 raise RuntimeError("移除前置任务后，后端仍保留依赖关系。")
 
-            reloaded_first = await save_dependencies(titles[0], [task_ids[1]])
-            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text(
+            reloaded_development = await save_dependencies(titles[1], [task_ids[0]])
+            await expect(reloaded_development.get_by_test_id("task-readiness")).to_have_text(
                 "阻塞中，等待前置任务",
             )
             stored = {task["id"]: task for task in api_request(api_url, f"/workspaces/{WORKSPACE_ID}/tasks")}
-            if stored[task_ids[0]]["dependsOnTaskIds"] != [task_ids[1]]:
+            if stored[task_ids[1]]["dependsOnTaskIds"] != [task_ids[0]]:
                 raise RuntimeError("重新添加前置任务后，后端没有恢复依赖关系。")
 
-            list_predecessor_link = reloaded_first.get_by_role(
-                "button", name=f"{titles[1]} · 未完成",
+            list_predecessor_link = reloaded_development.get_by_role(
+                "button", name=f"{titles[0]} · 未完成",
             )
             await list_predecessor_link.click()
-            await expect(reloaded_second.get_by_role(
+            await expect(reloaded_design.get_by_role(
                 "button", name="收起实际用时",
             )).to_be_visible()
 
-            # Open the real calendar and verify the blocked task's visible
-            # marker and predecessor navigation.
+            # 日历中验证开发任务的阻塞标记和前置任务跳转。
             await page.get_by_role("button", name="项目日历").click()
             await page.get_by_role("region", name="项目日历").wait_for()
             await page.get_by_label("按项目筛选").select_option(project_id)
             blocked_unscheduled = page.get_by_test_id("timeline-unscheduled-task").filter(
-                has_text=titles[0],
+                has_text=titles[1],
             )
-            await blocked_unscheduled.get_by_role("button", name=titles[0]).click()
-            blocked_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=titles[0])
+            await blocked_unscheduled.get_by_role("button", name=titles[1]).click()
+            blocked_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=titles[1])
             await blocked_bar.wait_for()
             if "blocked" not in (await blocked_bar.get_attribute("class") or "").split():
                 raise RuntimeError("日历排期条没有显示阻塞样式。")
@@ -193,29 +210,51 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
                 raise RuntimeError("日历排期条没有显示阻塞状态。")
             blocked_row = blocked_bar.locator("xpath=..")
             await expect(blocked_row.get_by_text("阻塞中", exact=True)).to_be_visible()
-            await blocked_row.get_by_role("button", name=f"前置：{titles[1]}").click()
-            await expect(page.get_by_role("heading", name=titles[1], exact=True)).to_be_visible()
+            await blocked_row.get_by_role("button", name=f"前置：{titles[0]}").click()
+            await expect(page.get_by_role("heading", name=titles[0], exact=True)).to_be_visible()
 
             await page.get_by_role("button", name="会议纪要行动项").click()
             await page.get_by_role("button", name="项目任务列表").click()
             await page.get_by_label("筛选项目").select_option(project_id)
             rows = page.get_by_test_id("project-task")
             await rows.nth(2).wait_for()
-            reloaded_first = page.locator(f"#project-task-{task_ids[0]}")
-            reloaded_second = page.locator(f"#project-task-{task_ids[1]}")
-            reloaded_third = page.locator(f"#project-task-{task_ids[2]}")
-            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text(
+            reloaded_design = page.locator(f"#project-task-{task_ids[0]}")
+            reloaded_development = page.locator(f"#project-task-{task_ids[1]}")
+            reloaded_acceptance = page.locator(f"#project-task-{task_ids[2]}")
+            await reloaded_design.get_by_role("button", name="标记为已完成").click()
+            await expect(reloaded_design.get_by_test_id("task-readiness")).to_have_text("已完成")
+            await expect(reloaded_development.get_by_test_id("task-readiness")).to_have_text("可开始")
+            await expect(reloaded_acceptance.get_by_test_id("task-readiness")).to_have_text(
                 "阻塞中，等待前置任务",
             )
-            await reloaded_third.get_by_role("button", name="标记为已完成").click()
-            await expect(reloaded_second.get_by_test_id("task-readiness")).to_have_text("可开始")
-            await reloaded_second.get_by_role("button", name="标记为已完成").click()
-            await expect(reloaded_first.get_by_test_id("task-readiness")).to_have_text("可开始")
+            await expect(reloaded_development).to_contain_text("状态：进行中")
+            stored = {task["id"]: task for task in api_request(api_url, f"/workspaces/{WORKSPACE_ID}/tasks")}
+            if [stored[task_id]["status"] for task_id in task_ids] != ["completed", "open", "open"]:
+                raise RuntimeError("完成设计后，后续任务状态不应被自动修改。")
+
+            await page.reload(wait_until="commit")
+            await page.locator(".app-shell").wait_for()
+            await page.get_by_role("button", name="会议纪要行动项").click()
+            await page.get_by_role("button", name="项目任务列表").click()
+            await page.get_by_label("筛选项目").select_option(project_id)
+            rows = page.get_by_test_id("project-task")
+            await rows.nth(2).wait_for()
+            reloaded_development = page.locator(f"#project-task-{task_ids[1]}")
+            reloaded_acceptance = page.locator(f"#project-task-{task_ids[2]}")
+            await expect(reloaded_development.get_by_test_id("task-readiness")).to_have_text("可开始")
+            await expect(reloaded_acceptance.get_by_test_id("task-readiness")).to_have_text(
+                "阻塞中，等待前置任务",
+            )
+            await readiness_filter.select_option("waiting")
+            await expect(rows.locator(".meeting-task-title")).to_have_text([titles[2]])
+            await readiness_filter.select_option("ready")
+            await expect(rows.locator(".meeting-task-title")).to_have_text([titles[1]])
+            await readiness_filter.select_option("all")
 
             await page.get_by_role("button", name="项目日历").click()
             await page.get_by_role("region", name="项目日历").wait_for()
             await page.get_by_label("按项目筛选").select_option(project_id)
-            unblocked_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=titles[0])
+            unblocked_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=titles[1])
             await unblocked_bar.wait_for()
             if "blocked" in (await unblocked_bar.get_attribute("class") or "").split():
                 raise RuntimeError("完成前置任务后，日历排期条仍显示阻塞样式。")
@@ -225,12 +264,87 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
             await expect(unblocked_bar.locator("xpath=..").locator(".timeline-task-blocking")).to_have_count(0)
             await unblocked_bar.click()
             await expect(page.get_by_text("开始条件：可开始", exact=True)).to_be_visible()
+        except Exception:
+            state = await page.evaluate("""() => ({
+              url: location.href,
+              title: document.title,
+              body: document.body.innerText.slice(0, 500),
+              root: document.querySelector('#root')?.innerHTML.slice(0, 500),
+            })""")
+            print(f"Chromium 页面状态：{state}", file=sys.stderr)
+            print("Chromium 浏览器诊断日志：", file=sys.stderr)
+            print("\n".join(browser_diagnostics) or "（无浏览器诊断事件）", file=sys.stderr)
+            raise
         finally:
             await page.close()
             await context.close()
             await browser.close()
 
-    print("实测通过：编辑器可移除并恢复前置关系；项目任务列表与日历均显示阻塞状态，前置任务入口可打开任务；完成前置任务后，列表变为可开始，日历阻塞样式、文字和标记均消失。")
+    print("实测通过：设计、开发、验收依赖链已持久化；初始仅设计可开始；完成设计后，开发可开始且验收仍等待前置任务，筛选结果随状态更新。")
+
+
+async def verify_restarted_state(frontend_url: str, api_url: str, project_id: str, task_ids: list[str]) -> None:
+    try:
+        from playwright.async_api import async_playwright, expect
+    except ImportError as exc:
+        raise RuntimeError("请使用包含 examples/team_time_off/requirements.txt 的 Python 环境。") from exc
+
+    tasks = {task["id"]: task for task in api_request(api_url, f"/workspaces/{WORKSPACE_ID}/tasks")}
+    if [tasks[task_id]["dependsOnTaskIds"] for task_id in task_ids] != [
+        [], [task_ids[0]], [task_ids[1]],
+    ]:
+        raise RuntimeError("重启后，设计到开发到验收的依赖关系没有恢复。")
+    if [tasks[task_id]["status"] for task_id in task_ids] != ["completed", "open", "open"]:
+        raise RuntimeError("重启后，任务进度没有从本地数据库恢复。")
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        context = await browser.new_context()
+        page = await context.new_page()
+        page.set_default_timeout(60_000)
+        try:
+            await page.goto(frontend_url, wait_until="commit")
+            await page.locator(".app-shell").wait_for()
+            gateway = page.locator(".gateway-switch select")
+            if await gateway.input_value() != "fastapi":
+                async with page.expect_response(
+                    lambda response: response.url.endswith("/workspaces/ws_nebula/snapshot"),
+                    timeout=15_000,
+                ) as snapshot_response:
+                    await gateway.select_option("fastapi")
+                if (await snapshot_response.value).status != 200:
+                    raise RuntimeError("重启后切换 FastAPI 网关失败。")
+
+            await page.get_by_role("button", name="会议纪要行动项").click()
+            await page.get_by_role("button", name="项目任务列表").click()
+            await page.get_by_label("筛选项目").select_option(project_id)
+            rows = page.get_by_test_id("project-task")
+            await rows.nth(2).wait_for()
+            development = page.locator(f"#project-task-{task_ids[1]}")
+            acceptance = page.locator(f"#project-task-{task_ids[2]}")
+            await expect(development.get_by_test_id("task-readiness")).to_have_text("可开始")
+            await expect(acceptance.get_by_test_id("task-readiness")).to_have_text(
+                "阻塞中，等待前置任务",
+            )
+            await expect(development).to_contain_text("状态：进行中")
+            readiness_filter = page.get_by_label("按开始状态筛选")
+            await readiness_filter.select_option("waiting")
+            await expect(rows.locator(".meeting-task-title")).to_have_text(["验收"])
+            await readiness_filter.select_option("ready")
+            await expect(rows.locator(".meeting-task-title")).to_have_text(["开发"])
+            await page.reload(wait_until="commit")
+            await page.locator(".app-shell").wait_for()
+            await page.get_by_role("button", name="会议纪要行动项").click()
+            await page.get_by_role("button", name="项目任务列表").click()
+            await page.get_by_label("筛选项目").select_option(project_id)
+            development = page.locator(f"#project-task-{task_ids[1]}")
+            await expect(development.get_by_test_id("task-readiness")).to_have_text("可开始")
+        finally:
+            await page.close()
+            await context.close()
+            await browser.close()
+
+    print("实测通过：重启 FastAPI 并复用同一 SQLite 文件后，依赖关系、任务状态和列表筛选结果均已恢复。")
 
 
 def main() -> int:
@@ -254,10 +368,23 @@ def main() -> int:
         api_env["PYTHONPATH"] = os.pathsep.join(python_paths)
         web_env = os.environ.copy()
         web_env["ORGFLOW_API_TARGET"] = f"http://127.0.0.1:{api_port}"
+        api_command = [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "app.main:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(api_port),
+        ]
         with api_log.open("wb") as log_handle:
             api_process = subprocess.Popen(
-                [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(api_port)],
-                cwd=ROOT / "backend", env=api_env, stdout=log_handle, stderr=subprocess.STDOUT,
+                api_command,
+                cwd=ROOT / "backend",
+                env=api_env,
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
             )
         api_url = f"http://127.0.0.1:{api_port}"
         wait_for_server(f"{api_url}/api/health", api_process, api_log)
@@ -278,6 +405,18 @@ def main() -> int:
         frontend_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(frontend_url, web_process, web_log)
         asyncio.run(run_dependency_flow(frontend_url, api_url, project_id, titles, task_ids))
+        stop(api_process)
+        api_process = None
+        with api_log.open("wb") as log_handle:
+            api_process = subprocess.Popen(
+                api_command,
+                cwd=ROOT / "backend",
+                env=api_env,
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
+            )
+        wait_for_server(f"{api_url}/api/health", api_process, api_log)
+        asyncio.run(verify_restarted_state(frontend_url, api_url, project_id, task_ids))
         return 0
     except Exception as exc:  # noqa: BLE001 - surface startup and browser failures as smoke results
         print(f"项目任务依赖浏览器冒烟失败：{exc}", file=sys.stderr)

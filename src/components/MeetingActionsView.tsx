@@ -41,6 +41,7 @@ interface MeetingActionsViewProps {
 type Page = 'meetings' | 'tasks';
 type OrganizeMode = 'model' | 'manual';
 type TaskOrderMode = 'creation' | 'dependency';
+type TaskReadinessFilter = 'all' | 'waiting' | 'ready';
 type ActionDraft = {
   id: string;
   title: string;
@@ -59,6 +60,19 @@ const compareTasksByCreation = (left: ProjectTask, right: ProjectTask) =>
   (left.taskOrder ?? 0) - (right.taskOrder ?? 0) ||
   left.createdAt.localeCompare(right.createdAt) ||
   left.id.localeCompare(right.id);
+
+function createsTaskDependencyCycle(tasks: ProjectTask[], taskId: string, dependencyIds: string[]): boolean {
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
+  const visited = new Set<string>();
+  const reachesTask = (candidateId: string): boolean => {
+    if (candidateId === taskId) return true;
+    if (visited.has(candidateId)) return false;
+    visited.add(candidateId);
+    const candidate = taskById.get(candidateId);
+    return (candidate?.dependsOnTaskIds ?? []).some(reachesTask);
+  };
+  return dependencyIds.some(reachesTask);
+}
 
 function fromSuggestion(
   suggestion: MeetingActionSuggestion,
@@ -120,6 +134,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [templateRevision, setTemplateRevision] = useState(0);
   const [editingTaskId, setEditingTaskId] = useState('');
   const [taskOrderMode, setTaskOrderMode] = useState<TaskOrderMode>('creation');
+  const [taskReadinessFilter, setTaskReadinessFilter] = useState<TaskReadinessFilter>('all');
   const [taskEditTitle, setTaskEditTitle] = useState('');
   const [taskEditAssigneeId, setTaskEditAssigneeId] = useState('');
   const [taskEditDueDate, setTaskEditDueDate] = useState('');
@@ -425,6 +440,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const openTask = (task: ProjectTask) => {
     setPage('tasks');
     setTaskProjectId(task.meetingId);
+    setTaskReadinessFilter('all');
     setFocusedTaskId(task.id);
     setExpandedTaskId(task.id);
     setDiscussionTaskId(task.id);
@@ -574,13 +590,18 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const templateSourceTasks = tasks
     .filter((task) => task.meetingId === templateSourceProjectId)
     .sort((left, right) => (left.taskOrder ?? 0) - (right.taskOrder ?? 0));
-  const visibleTasks = useMemo(() => {
-    const projectTasks = tasks.filter((task) => !taskProjectId || task.meetingId === taskProjectId);
+  const projectTasks = useMemo(() => {
+    const tasksInProject = tasks.filter((task) => !taskProjectId || task.meetingId === taskProjectId);
     return taskOrderMode === 'dependency'
-      ? orderTasksByDependencies(projectTasks)
-      : [...projectTasks].sort(compareTasksByCreation);
+      ? orderTasksByDependencies(tasksInProject)
+      : [...tasksInProject].sort(compareTasksByCreation);
   }, [taskOrderMode, taskProjectId, tasks]);
-  const visibleTaskById = useMemo(() => new Map(visibleTasks.map((task) => [task.id, task])), [visibleTasks]);
+  const visibleTasks = useMemo(() => projectTasks.filter((task) => {
+    if (task.status === 'completed') return taskReadinessFilter === 'all';
+    const canStart = areTaskDependenciesComplete(task, projectTasks);
+    return taskReadinessFilter === 'all' || (taskReadinessFilter === 'ready' ? canStart : !canStart);
+  }), [projectTasks, taskReadinessFilter]);
+  const projectTaskById = useMemo(() => new Map(projectTasks.map((task) => [task.id, task])), [projectTasks]);
 
   return (
     <section className="meeting-actions-view">
@@ -772,11 +793,19 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       ) : (
         <section className="panel meeting-task-list">
           <div className="panel-header">
-            <div><h3>项目任务列表</h3><span className="muted">当前项目共 {visibleTasks.length} 项任务。</span></div>
+            <div><h3>项目任务列表</h3><span className="muted">当前筛选结果 {visibleTasks.length} 项任务。</span></div>
             <div className="meeting-task-list-tools">
               <label>当前项目
                 <select aria-label="筛选项目" value={taskProjectId} onChange={(event) => setTaskProjectId(event.target.value)}>
                   {meetings.map((meeting) => <option key={meeting.id} value={meeting.id}>{meeting.title}</option>)}
+                </select>
+              </label>
+              <label>开始状态
+                <select aria-label="按开始状态筛选" value={taskReadinessFilter}
+                  onChange={(event) => setTaskReadinessFilter(event.target.value as TaskReadinessFilter)}>
+                  <option value="all">全部任务</option>
+                  <option value="waiting">等待前置</option>
+                  <option value="ready">可以开始</option>
                 </select>
               </label>
               <div role="group" aria-label="任务排序方式">
@@ -852,9 +881,18 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
           </form>}
           {visibleTasks.length ? visibleTasks.map((task) => {
             const predecessorIds = task.dependsOnTaskIds ?? [];
+            const incompletePredecessorCount = predecessorIds.filter((id) =>
+              projectTaskById.get(id)?.status !== 'completed',
+            ).length;
+            const taskProjectTasks = projectTasks.filter((candidate) => candidate.meetingId === task.meetingId);
+            const dependencyCycle = editingTaskId === task.id && createsTaskDependencyCycle(
+              taskProjectTasks,
+              task.id,
+              taskEditDependencyIds,
+            );
             const readiness = task.status === 'completed'
               ? '已完成'
-              : areTaskDependenciesComplete(task, visibleTasks)
+              : areTaskDependenciesComplete(task, projectTasks)
                 ? '可开始'
                 : '阻塞中，等待前置任务';
             const eligiblePredecessors = tasks
@@ -870,7 +908,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                   <span>前置任务：</span>
                   {predecessorIds.length
                     ? predecessorIds.map((id) => {
-                      const predecessor = visibleTaskById.get(id);
+                      const predecessor = projectTaskById.get(id);
                       return predecessor
                         ? <button key={id} type="button" className="meeting-task-predecessor-link"
                           onClick={() => openTask(predecessor)} title={`打开前置任务：${predecessor.title}`}>
@@ -879,7 +917,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                         : <span key={id}>任务已不存在</span>;
                     })
                     : <span>无</span>}
-                  <span>· 开始条件：</span>
+                  <span>· 未完成前置：{incompletePredecessorCount} 项 · 开始条件：</span>
                   <strong className={readiness.startsWith('阻塞中') ? 'meeting-task-blocked' : ''}
                     data-testid="task-readiness">{readiness}</strong>
                 </div>
@@ -943,6 +981,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                   </select>
                   <small>按住 Ctrl 或 Command 可选择多个任务；所有前置任务完成后，此任务即可开始。</small>
                 </label>
+                {dependencyCycle && <p className="meeting-message error" role="alert">这些前置任务会形成循环，请移除其中的任务后再保存。</p>}
                 {!!taskEditDependencyIds.length && <div className="meeting-task-edit-dependencies" aria-label="已选前置任务">
                   <strong>已选前置任务</strong>
                   {taskEditDependencyIds.map((dependencyId) => {
@@ -958,7 +997,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                     </div>;
                   })}
                 </div>}
-                <button type="submit" className="btn btn-primary" disabled={!taskEditTitle.trim() || !taskEditAssigneeId || savingTask}>
+                <button type="submit" className="btn btn-primary" disabled={!taskEditTitle.trim() || !taskEditAssigneeId || dependencyCycle || savingTask}>
                   {savingTask ? '正在保存…' : '保存任务'}
                 </button>
               </form>}
@@ -1010,7 +1049,9 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
               </div>}
             </article>
           );
-          }) : <p className="muted">还没有项目任务。回到会议纪要，勾选并确认行动项后即可创建。</p>}
+          }) : projectTasks.length
+            ? <p className="muted">当前筛选条件下没有任务。</p>
+            : <p className="muted">还没有项目任务。回到会议纪要，勾选并确认行动项后即可创建。</p>}
         </section>
       )}
     </section>
