@@ -242,7 +242,15 @@ def main() -> int:
         project_id, titles, task_ids = create_example_project(api_url)
         with web_log.open("wb") as log_handle:
             web_process = subprocess.Popen(
-                ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(web_port), "--strictPort"],
+                [
+                    "node",
+                    str(ROOT / "node_modules" / "vite" / "bin" / "vite.js"),
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(web_port),
+                    "--strictPort",
+                ],
                 cwd=ROOT, env=web_env, stdout=log_handle, stderr=subprocess.STDOUT,
             )
         frontend_url = f"http://127.0.0.1:{web_port}"
