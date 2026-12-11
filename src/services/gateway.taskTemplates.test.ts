@@ -26,7 +26,7 @@ it('creates a task from an edited template draft in another project', async () =
     sourcePassage: '更新后的任务说明',
     checklistItems: ['更新后的检查项'],
     assigneeId: 'mem_zhou',
-    dueDateOffsetDays: template.tasks![0].dueDateOffsetDays,
+    dueDateOffsetDays: 2,
   };
 
   const preview = await defaultGateway.previewProjectChecklistTemplate(
