@@ -434,7 +434,14 @@ def run_smoke() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="启动临时 Orgflow 服务并用真实 Chromium 验证任务评论和附件。",
+        prog="python -m orgflow_studio.task_comments_attachments.smoke",
+        description=(
+            "在临时数据库中启动 FastAPI 和 Vite 服务，使用真实 Chromium 验证任务评论与附件。"
+        ),
+        epilog=(
+            "验证流程包括评论新增、编辑、删除、时间排序与未读状态，附件上传、下载、刷新恢复和删除，"
+            "以及项目日历任务详情联动。运行前请安装后端依赖、npm 依赖和 Playwright Chromium。"
+        ),
         add_help=False,
     )
     options = parser.add_argument_group("选项")
