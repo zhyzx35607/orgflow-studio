@@ -20,7 +20,7 @@
 }
 
 .project-template-heading h3 { margin: 0 0 5px; }
-.project-template-heading p { margin: 0; }
+.project-template-heading p { max-width: 80ch; margin: 0; line-height: 1.5; }
 
 .project-template-controls {
   display: grid;

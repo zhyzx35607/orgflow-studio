@@ -825,6 +825,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
               <button type="button" className="btn btn-outline" onClick={() => void refreshData()} disabled={loading}>刷新列表</button>
             </div>
           </div>
+          <p className="muted">可从现有项目选择一项或多项任务保存为模板，之后在新建项目时套用。</p>
           <div className="meeting-task-template-tools">
             <ProjectTemplatePicker
               workspaceId={workspaceId}
@@ -846,7 +847,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
               setError('');
               setNotice('');
             }}>
-              {saveTemplateOpen ? '取消保存模板' : '保存所选任务为模板'}
+              {saveTemplateOpen ? '取消保存模板' : '从项目任务创建模板'}
             </button>
           </div>
           {saveTemplateOpen && <form className="meeting-save-template" onSubmit={saveTemplate}>

@@ -34,13 +34,13 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 
 ### 一键启动完整应用
 
-安装 Docker Compose 后，在仓库根目录运行：
+确保 Docker Engine 已启动并安装 Docker Compose v2 后，在仓库根目录运行：
 
 ```bash
 docker compose up --build
 ```
 
-构建完成后访问 `http://localhost:8000`。应用使用 FastAPI 和 SQLite，数据库保存在 Compose 卷中；按 `Ctrl+C` 停止服务，运行 `docker compose down` 可停止并移除容器。
+构建完成后访问 `http://localhost:8000`。应用使用 FastAPI 和 SQLite，数据库保存在 Compose 命名卷中；按 `Ctrl+C` 停止服务，运行 `docker compose down` 可停止并移除容器，但会保留数据库卷。
 
 ### 浏览器离线演示
 
@@ -50,11 +50,13 @@ cd orgflow-studio
 npm ci && npm run dev
 ```
 
+需要预先安装 Git、Node.js 和 npm。
+
 在浏览器打开 `http://localhost:5173`。页面右上角可切换组织空间和成员身份。离线演示数据保存在浏览器 LocalStorage 中。
 
 ### 前后端完整运行
 
-在仓库根目录创建 Python 环境并安装依赖。虚拟环境、浏览器缓存和临时数据均位于 Git 忽略的 `.tmp` 目录：
+需要 Python 3、Node.js 和 npm。在仓库根目录创建 Python 环境并安装依赖。虚拟环境、浏览器缓存和临时数据均位于 Git 忽略的 `.tmp` 目录：
 
 ```bash
 export TMPDIR="$PWD/.tmp"
@@ -178,25 +180,24 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studi
 
 ### 重复交付示例
 
-下面示例把一次版本发布项目保存为模板，再创建下一次版本发布项目。
+下面示例把一次版本发布项目保存为模板，再创建下一次版本发布项目。它是示例配置，不是初始演示数据：演示项目「平台上线准备会」默认只有「确认上线清单」一项任务及两条检查项。要按此示例操作，请先在该项目中创建「确认发布范围」「执行发布前验证」「检查监控告警」三项任务，设置相应检查清单，将前两项归入「发布准备」、最后一项归入「上线后跟踪」，并设置「检查监控告警」依赖「执行发布前验证」。
 
-1. 打开项目「平台上线准备会」的「项目任务列表」，保留「发布准备」分组中的「确认发布范围」「执行发布前验证」和「上线后跟踪」分组中的「检查监控告警」。选择「保存所选任务为模板」，填写「版本发布清单」并保存。
+1. 打开项目「平台上线准备会」的「项目任务列表」，仅勾选「发布准备」分组中的「确认发布范围」「执行发布前验证」和「上线后跟踪」分组中的「检查监控告警」，不要勾选默认种子任务「确认上线清单」。选择「保存所选任务为模板」，填写「版本发布清单」并保存。
 2. 在新建项目页面填写项目名称「2027 年 1 月版本发布」，打开「套用模板」并选择「版本发布清单」。预览会显示三项任务、原有分组、每项检查清单以及「检查监控告警」依赖「执行发布前验证」的关系，同时提示人员和日期为空、任务状态为未开始。
 3. 确认预览后创建项目。打开新项目逐项检查任务标题、描述、分组、检查清单和依赖关系，确认任务均为初始状态，且没有来源项目的评论或运行记录。
 4. 在新项目中完成「确认发布范围」，再修改新项目中的任务标题或检查项。回到来源项目核对原任务仍保持原样，说明两个项目相互独立。
 5. 在模板管理中将「版本发布清单」改名或删除，重启应用后重新打开新建项目，确认已创建项目不受影响，仍可使用其他模板创建项目。
 
-真实 Chromium 冒烟会在隔离的临时 SQLite 数据库中完成上述流程，并核对模板持久化、任务初始状态、分组、检查清单、依赖关系、模板管理和项目独立性。准备 Python 依赖、npm 包及 Chromium 后运行：
+真实 Chromium 冒烟会在隔离的临时 SQLite 数据库中运行独立流程：添加三项来源任务，与种子任务一同保存为四项模板；检查来源模板快照和预览中的分组与前置依赖；移除一项并创建三项任务后，检查生成任务的分组与依赖；再验证检查项、负责人、截止日期、任务编辑与完成、模板改名和排序、复制与删除、后端重启后的模板结构持久化，以及来源项目和已创建项目不受模板编辑影响。准备 Python 依赖、npm 包及 Chromium 后运行：
 
 ```bash
-export TMPDIR="$PWD/.tmp"
+export TMPDIR="${TMPDIR:-$HOME/.cache/orgflow-studio-tmp}"
 mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
 python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
 npm ci
-PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright install chromium
-PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python scripts/smoke_project_checklist_templates.py
+PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" python3 scripts/smoke_project_checklist_templates.py
 ```
 
 清单模板可独立使用，无需启用项目日历或工时模块。

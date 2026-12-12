@@ -56,9 +56,9 @@ def test_template_save_preview_apply_edit_and_restart(tmp_path: Path) -> None:
             "title": "确认上线清单",
             "sourcePassage": "周牧野将在 2026-12-11 前确认上线清单。",
             "checklistItems": ["确认上线范围和负责人", "核对验收条件与回退安排"],
-            "assigneeId": "mem_zhou",
-            "assigneeName": "周牧野",
-            "dueDateOffsetDays": 8,
+            "assigneeId": "",
+            "assigneeName": "",
+            "dueDateOffsetDays": None,
             "taskOrder": 1,
             "groupName": "",
             "dependsOnTaskIds": [],
@@ -433,6 +433,144 @@ def test_template_edit_copy_delete_and_frozen_instances(tmp_path: Path) -> None:
         assert copied.json()["id"] not in {item["id"] for item in remaining_templates}
 
 
+def test_template_update_validates_dependencies_and_preserves_unassigned_tasks(tmp_path: Path) -> None:
+    with TestClient(create_app(str(tmp_path / "template-update-dependencies.sqlite3"))) as client:
+        source = client.post(
+            "/api/workspaces/ws_nebula/meetings",
+            json={
+                "title": "模板依赖来源",
+                "meetingDate": "2026-12-20",
+                "notes": "准备工作。完成交付。",
+                "createdBy": "mem_lin",
+            },
+        ).json()
+        source_tasks = client.post(
+            f"/api/workspaces/ws_nebula/meetings/{source['id']}/tasks",
+            json={
+                "actorId": "mem_lin",
+                "tasks": [
+                    {
+                        "title": "准备工作",
+                        "assigneeId": "mem_lin",
+                        "dueDate": "2026-12-21",
+                        "sourcePassage": "准备工作。",
+                    },
+                    {
+                        "title": "完成交付",
+                        "assigneeId": "mem_lin",
+                        "dueDate": "2026-12-22",
+                        "sourcePassage": "完成交付。",
+                    },
+                ],
+            },
+        ).json()["created"]
+        template = client.post(
+            "/api/workspaces/ws_nebula/project-checklist-templates",
+            json={
+                "actorId": "mem_lin",
+                "name": "依赖清单",
+                "projectId": source["id"],
+                "taskIds": [task["id"] for task in source_tasks],
+            },
+        ).json()
+
+        def update_payload(dependencies: list[list[str]]) -> dict[str, object]:
+            return {
+                "actorId": "mem_lin",
+                "name": "依赖清单",
+                "tasks": [
+                    {
+                        "id": task["id"],
+                        "title": task["title"],
+                        "sourcePassage": task["sourcePassage"],
+                        "checklistItems": task["checklistItems"],
+                        "assigneeId": "mem_lin",
+                        "dueDateOffsetDays": task["dueDateOffsetDays"],
+                        "taskOrder": index,
+                        "dependsOnTaskIds": dependencies[index - 1],
+                    }
+                    for index, task in enumerate(template["tasks"], start=1)
+                ],
+            }
+
+        invalid_dependencies = [
+            ([], ["missing_template_task"]),
+            ([], ["task_2", "task_2"]),
+            (["task_1"], []),
+            (["task_2"], ["task_1"]),
+        ]
+        for dependencies in invalid_dependencies:
+            response = client.patch(
+                f"/api/workspaces/ws_nebula/project-checklist-templates/{template['id']}",
+                json=update_payload(dependencies),
+            )
+            assert response.status_code == 422
+
+        persisted = next(
+            item for item in client.get(
+                "/api/workspaces/ws_nebula/project-checklist-templates"
+            ).json() if item["id"] == template["id"]
+        )
+        assert persisted["tasks"] == template["tasks"]
+
+        valid_payload = update_payload(([], ["task_1"]))
+        for task in valid_payload["tasks"]:
+            task["assigneeId"] = ""
+        updated = client.patch(
+            f"/api/workspaces/ws_nebula/project-checklist-templates/{template['id']}",
+            json=valid_payload,
+        )
+        assert updated.status_code == 200
+        assert [task["dependsOnTaskIds"] for task in updated.json()["tasks"]] == [
+            [], ["task_1"],
+        ]
+        assert [(task["assigneeId"], task["assigneeName"]) for task in updated.json()["tasks"]] == [
+            ("", ""), ("", ""),
+        ]
+
+        target = client.post(
+            "/api/workspaces/ws_nebula/meetings",
+            json={
+                "title": "模板依赖目标",
+                "meetingDate": "2026-12-25",
+                "notes": "",
+                "createdBy": "mem_lin",
+            },
+        ).json()
+        apply_payload = {
+            "actorId": "mem_lin",
+            "projectStartDate": "2026-12-25",
+            "tasks": [
+                {
+                    "id": task["id"],
+                    "title": task["title"],
+                    "assigneeId": task["assigneeId"],
+                    "dueDateOffsetDays": task["dueDateOffsetDays"],
+                }
+                for task in updated.json()["tasks"]
+            ],
+        }
+        preview = client.post(
+            f"/api/workspaces/ws_nebula/project-checklist-templates/{template['id']}/preview",
+            json=apply_payload,
+        )
+        assert preview.status_code == 200
+        assert [task["dependsOnTaskIds"] for task in preview.json()["tasks"]] == [
+            [], ["task_1"],
+        ]
+
+        applied = client.post(
+            f"/api/workspaces/ws_nebula/project-checklist-templates/{template['id']}/apply",
+            json={"projectId": target["id"], **apply_payload},
+        )
+        assert applied.status_code == 201
+        created = applied.json()["created"]
+        assert [task["dependsOnTaskIds"] for task in created] == [
+            [], [created[0]["id"]],
+        ]
+        assert all(not task["assigneeId"] and not task["assigneeName"] for task in created)
+
+
 def test_template_preserves_groups_and_dependencies_without_source_state(tmp_path: Path) -> None:
     with TestClient(create_app(str(tmp_path / "template-structure.sqlite3"))) as client:
         source = client.post(
@@ -503,6 +641,11 @@ def test_template_preserves_groups_and_dependencies_without_source_state(tmp_pat
             ("验收", ["核对结果", "记录问题"]),
         ]
         assert template["tasks"][1]["dependsOnTaskIds"] == ["task_1"]
+        assert all(
+            not task["assigneeId"] and not task["assigneeName"]
+            and task["dueDateOffsetDays"] is None
+            for task in template["tasks"]
+        )
 
         target = client.post(
             "/api/workspaces/ws_nebula/meetings",

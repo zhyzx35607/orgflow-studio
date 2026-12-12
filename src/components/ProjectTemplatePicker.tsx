@@ -314,7 +314,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
   };
 
   const deleteTemplate = async () => {
-    if (!selectedTemplate) return;
+    if (!selectedTemplate || !window.confirm(`确定删除任务清单模板“${selectedTemplate.name}”吗？删除后无法恢复；已创建的项目任务不会受影响。`)) return;
     setTemplateActionBusy(true);
     setError('');
     setNotice('');
@@ -368,10 +368,10 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
       {open && <div className="project-template-panel">
         <div className="project-template-heading">
           <div><h3>{managing ? '管理任务清单模板' : '套用任务清单模板'}</h3><p className="muted">{managing
-            ? '编辑模板名称、任务说明和顺序。'
+            ? '可修改模板名称、任务名称、任务说明和顺序；保存只影响模板，不会改动已创建的项目任务。'
             : projectId
-              ? '任务说明、检查项、分组和依赖会保留，可在预览中调整负责人和日期。'
-              : '任务说明、检查项、分组和依赖会保留。新项目默认不分配人员、不复制日期，可在预览中设置。'}</p></div>
+              ? '预览中可编辑任务名称、负责人、截止日期、任务说明和检查项；分组与依赖按模板保留。'
+              : '新项目默认不分配人员、不复制截止日期。预览中可编辑任务名称、说明和检查项，并设置负责人、截止日期；分组与依赖按模板保留。'}</p></div>
         </div>
         {loadingTemplates ? <p className="muted">正在读取清单模板…</p> : empty ? (
           <p className="muted">当前空间还没有任务清单模板。可先从现有项目任务列表保存模板。</p>
@@ -449,7 +449,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
             </div>
             {projectId ? <button type="button" className="btn btn-primary" onClick={() => void handleApply()} disabled={!canApply || applying || loadingPreview}>
               {applying ? <LoaderCircle size={15} className="project-template-spinner" /> : <Check size={15} />} 套用到当前项目（{tasks.length} 项）
-            </button> : <p className="project-template-ready muted">{tasks.length} 项任务将在新项目创建后一起生成。</p>}
+            </button> : <p className="project-template-ready muted">预览中的 {tasks.length} 项任务会在新项目创建成功后生成，并加入该项目任务列表。</p>}
           </>}
         </>}
         {error && <p className="project-template-error" role="alert">{error}</p>}
