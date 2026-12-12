@@ -233,7 +233,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
     try {
       const updated = await defaultGateway.updateProjectTask(workspaceId, task.id, currentActor.id, { dueDate });
       setTasks((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
-      setAnchorDate(updated.dueDate);
+      if (!dates.includes(updated.dueDate)) setAnchorDate(updated.dueDate);
       if (selectedTaskId === task.id) setDraftDueDate(updated.dueDate);
       setNotice(`“${task.title}”的截止日期已调整至 ${updated.dueDate}。`);
     } catch (cause) {
@@ -261,7 +261,9 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
       setDraftEndDate(updated.endDate ?? '');
       setDraftDueDate(updated.dueDate);
       setDraftDependencyIds(updated.dependsOnTaskIds ?? []);
-      setAnchorDate(updated.dueDate);
+      if (updated.dueDate !== selectedTask.dueDate && !dates.includes(updated.dueDate)) {
+        setAnchorDate(updated.dueDate);
+      }
       setNotice('任务日期和前置关系已更新。');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));

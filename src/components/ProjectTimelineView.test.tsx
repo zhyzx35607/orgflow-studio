@@ -118,6 +118,83 @@ it('updates a task deadline from the calendar detail and opens its original task
   expect(onOpenOriginalTask).toHaveBeenCalledWith(task.id);
 }, 30000);
 
+it('keeps the current week when scheduling a task with a distant unchanged deadline', async () => {
+  defaultGateway.setMode('local');
+  defaultGateway.resetLocalDemoData();
+  const members = createDefaultSeedBundle().members.filter((member) => member.workspaceId === 'ws_nebula');
+  const currentActor = members.find((member) => member.id === 'mem_lin')!;
+  const today = localToday();
+  const dueDate = addDays(today, 20);
+  const [task] = await defaultGateway.createProjectTasks('ws_nebula', 'meeting_platform_launch_sync', currentActor.id, [
+    { title: '远期截止排期任务', assigneeId: currentActor.id, dueDate, sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
+  ]);
+  render(<ProjectTimelineView
+    workspaceId="ws_nebula"
+    members={members}
+    currentActor={currentActor}
+    canEdit
+    timeEntries={[]}
+    onStartTimeEntry={vi.fn(async () => {})}
+    onStopTimeEntry={vi.fn(async () => {})}
+    onCreateTimeEntry={vi.fn(async () => {})}
+    onUpdateTimeEntry={vi.fn(async () => {})}
+    onDeleteTimeEntry={vi.fn(async () => {})}
+    onRefreshTimeEntries={vi.fn(async () => {})}
+    onOpenOriginalTask={vi.fn()}
+  />);
+
+  const unscheduledTask = (await screen.findAllByTestId('timeline-unscheduled-task'))
+    .find((button) => button.textContent?.includes(task.title));
+  expect(unscheduledTask).toBeTruthy();
+  fireEvent.click(unscheduledTask!);
+  fireEvent.change(screen.getByLabelText('排期开始日期'), { target: { value: today } });
+  fireEvent.change(screen.getByLabelText('排期结束日期'), { target: { value: addDays(today, 1) } });
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }));
+
+  const taskBar = await screen.findByRole('button', {
+    name: new RegExp(`${task.title}，林知夏，截止 ${dueDate}，排期 ${today} 至 ${addDays(today, 1)}`),
+  });
+  expect(taskBar).toBeTruthy();
+}, 30000);
+
+it('moves the calendar when a task deadline changes beyond the current view', async () => {
+  defaultGateway.setMode('local');
+  defaultGateway.resetLocalDemoData();
+  const members = createDefaultSeedBundle().members.filter((member) => member.workspaceId === 'ws_nebula');
+  const currentActor = members.find((member) => member.id === 'mem_lin')!;
+  const today = localToday();
+  const taskTitle = '跨视图截止日期任务';
+  const [task] = await defaultGateway.createProjectTasks('ws_nebula', 'meeting_platform_launch_sync', currentActor.id, [
+    { title: taskTitle, assigneeId: currentActor.id, dueDate: today, sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
+  ]);
+  render(<ProjectTimelineView
+    workspaceId="ws_nebula"
+    members={members}
+    currentActor={currentActor}
+    canEdit
+    timeEntries={[]}
+    onStartTimeEntry={vi.fn(async () => {})}
+    onStopTimeEntry={vi.fn(async () => {})}
+    onCreateTimeEntry={vi.fn(async () => {})}
+    onUpdateTimeEntry={vi.fn(async () => {})}
+    onDeleteTimeEntry={vi.fn(async () => {})}
+    onRefreshTimeEntries={vi.fn(async () => {})}
+    onOpenOriginalTask={vi.fn()}
+  />);
+
+  fireEvent.click(await screen.findByRole('button', {
+    name: `${taskTitle}，林知夏，截止 ${today}，进行中`,
+  }));
+  const dueDate = addDays(today, 20);
+  fireEvent.change(screen.getByLabelText('任务截止日期'), { target: { value: dueDate } });
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }));
+
+  expect(await screen.findByRole('button', {
+    name: `${taskTitle}，林知夏，截止 ${dueDate}，进行中`,
+  })).toBeTruthy();
+  expect((await defaultGateway.listProjectTasks('ws_nebula')).find(({ id }) => id === task.id)?.dueDate).toBe(dueDate);
+}, 30000);
+
 it('edits predecessor links from task details and reflects readiness after saving', async () => {
   defaultGateway.setMode('local');
   defaultGateway.resetLocalDemoData();
