@@ -21,6 +21,7 @@ import {
   ProjectChecklistTemplate,
   ProjectChecklistTemplateDraftTask,
   ProjectChecklistTemplatePreview,
+  ProjectChecklistTemplateTask,
   ProjectTaskEdits,
   TimeEntry,
   WorkflowDefinition,
@@ -104,6 +105,51 @@ function addDateOffset(date: string, offsetDays: number | null): string {
   if (offsetDays === null) return '';
   const [year, month, day] = date.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, day + offsetDays)).toISOString().slice(0, 10);
+}
+
+function normalizeChecklistItems(items: string[] | null | undefined): string[] {
+  return (items ?? []).filter((item) => item.trim()).map((item) => item.trim());
+}
+
+function prepareProjectChecklistTemplateTasks(
+  template: ProjectChecklistTemplate,
+  drafts: ProjectChecklistTemplateDraftTask[],
+  projectStartDate: string,
+  members: WorkspaceMember[],
+): ProjectChecklistTemplateTask[] {
+  const sourceTasks = template.tasks ?? [];
+  const sourceById = new Map(sourceTasks.map((task) => [task.id ?? task.templateTaskId ?? '', task]));
+  const requestedIds = drafts.map((draft) => draft.id ?? '');
+  if (!requestedIds.length) throw new Error('至少保留一项任务才能创建项目。');
+  if (requestedIds.length !== new Set(requestedIds).size) throw new Error('请勿重复选择同一项模板任务。');
+  if (requestedIds.some((taskId) => !sourceById.has(taskId))) throw new Error('所选任务必须属于当前模板。');
+
+  const requestedIdSet = new Set(requestedIds);
+  return drafts.map((draft, index) => {
+    const taskId = draft.id!;
+    const original = sourceById.get(taskId)!;
+    const title = draft.title.trim();
+    if (!title) throw new Error('任务名称不能为空。');
+    const assignee = members.find((member) => member.id === draft.assigneeId);
+    if (draft.assigneeId && !assignee) throw new Error('负责人必须属于当前工作空间。');
+    const prepared: ProjectChecklistTemplateTask = {
+      ...original,
+      id: taskId,
+      title,
+      sourcePassage: draft.sourcePassage ?? original.sourcePassage ?? '',
+      checklistItems: normalizeChecklistItems(draft.checklistItems ?? original.checklistItems),
+      assigneeId: assignee?.id ?? '',
+      assigneeName: assignee?.name ?? '',
+      dueDateOffsetDays: draft.dueDateOffsetDays ?? null,
+      dueDate: addDateOffset(projectStartDate, draft.dueDateOffsetDays ?? null),
+      taskOrder: original.taskOrder ?? index + 1,
+      groupName: draft.groupName ?? original.groupName ?? '',
+      dependsOnTaskIds: (draft.dependsOnTaskIds ?? original.dependsOnTaskIds ?? [])
+        .filter((dependencyId) => dependencyId !== taskId && requestedIdSet.has(dependencyId)),
+    };
+    delete prepared.groupId;
+    return prepared;
+  }).sort((left, right) => left.taskOrder - right.taskOrder);
 }
 
 function loadProjectChecklistTemplates(): ProjectChecklistTemplateStore {
@@ -840,11 +886,17 @@ export class OrgFlowGateway {
       return (await response.json()) as ProjectChecklistTemplate;
     }
 
+    if (taskIds.length !== new Set(taskIds).size) throw new Error('请勿重复选择同一项任务。');
+
     const meeting = await this.getMeeting(workspaceId, projectId);
     const selectedTasks = (await this.listProjectTasks(workspaceId))
       .filter((task) => task.meetingId === projectId && taskIds.includes(task.id))
-      .sort((left, right) => (left.taskOrder ?? 0) - (right.taskOrder ?? 0));
-    if (selectedTasks.length !== new Set(taskIds).size) throw new Error('所选任务必须属于来源项目。');
+      .sort((left, right) =>
+        (left.taskOrder ?? 0) - (right.taskOrder ?? 0) ||
+        left.createdAt.localeCompare(right.createdAt) ||
+        left.id.localeCompare(right.id),
+      );
+    if (selectedTasks.length !== taskIds.length) throw new Error('所选任务必须全部属于来源项目。');
     const now = new Date().toISOString();
     const id = `project_checklist_template_${Date.now().toString(36)}`;
     const templateTaskIds = new Map(
@@ -861,16 +913,15 @@ export class OrgFlowGateway {
         id: templateTaskIds.get(task.id)!,
         title: task.title,
         sourcePassage: task.sourcePassage,
-        checklistItems: [...(task.checklistItems ?? [])],
+        checklistItems: normalizeChecklistItems(task.checklistItems),
         assigneeId: '',
         assigneeName: '',
         dueDateOffsetDays: null,
-        groupName: task.groupName ?? null,
-        groupId: task.groupId ?? null,
+        groupName: task.groupName ?? '',
         dependsOnTaskIds: (task.dependsOnTaskIds ?? [])
           .map((taskId) => templateTaskIds.get(taskId))
           .filter((taskId): taskId is string => Boolean(taskId)),
-        taskOrder: task.taskOrder ?? index,
+        taskOrder: index + 1,
       })),
       createdAt: now,
       updatedAt: now,
@@ -1057,19 +1108,8 @@ export class OrgFlowGateway {
       return (await response.json()) as ProjectChecklistTemplatePreview;
     }
 
-    const sourceTasks = template.tasks ?? [];
-    const byId = new Map(sourceTasks.map((task) => [task.id ?? task.templateTaskId ?? '', task]));
-    const previewTasks = initialTasks.map((draft, index) => {
-      const original = byId.get(draft.id ?? '') ?? sourceTasks[index];
-      return {
-        ...original,
-        ...draft,
-        id: draft.id ?? original?.id,
-        checklistItems: [...draft.checklistItems],
-        taskOrder: original?.taskOrder ?? draft.taskOrder ?? index,
-        dueDate: addDateOffset(projectStartDate, draft.dueDateOffsetDays),
-      };
-    });
+    const members = loadLocalBundle().members.filter((member) => member.workspaceId === workspaceId);
+    const previewTasks = prepareProjectChecklistTemplateTasks(template, initialTasks, projectStartDate, members);
     return {
       template: {
         id: template.id,
@@ -1114,35 +1154,32 @@ export class OrgFlowGateway {
     if (!template) throw new Error('未找到任务清单模板。');
     const meeting = await this.getMeeting(workspaceId, projectId);
     const members = loadLocalBundle().members.filter((member) => member.workspaceId === workspaceId);
-    const sourceTasks = template.tasks ?? [];
-    const byId = new Map(sourceTasks.map((task) => [task.id ?? task.templateTaskId ?? '', task]));
+    const preparedTasks = prepareProjectChecklistTemplateTasks(template, tasks, projectStartDate, members);
     const now = new Date().toISOString();
     const createdTaskIds = new Map(
-      tasks.map((draft) => [draft.id ?? '', `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`]),
+      preparedTasks.map((task) => [task.id ?? '', `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`]),
     );
-    const created = tasks.map((draft, index) => {
-      const original = byId.get(draft.id ?? '') ?? sourceTasks[index];
-      const assignee = members.find((member) => member.id === draft.assigneeId);
-      if (!draft.title.trim() || (draft.assigneeId && !assignee)) throw new Error('请为每项任务填写名称并选择当前空间成员。');
+    const meetingTasks = (await this.listProjectTasks(workspaceId)).filter((task) => task.meetingId === projectId);
+    const currentOrder = Math.max(0, ...meetingTasks.map((task) => task.taskOrder ?? 0));
+    const created = preparedTasks.map((task, index) => {
       return {
-        id: createdTaskIds.get(draft.id ?? '')!,
+        id: createdTaskIds.get(task.id ?? '')!,
         workspaceId,
         meetingId: projectId,
         meetingTitle: meeting.title,
-        title: draft.title.trim(),
-        assigneeId: assignee?.id ?? '',
-        assigneeName: assignee?.name ?? '',
-        dueDate: addDateOffset(projectStartDate, draft.dueDateOffsetDays),
+        title: task.title,
+        assigneeId: task.assigneeId,
+        assigneeName: task.assigneeName ?? '',
+        dueDate: task.dueDate ?? '',
         startDate: null,
         endDate: null,
-        sourcePassage: draft.sourcePassage,
-        checklistItems: [...draft.checklistItems],
-        taskOrder: original?.taskOrder ?? draft.taskOrder ?? index,
-        dependsOnTaskIds: (draft.dependsOnTaskIds ?? [])
+        sourcePassage: task.sourcePassage,
+        checklistItems: [...task.checklistItems],
+        taskOrder: currentOrder + index + 1,
+        dependsOnTaskIds: (task.dependsOnTaskIds ?? [])
           .map((taskId) => createdTaskIds.get(taskId))
           .filter((taskId): taskId is string => Boolean(taskId)),
-        groupName: draft.groupName ?? original?.groupName ?? null,
-        groupId: draft.groupId ?? original?.groupId ?? null,
+        groupName: task.groupName ?? '',
         status: 'open' as const,
         createdAt: now,
         updatedAt: now,

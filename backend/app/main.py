@@ -193,7 +193,7 @@ class ProjectChecklistTemplateTaskPayload(BaseModel):
     title: str = Field(min_length=1)
     sourcePassage: str = ""
     checklistItems: list[str] = Field(default_factory=list)
-    assigneeId: str = Field(min_length=1)
+    assigneeId: str = ""
     dueDateOffsetDays: int | None = None
     taskOrder: int = Field(ge=1)
     groupName: str | None = None
@@ -406,6 +406,38 @@ def checklist_template_tasks_for_selection(
             "dueDate": due_date.isoformat() if due_date else "",
         })
     return sorted(prepared, key=lambda task: task["taskOrder"])
+
+
+def validate_template_task_dependencies(tasks: list[dict[str, Any]]) -> None:
+    task_ids = {task["id"] for task in tasks}
+    dependencies_by_task: dict[str, list[str]] = {}
+    for task in tasks:
+        task_id = task["id"]
+        dependency_ids = task.get("dependsOnTaskIds") or []
+        if len(dependency_ids) != len(set(dependency_ids)):
+            raise HTTPException(status_code=422, detail="请勿重复选择同一项模板前置任务。")
+        if task_id in dependency_ids:
+            raise HTTPException(status_code=422, detail="模板任务不能以前置自身。")
+        if any(dependency_id not in task_ids for dependency_id in dependency_ids):
+            raise HTTPException(status_code=422, detail="前置任务必须属于当前模板。")
+        dependencies_by_task[task_id] = dependency_ids
+
+    states: dict[str, int] = {}
+
+    def has_cycle(task_id: str) -> bool:
+        state = states.get(task_id, 0)
+        if state == 1:
+            return True
+        if state == 2:
+            return False
+        states[task_id] = 1
+        if any(has_cycle(dependency_id) for dependency_id in dependencies_by_task[task_id]):
+            return True
+        states[task_id] = 2
+        return False
+
+    if any(has_cycle(task_id) for task_id in dependencies_by_task):
+        raise HTTPException(status_code=422, detail="模板任务前置关系不能形成循环。")
 
 
 def project_tasks_for_workspace(
@@ -1504,19 +1536,21 @@ def create_app(db_path: str | None = None) -> FastAPI:
             title = draft.title.strip()
             if not title:
                 raise HTTPException(status_code=422, detail="任务名称不能为空。")
-            assignee = db.execute(
-                "SELECT id, name FROM members WHERE id = ? AND workspace_id = ?",
-                (draft.assigneeId, ws_id),
-            ).fetchone()
-            if not assignee:
-                raise HTTPException(status_code=422, detail="负责人必须属于当前工作空间。")
+            assignee = None
+            if draft.assigneeId:
+                assignee = db.execute(
+                    "SELECT id, name FROM members WHERE id = ? AND workspace_id = ?",
+                    (draft.assigneeId, ws_id),
+                ).fetchone()
+                if not assignee:
+                    raise HTTPException(status_code=422, detail="负责人必须属于当前工作空间。")
             edited_tasks.append({
                 "id": draft.id,
                 "title": title,
                 "sourcePassage": draft.sourcePassage,
                 "checklistItems": normalize_checklist_items(draft.checklistItems),
-                "assigneeId": assignee["id"],
-                "assigneeName": assignee["name"],
+                "assigneeId": assignee["id"] if assignee else "",
+                "assigneeName": assignee["name"] if assignee else "",
                 "dueDateOffsetDays": draft.dueDateOffsetDays,
                 "taskOrder": draft.taskOrder,
                 "groupName": draft.groupName if draft.groupName is not None else existing_by_id[draft.id].get("groupName", ""),
@@ -1528,6 +1562,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             })
         for index, task in enumerate(sorted(edited_tasks, key=lambda item: item["taskOrder"]), start=1):
             task["taskOrder"] = index
+        validate_template_task_dependencies(edited_tasks)
 
         db.execute(
             """

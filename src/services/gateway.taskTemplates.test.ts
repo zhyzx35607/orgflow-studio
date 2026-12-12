@@ -17,6 +17,7 @@ it('creates a task from an edited template draft in another project', async () =
   const template = await defaultGateway.saveProjectChecklistTemplate(
     'ws_nebula', 'mem_zhou', '发布检查模板', sourceProject.id, [sourceTask.id],
   );
+  expect(template.tasks![0]).toMatchObject({ assigneeId: '', assigneeName: '', dueDateOffsetDays: null });
   const targetProject = await defaultGateway.createMeeting('ws_nebula', {
     title: '模板目标项目', meetingDate: '2026-12-20', notes: '', createdBy: 'mem_zhou',
   });
