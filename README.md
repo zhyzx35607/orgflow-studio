@@ -108,7 +108,7 @@ python -m orgflow_studio.time_entries.smoke
 
 从项目导航打开「项目日历」，选择项目后可在周视图和月视图间切换，也可按负责人筛选。日历同时展示项目任务和项目里程碑，任务卡片包含标题、负责人和截止日期，里程碑卡片包含名称和目标日期；未完成且已逾期或三天内到期的任务会醒目标记。任务有开始和结束日期时，日历同时显示排期范围；尚未安排的任务会列在侧栏。
 
-点击任务或里程碑会打开对应详情。任务侧栏可修改截止日期、开始日期和结束日期，里程碑详情可调整目标日期。保存后周历和月历会立即刷新。拥有现有 `schema:edit` 权限（或 `org:admin`）的成员可拖动任务或里程碑调整日期；结束日期不能早于开始日期，需要取消任务排期时可在侧栏清除开始和结束日期。选择「打开原任务」或「打开项目」会进入对应的现有详情，任务列表、项目详情和日历共用同一保存流程。任务日期属于排期信息，与项目工时记录的实际投入相互独立。
+点击任务会打开日历内的任务详情，点击里程碑会进入对应项目详情。任务侧栏可修改截止日期、开始日期和结束日期；拖动任务可调整其截止日期或排期范围，并立即同步到现有任务记录。结束日期不能早于开始日期，需要取消任务排期时可在侧栏清除开始和结束日期。选择「打开原任务」或「打开项目」会进入对应的现有详情，任务列表和日历读取同一任务记录。任务日期属于排期信息，与项目工时记录的实际投入相互独立。
 
 要在真实 Chromium 浏览器中创建三条项目任务、拖动改期、刷新核对日期，并检查只读成员权限，可安装浏览器依赖后运行：
 
@@ -120,10 +120,10 @@ python3 -m venv "$TMPDIR/venv"
 python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
 npm ci
 PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright install chromium
-PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.project_timeline.smoke
+PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.project_calendar.smoke
 ```
 
-冒烟流程通过会议纪要页面新建项目任务并创建项目里程碑，再进入项目日历检查周/月视图、负责人筛选、临近截止标记、任务与里程碑日期修改后的即时更新、原任务和项目详情跳转、未排期列表、跨日拖动、刷新持久化和只读账号。它使用临时 SQLite 数据库，不会改动演示数据。
+冒烟流程通过会议纪要页面新建项目任务并创建项目里程碑，再进入项目日历检查周/月视图、负责人筛选、临近截止标记、项目详情跳转、未排期列表、任务截止日期和排期拖动、刷新持久化及只读账号下的展示。它使用临时 SQLite 数据库，不会改动演示数据。
 
 ## 项目成员任务负载
 
@@ -281,7 +281,7 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
@@ -289,7 +289,7 @@ python examples/team_time_off/smoke.py
 python -m orgflow_studio.team_directory.smoke
 python scripts/smoke-meeting-finder.py
 python -m orgflow_studio.time_entries.smoke
-python -m orgflow_studio.project_timeline.smoke
+python -m orgflow_studio.project_calendar.smoke
 python -m orgflow_studio.task_dependencies.smoke
 python -m orgflow_studio.task_comments_attachments.smoke
 python -m orgflow_studio.assignee_workload.smoke

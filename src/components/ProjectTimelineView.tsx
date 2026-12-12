@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, ExternalLink, RefreshCw, Save } from 'lucide-react';
 import { defaultGateway } from '../services/gateway';
-import { ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
+import { Meeting, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { areTaskDependenciesComplete } from '../engine/taskDependencies';
 import { TaskTimeEntryPanel, TimeEntryEdits, TimeEntryInput } from './TaskTimeEntryPanel';
 import { TaskCommentsAttachments } from './TaskCommentsAttachments';
@@ -19,6 +19,7 @@ interface ProjectTimelineViewProps {
   onDeleteTimeEntry(entryId: string): Promise<void>;
   onRefreshTimeEntries(): Promise<void>;
   onOpenOriginalTask: (taskId: string) => void;
+  onOpenProject?: (projectId: string) => void;
 }
 
 type TimelinePeriod = 'week' | 'month';
@@ -96,8 +97,10 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   onDeleteTimeEntry,
   onRefreshTimeEntries,
   onOpenOriginalTask,
+  onOpenProject,
 }) => {
   const [tasks, setTasks] = useState<ProjectTask[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [period, setPeriod] = useState<TimelinePeriod>('week');
   const [anchorDate, setAnchorDate] = useState(today);
   const [projectId, setProjectId] = useState('all');
@@ -116,7 +119,12 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
     setLoading(true);
     setError('');
     try {
-      setTasks(await defaultGateway.listProjectTasks(workspaceId, currentActor.id));
+      const [nextTasks, nextMeetings] = await Promise.all([
+        defaultGateway.listProjectTasks(workspaceId, currentActor.id),
+        defaultGateway.listMeetings(workspaceId),
+      ]);
+      setTasks(nextTasks);
+      setMeetings(nextMeetings);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -128,10 +136,8 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
 
   const dates = useMemo(() => getDates(anchorDate, period), [anchorDate, period]);
   const projects = useMemo(() => {
-    const seen = new Map<string, string>();
-    tasks.forEach((task) => seen.set(task.meetingId, task.meetingTitle));
-    return [...seen].map(([id, title]) => ({ id, title }));
-  }, [tasks]);
+    return meetings.map((meeting) => ({ id: meeting.id, title: meeting.title }));
+  }, [meetings]);
   const visibleTasks = useMemo(() => tasks.filter((task) =>
     (projectId === 'all' || task.meetingId === projectId) &&
     (assigneeId === 'all' || task.assigneeId === assigneeId)), [tasks, assigneeId, projectId]);
@@ -153,6 +159,9 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
       return dueInPeriod || scheduleInPeriod;
     })
     .sort((left, right) => left.dueDate.localeCompare(right.dueDate) || left.title.localeCompare(right.title, 'zh-CN'));
+  const visibleMilestones = meetings.filter((meeting) =>
+    (projectId === 'all' || meeting.id === projectId) &&
+    meeting.meetingDate >= dates[0] && meeting.meetingDate <= dates[dates.length - 1]);
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
   const selectedProjectTasks = selectedTask
     ? tasks.filter((task) => task.meetingId === selectedTask.meetingId)
@@ -216,6 +225,23 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
     }
   };
 
+  const saveDueDate = async (task: ProjectTask, dueDate: string) => {
+    if (!canEdit) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await defaultGateway.updateProjectTask(workspaceId, task.id, currentActor.id, { dueDate });
+      setTasks((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
+      if (selectedTaskId === task.id) setDraftDueDate(updated.dueDate);
+      setNotice(`“${task.title}”的截止日期已调整至 ${updated.dueDate}。`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveDraft = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedTask || draftInvalid) return;
@@ -245,9 +271,14 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   const handleDrop = (event: React.DragEvent, date: string) => {
     event.preventDefault();
     event.stopPropagation();
-    const taskId = event.dataTransfer.getData('application/x-orgflow-task') || event.dataTransfer.getData('text/plain');
+    const deadlineTaskId = event.dataTransfer.getData('application/x-orgflow-task-deadline');
+    const taskId = deadlineTaskId || event.dataTransfer.getData('application/x-orgflow-task') || event.dataTransfer.getData('text/plain');
     const draggedTask = tasks.find((task) => task.id === taskId);
     if (!draggedTask || !canEdit) return;
+    if (deadlineTaskId) {
+      void saveDueDate(draggedTask, date);
+      return;
+    }
     const duration = draggedTask.startDate && draggedTask.endDate
       ? daysBetween(draggedTask.startDate, draggedTask.endDate)
       : 0;
@@ -341,7 +372,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
           <div className="timeline-board-scroll">
             <div className="timeline-board" style={{ minWidth: `${230 + dates.length * 36}px` }}>
               <div className="timeline-grid-row timeline-grid-heading" style={{ gridTemplateColumns }}>
-                <div className="timeline-task-heading">任务 · 负责人</div>
+                <div className="timeline-task-heading">任务与项目里程碑</div>
                 {dateHeaders}
               </div>
               {scheduledTasks.map((task) => {
@@ -356,6 +387,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                 const lastDayIndex = daysBetween(periodStart, visibleEnd);
                 const taskGridColumn = `${firstDayIndex + 2} / ${lastDayIndex + 3}`;
                 const daysUntilDue = daysBetween(today(), task.dueDate);
+                const dueDateInPeriod = task.dueDate >= periodStart && task.dueDate <= periodEnd;
                 const isDueSoon = task.status !== 'completed' && daysUntilDue <= 3;
                 const isBlocked = isTaskBlocked(task);
                 const unresolvedPredecessors = getUnresolvedPredecessors(task);
@@ -383,7 +415,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                     className={`timeline-day-cell ${date === today() ? 'today' : ''}`}
                     data-testid="timeline-drop-day"
                     aria-label={`${date} 排期放置区`}
-                    style={{ gridColumn: index + 2, gridRow: 1 }}
+                    style={{ gridColumn: index + 2, gridRow: '1 / 3' }}
                     onDragOver={(event) => { if (canEdit) event.preventDefault(); }}
                     onDrop={(event) => handleDrop(event, date)}
                   />)}
@@ -395,7 +427,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                     title={`${task.title} · ${task.assigneeName} · 截止 ${task.dueDate}${hasVisibleSchedule ? ` · 排期 ${task.startDate} 至 ${task.endDate}` : ''}${isBlocked ? ` · 阻塞中：${unresolvedPredecessors.map(({ title }) => title).join('、') || '等待前置任务'}` : ''}`}
                     draggable={canEdit}
                     onDragStart={(event) => {
-                      event.dataTransfer.setData('application/x-orgflow-task', task.id);
+                      event.dataTransfer.setData(hasVisibleSchedule ? 'application/x-orgflow-task' : 'application/x-orgflow-task-deadline', task.id);
                       event.dataTransfer.setData('text/plain', task.id);
                       event.dataTransfer.effectAllowed = 'move';
                     }}
@@ -403,6 +435,53 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                     aria-label={`${task.title}，${task.assigneeName}，截止 ${task.dueDate}${hasVisibleSchedule ? `，排期 ${task.startDate} 至 ${task.endDate}` : ''}${task.status === 'completed' ? '，已完成' : '，进行中'}${isBlocked ? '，阻塞中，等待前置任务完成' : ''}`}
                   >
                     {hasVisibleSchedule ? task.title : `截止 · ${task.title}`}
+                  </button>
+                  {hasVisibleSchedule && dueDateInPeriod && <button
+                    type="button"
+                    className="timeline-deadline-marker"
+                    data-testid="timeline-deadline-marker"
+                    style={{ gridColumn: daysBetween(periodStart, task.dueDate) + 2, gridRow: 2 }}
+                    draggable={canEdit}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData('application/x-orgflow-task-deadline', task.id);
+                      event.dataTransfer.setData('text/plain', task.id);
+                      event.dataTransfer.effectAllowed = 'move';
+                    }}
+                    onClick={() => openTask(task)}
+                    aria-label={`任务截止日期：${task.title}，${task.dueDate}。拖动可调整截止日期`}
+                    title={`截止 ${task.dueDate} · 拖动到其他日期可调整截止日期`}
+                  >
+                    <span aria-hidden="true">●</span>
+                  </button>}
+                </div>;
+              })}
+              {visibleMilestones.map((meeting) => {
+                const dayIndex = daysBetween(periodStart, meeting.meetingDate);
+                return <div
+                  key={`milestone-${meeting.id}`}
+                  className="timeline-grid-row timeline-milestone-row"
+                  style={{ gridTemplateColumns }}
+                  aria-label={`项目里程碑：${meeting.title}，${meeting.meetingDate}`}
+                >
+                  <div className="timeline-milestone-label">
+                    <span>项目里程碑</span>
+                    <strong>{meeting.title}</strong>
+                  </div>
+                  {dates.map((date, index) => <div
+                    key={date}
+                    className={`timeline-day-cell ${date === today() ? 'today' : ''}`}
+                    style={{ gridColumn: index + 2, gridRow: 1 }}
+                  />)}
+                  <button
+                    type="button"
+                    className="timeline-milestone-marker"
+                    data-testid="timeline-milestone"
+                    style={{ gridColumn: dayIndex + 2, gridRow: 1 }}
+                    aria-label={`项目里程碑：${meeting.title}，${meeting.meetingDate}`}
+                    title={`${meeting.title} · 项目里程碑 · ${meeting.meetingDate}`}
+                    onClick={() => onOpenProject?.(meeting.id)}
+                  >
+                    {meeting.title}
                   </button>
                 </div>;
               })}

@@ -1408,14 +1408,73 @@ textarea {
 
 .timeline-task-row {
   position: relative;
+  grid-template-rows: minmax(46px, 1fr) 20px;
   min-height: 66px;
   border-bottom: 1px solid #edf0f5;
+}
+
+.timeline-milestone-row {
+  position: relative;
+  min-height: 46px;
+  border-bottom: 1px solid #edf0f5;
+  background: #fcfdfd;
+}
+
+.timeline-milestone-label {
+  z-index: 1;
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px 12px;
+  background: #fcfdfd;
+}
+
+.timeline-milestone-label span {
+  color: #047857;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.timeline-milestone-label strong {
+  overflow: hidden;
+  color: var(--text-main);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-milestone-marker {
+  z-index: 2;
+  align-self: center;
+  min-width: 0;
+  height: 25px;
+  margin: 0 2px;
+  padding: 0 5px;
+  overflow: hidden;
+  border: 1px solid #6ee7b7;
+  border-radius: 5px;
+  color: #065f46;
+  background: #d1fae5;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.timeline-milestone-marker:hover {
+  background: #a7f3d0;
 }
 
 .timeline-task-label {
   z-index: 1;
   grid-column: 1;
-  grid-row: 1;
+  grid-row: 1 / 3;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1553,6 +1612,36 @@ textarea {
 
 .timeline-task-bar.blocked {
   box-shadow: inset 0 0 0 2px #fbbf24;
+}
+
+.timeline-deadline-marker {
+  z-index: 3;
+  grid-row: 2;
+  align-self: center;
+  justify-self: center;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #dc2626;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.timeline-deadline-marker[draggable="true"] {
+  cursor: grab;
+}
+
+.timeline-deadline-marker[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.timeline-deadline-marker:hover {
+  background: #fee2e2;
 }
 
 .timeline-sidebar {

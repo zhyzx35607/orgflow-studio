@@ -94,6 +94,7 @@ export const App: React.FC = () => {
   );
   const activeActorIdRef = useRef(activeActorId);
   const [originalTaskFocus, setOriginalTaskFocus] = useState<{ taskId: string; projectId?: string }>({ taskId: '' });
+  const [focusedMeetingId, setFocusedMeetingId] = useState('');
   const [returnToWeeklyWorkload, setReturnToWeeklyWorkload] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
@@ -559,6 +560,7 @@ export const App: React.FC = () => {
               canEditTaskSchedule={canEditTaskSchedule}
               initialFocusedTaskId={originalTaskFocus.taskId}
               initialFocusedProjectId={originalTaskFocus.projectId}
+              initialFocusedMeetingId={focusedMeetingId}
               timeEntries={timeEntryData.entries}
               onStartTimeEntry={async (taskId) => {
                 await defaultGateway.startTimeEntry(currentWorkspaceId, currentActor.id, taskId);
@@ -604,7 +606,13 @@ export const App: React.FC = () => {
             }}
             onRefreshTimeEntries={refreshTimeEntries}
             onOpenOriginalTask={(taskId) => {
+              setFocusedMeetingId('');
               setOriginalTaskFocus({ taskId });
+              setActiveTab('meeting-actions');
+            }}
+            onOpenProject={(meetingId) => {
+              setOriginalTaskFocus({ taskId: '' });
+              setFocusedMeetingId(meetingId);
               setActiveTab('meeting-actions');
             }}
           />

@@ -29,6 +29,7 @@ interface MeetingActionsViewProps {
   canEditTaskSchedule: boolean;
   initialFocusedTaskId?: string;
   initialFocusedProjectId?: string;
+  initialFocusedMeetingId?: string;
   timeEntries: TimeEntry[];
   onStartTimeEntry(taskId: string): Promise<void>;
   onStopTimeEntry(entryId: string, description: string): Promise<void>;
@@ -101,6 +102,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   canEditTaskSchedule,
   initialFocusedTaskId,
   initialFocusedProjectId,
+  initialFocusedMeetingId,
   timeEntries,
   onStartTimeEntry,
   onStopTimeEntry,
@@ -238,6 +240,12 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     setExpandedTaskId(initialFocusedTaskId);
     setDiscussionTaskId(initialFocusedTaskId);
   }, [initialFocusedProjectId, initialFocusedTaskId, tasks]);
+
+  useEffect(() => {
+    if (!initialFocusedMeetingId || !meetings.some((meeting) => meeting.id === initialFocusedMeetingId)) return;
+    setPage('meetings');
+    setSelectedMeetingId(initialFocusedMeetingId);
+  }, [initialFocusedMeetingId, meetings]);
 
   useEffect(() => {
     const runningEntry = timeEntries.find((entry) =>

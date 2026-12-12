@@ -55,7 +55,7 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
 
   const today = localToday();
   const dataTransfer = {
-    getData: (format: string) => format === 'text/plain' ? created[0].id : created[0].id,
+    getData: (format: string) => ['application/x-orgflow-task', 'text/plain'].includes(format) ? created[0].id : '',
   };
   fireEvent.drop(screen.getByLabelText(`${today} 排期放置区`), { dataTransfer });
   const taskBar = await screen.findByRole('button', { name: new RegExp(`待排期任务，周牧野，截止 ${dueDate}，排期 ${today}`) });
