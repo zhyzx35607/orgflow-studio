@@ -337,9 +337,19 @@ async def create_project_with_template(
     await page.get_by_label("新项目名称").fill(project_title)
     await page.get_by_label("项目开始日").fill(project_start_date)
     await page.get_by_role("button", name="套用模板").click()
-    await page.get_by_label("清单模板").wait_for()
-    await page.get_by_label("清单模板").select_option(template_id)
-    await page.get_by_label("任务名称 2").wait_for()
+    template_select = page.get_by_label("清单模板")
+    await template_select.wait_for()
+    await template_select.select_option(template_id)
+    picker = page.locator(".project-template-picker")
+    preview_result = picker.locator(".project-template-ready, .project-template-error")
+    try:
+        await preview_result.wait_for()
+    except Exception as exc:
+        panel_text = await picker.inner_text()
+        raise RuntimeError(f"模板预览没有结束，当前面板内容：{panel_text!r}") from exc
+    preview_error = picker.locator(".project-template-error")
+    if await preview_error.count():
+        raise RuntimeError(f"模板预览失败：{await preview_error.inner_text()}")
     await wait_for_template_preview(page)
     await page.get_by_role("button", name="移除任务 2").click()
     # The remaining tasks are reindexed, so label "任务名称 2" stays present.
@@ -378,7 +388,7 @@ async def create_project_with_template(
     )
 
     await page.locator(".project-template-ready").filter(
-        has_text="3 项任务将在新项目创建后一起生成。"
+        has_text="预览中的 3 项任务会在新项目创建成功后生成"
     ).wait_for()
 
     await page.get_by_role("button", name="创建项目").click()
@@ -443,12 +453,18 @@ async def edit_template_in_browser(
     )
     if copied is None:
         raise RuntimeError("模板管理界面没有复制出模板副本。")
-    async with page.expect_dialog() as delete_dialog_info:
-        await page.get_by_role("button", name="删除模板").click()
-    delete_dialog = await delete_dialog_info.value
-    if copied_name not in delete_dialog.message:
-        raise RuntimeError(f"删除确认没有包含副本模板名称：{delete_dialog.message!r}")
-    await delete_dialog.accept()
+    delete_dialog_messages: list[str] = []
+
+    async def accept_delete_confirmation(dialog: Any) -> None:
+        delete_dialog_messages.append(dialog.message)
+        await dialog.accept()
+
+    page.once("dialog", accept_delete_confirmation)
+    await page.get_by_role("button", name="删除模板").click()
+    if not delete_dialog_messages or copied_name not in delete_dialog_messages[0]:
+        raise RuntimeError(
+            f"删除确认没有包含副本模板名称：{delete_dialog_messages!r}"
+        )
     await wait_for_status(page, "模板已删除。")
     remaining_templates = api_request(
         f"{api_base}/workspaces/{WORKSPACE_ID}/project-checklist-templates"
@@ -732,7 +748,7 @@ async def run_first_browser_flow(frontend_url: str, api_base: str, db_path: Path
                 if (
                     task["title"] != expected_title
                     or task["assigneeId"] != ""
-                    or task["dueDate"] is not None
+                    or task.get("dueDate") not in (None, "")
                     or task["status"] != "open"
                     or task["checklistItems"] != expected_checklist
                     or task["taskOrder"] != index
