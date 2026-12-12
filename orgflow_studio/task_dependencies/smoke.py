@@ -197,10 +197,12 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
             await page.get_by_role("button", name="项目日历").click()
             await page.get_by_role("region", name="项目日历").wait_for()
             await page.get_by_label("按项目筛选").select_option(project_id)
-            blocked_unscheduled = page.get_by_test_id("timeline-unscheduled-task").filter(
-                has_text=titles[1],
+            blocked_unscheduled = page.get_by_role(
+                "group",
+                name=f"未排期任务：{titles[1]}，阻塞中",
+                exact=True,
             )
-            await blocked_unscheduled.get_by_role("button", name=titles[1]).click()
+            await blocked_unscheduled.get_by_role("button", name=titles[1], exact=True).click()
             blocked_bar = page.get_by_test_id("timeline-task-bar").filter(has_text=titles[1])
             await blocked_bar.wait_for()
             if "blocked" not in (await blocked_bar.get_attribute("class") or "").split():
