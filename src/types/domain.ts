@@ -334,6 +334,7 @@ export interface ProjectTask {
   groupId?: string | null;
   dependsOnTaskIds: string[];
   commentCount?: number;
+  latestCommentAt?: string | null;
   attachmentCount?: number;
   unreadCommentCount?: number;
   createdAt: string;

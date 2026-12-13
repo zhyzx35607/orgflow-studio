@@ -963,6 +963,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 (SELECT COUNT(*) FROM task_comments AS comments
                  WHERE comments.workspace_id = tasks.workspace_id AND comments.task_id = tasks.id)
                     AS comment_count,
+                (SELECT MAX(comments.updated_at) FROM task_comments AS comments
+                 WHERE comments.workspace_id = tasks.workspace_id AND comments.task_id = tasks.id)
+                    AS latest_comment_at,
                 (SELECT COUNT(*) FROM task_attachments AS attachments
                  WHERE attachments.workspace_id = tasks.workspace_id AND attachments.task_id = tasks.id)
                     AS attachment_count,
@@ -985,6 +988,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         tasks = [project_task_from_row(row) for row in rows]
         for task, row in zip(tasks, rows):
             task["commentCount"] = row["comment_count"]
+            task["latestCommentAt"] = row["latest_comment_at"]
             task["attachmentCount"] = row["attachment_count"]
             task["unreadCommentCount"] = row["unread_comment_count"] if actor_id else 0
         return tasks

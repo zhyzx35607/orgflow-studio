@@ -62,6 +62,14 @@ const compareTasksByCreation = (left: ProjectTask, right: ProjectTask) =>
   left.createdAt.localeCompare(right.createdAt) ||
   left.id.localeCompare(right.id);
 
+function formatTaskCommentActivityAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '未知';
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).format(date);
+}
+
 function createsTaskDependencyCycle(tasks: ProjectTask[], taskId: string, dependencyIds: string[]): boolean {
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const visited = new Set<string>();
@@ -912,7 +920,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
               <div className="meeting-task-copy">
                 <a className="meeting-task-title" href={`#project-task-${task.id}`} onClick={() => { setFocusedTaskId(task.id); setDiscussionTaskId(task.id); }}>{task.title}</a>
                 {task.groupName && <div className="muted">分组：{task.groupName}</div>}
-                <div className="muted">负责人：{task.assigneeName || '未分配'} · 截止日期：{task.dueDate || '未设置'} · 任务排期：{task.startDate && task.endDate ? `${task.startDate} 至 ${task.endDate}` : '未安排'} · 状态：{task.status === 'open' ? '进行中' : '已完成'}</div>
+                <div className="muted">负责人：{task.assigneeName || '未分配'} · 截止日期：{task.dueDate || '未设置'} · 任务排期：{task.startDate && task.endDate ? `${task.startDate} 至 ${task.endDate}` : '未安排'} · 状态：{task.status === 'open' ? '进行中' : '已完成'} · 最近评论：{task.latestCommentAt ? <time dateTime={task.latestCommentAt}>{formatTaskCommentActivityAt(task.latestCommentAt)}</time> : '暂无评论'}</div>
                 <div className="meeting-task-dependencies muted">
                   <span>前置任务：</span>
                   {predecessorIds.length

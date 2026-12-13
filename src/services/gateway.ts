@@ -87,16 +87,24 @@ function saveTaskDiscussionStore(store: LocalTaskDiscussionStore): void {
   localStorage.setItem(TASK_DISCUSSION_STORAGE_KEY, JSON.stringify(store));
 }
 
-function taskReadKey(actorId: string, taskId: string): string {
-  return `${actorId}:${taskId}`;
+function taskReadKey(workspaceId: string, actorId: string, taskId: string): string {
+  return `${workspaceId}:${actorId}:${taskId}`;
 }
 
 function localTaskCounts(task: ProjectTask, actorId: string, store: LocalTaskDiscussionStore) {
-  const comments = store.comments.filter((comment) => comment.taskId === task.id);
-  const readAt = store.readAt[taskReadKey(actorId, task.id)] ?? '';
+  const comments = store.comments.filter(
+    (comment) => comment.workspaceId === task.workspaceId && comment.taskId === task.id,
+  );
+  const readAt = store.readAt[taskReadKey(task.workspaceId, actorId, task.id)] ?? '';
   return {
     commentCount: comments.length,
-    attachmentCount: store.attachments.filter((attachment) => attachment.taskId === task.id).length,
+    latestCommentAt: comments.reduce<string | null>(
+      (latest, comment) => latest === null || comment.updatedAt > latest ? comment.updatedAt : latest,
+      null,
+    ),
+    attachmentCount: store.attachments.filter(
+      (attachment) => attachment.workspaceId === task.workspaceId && attachment.taskId === task.id,
+    ).length,
     unreadCommentCount: comments.filter((comment) => comment.authorId !== actorId && comment.createdAt > readAt).length,
   };
 }
@@ -681,7 +689,7 @@ export class OrgFlowGateway {
     const comments = store.comments
       .filter((comment) => comment.workspaceId === workspaceId && comment.taskId === taskId)
       .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
-    const readKey = taskReadKey(actorId, taskId);
+    const readKey = taskReadKey(workspaceId, actorId, taskId);
     const lastRead = store.readAt[readKey] ?? '';
     const unreadCount = comments.filter((comment) => comment.authorId !== actorId && comment.createdAt > lastRead).length;
     store.readAt[readKey] = new Date().toISOString();
