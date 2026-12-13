@@ -24,7 +24,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from orgflow_studio.time_entries import (
+from orgflow_studio.time_entries import (  # noqa: E402
     DEMO_PROJECT_ID,
     DEMO_PROJECT_NAME,
     DEMO_TASK_ID,

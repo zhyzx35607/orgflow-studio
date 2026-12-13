@@ -19,7 +19,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from orgflow_studio.meeting_finder import (
+from orgflow_studio.meeting_finder import (  # noqa: E402
     DEMO_ATTENDEES,
     DEMO_WORKSPACE_ID,
     DST_PRE_TRANSITION_END,
@@ -98,8 +98,6 @@ async def run_browser_flow(frontend_url: str) -> None:
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:

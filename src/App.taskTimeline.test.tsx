@@ -61,7 +61,7 @@ it('wires task scheduling through timeline navigation and respects the read-only
   expect(within(taskRow).getByRole('button', { name: '调整任务日期' })).toBeTruthy();
   fireEvent.click(within(taskRow).getByRole('button', { name: '调整任务日期' }));
 
-  const startDate = addDays(localToday(), 1);
+  const startDate = localToday();
   const endDate = addDays(localToday(), 3);
   fireEvent.change(within(taskRow).getByLabelText(`开始日期 ${task.title}`), { target: { value: startDate } });
   fireEvent.change(within(taskRow).getByLabelText(`结束日期 ${task.title}`), { target: { value: endDate } });

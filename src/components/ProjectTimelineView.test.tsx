@@ -311,7 +311,8 @@ it('explains a dependency cycle as soon as the selection would create one', asyn
     onOpenOriginalTask={vi.fn()}
   />);
 
-  const targetButton = await screen.findByRole('button', { name: new RegExp(`循环目标任务，林知夏`) });
+  const unscheduledPanel = screen.getByRole('region', { name: '未排期任务' });
+  const targetButton = await within(unscheduledPanel).findByRole('button', { name: '循环目标任务' });
   fireEvent.click(targetButton);
   fireEvent.change(screen.getByLabelText('详情前置任务'), { target: { value: [firstTask.id] } });
   expect(screen.getByRole('alert').textContent).toContain('这些前置任务会形成循环');

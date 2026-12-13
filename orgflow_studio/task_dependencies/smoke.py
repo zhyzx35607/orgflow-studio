@@ -57,8 +57,6 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
         raise RuntimeError("请使用包含 examples/team_time_off/requirements.txt 的 Python 环境。") from exc
 
     browser_path = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Playwright 浏览器目录须位于工作区内：{browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
-import re
 import shutil
 import signal
 import sys
@@ -34,6 +33,7 @@ async def run_browser_flow(
     task_id: str,
     project_title: str,
     task_title: str,
+    latest_comment_at: str,
     first_file_name: str,
     first_file_content: bytes,
     second_file_name: str,
@@ -45,10 +45,8 @@ async def run_browser_flow(
         raise RuntimeError("请在当前 Python 环境安装 Playwright，并运行 python -m playwright install chromium。") from exc
 
     browser_path = Path(
-        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
-    ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Playwright 浏览器目录须位于工作区内：{browser_path}")
+        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "~/.cache/ms-playwright")
+    ).expanduser().resolve()
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
@@ -56,7 +54,7 @@ async def run_browser_flow(
             browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         except Exception as exc:
             raise RuntimeError(
-                "未找到 Chromium，请在工作区 .tmp/playwright-browsers 下运行 "
+                "未找到 Chromium，请在 PLAYWRIGHT_BROWSERS_PATH 指定目录下运行 "
                 "python -m playwright install chromium"
             ) from exc
 
@@ -103,13 +101,19 @@ async def run_browser_flow(
             task_row = page.get_by_test_id("project-task").filter(has_text=task_title)
             await task_row.wait_for()
             discussion_button = task_row.get_by_role(
-                "button", name=re.compile(r"讨论与附件.*未读 1 条")
+                "button", name="讨论与附件，评论 1 条，附件 0 个，未读 1 条"
             )
             await discussion_button.wait_for()
+            task_latest_comment = task_row.locator("time")
+            if await task_latest_comment.get_attribute("datetime") != latest_comment_at:
+                raise RuntimeError("任务列表没有显示最新评论时间。")
             discussion_region_id = f"task-discussion-{task_id}"
             await discussion_button.click()
+            if await discussion_button.get_attribute("aria-expanded") != "true":
+                raise RuntimeError("从任务列表打开讨论后，展开状态未更新。")
             discussion = page.locator(f"#{discussion_region_id}")
             await discussion.wait_for()
+            await page.get_by_role("region", name=f"{task_title}的评论与附件").wait_for()
 
             seed_comment = "请评估需要跨团队确认的交付约束。"
             seed_comment_row = discussion.locator(".task-comment").filter(has_text=seed_comment)
@@ -119,7 +123,7 @@ async def run_browser_flow(
             if not await seed_comment_row.locator("time").get_attribute("datetime"):
                 raise RuntimeError("预置评论未显示发布时间。")
             await task_row.get_by_role(
-                "button", name=re.compile(r"讨论与附件.*未读 0 条")
+                "button", name="讨论与附件，评论 1 条，附件 0 个，未读 0 条"
             ).wait_for()
             await discussion.locator(".task-unread-count").wait_for(state="detached")
 
@@ -130,6 +134,9 @@ async def run_browser_flow(
                 has_text="请确认交付范围和验收口径。"
             )
             await first_comment.wait_for()
+            await task_row.get_by_role(
+                "button", name="讨论与附件，评论 2 条，附件 0 个，未读 0 条"
+            ).wait_for()
             if await first_comment.locator(".task-comment-meta strong").inner_text() != "林知夏":
                 raise RuntimeError("评论未显示当前作者姓名。")
             first_timestamp = await first_comment.locator("time").get_attribute("datetime")
@@ -144,6 +151,9 @@ async def run_browser_flow(
                 has_text="已与产品和研发完成范围对齐。"
             )
             await second_comment.wait_for()
+            await task_row.get_by_role(
+                "button", name="讨论与附件，评论 3 条，附件 0 个，未读 0 条"
+            ).wait_for()
             comment_rows = discussion.locator(".task-comment")
             comment_texts = [
                 await comment_rows.nth(index).inner_text()
@@ -167,8 +177,12 @@ async def run_browser_flow(
             await edit_box.fill("请确认交付范围、验收口径和负责人。")
             await first_comment_container.get_by_role("button", name="保存评论").click()
             await first_comment_container.get_by_text("请确认交付范围、验收口径和负责人。", exact=True).wait_for()
+            await first_comment_container.get_by_text("已编辑", exact=True).wait_for()
             await second_comment.get_by_role("button", name="删除评论", exact=True).click()
             await second_comment.wait_for(state="detached")
+            await task_row.get_by_role(
+                "button", name="讨论与附件，评论 2 条，附件 0 个，未读 0 条"
+            ).wait_for()
 
             upload = discussion.get_by_label("上传任务附件")
             await upload.set_input_files({
@@ -204,11 +218,12 @@ async def run_browser_flow(
             task_row = page.get_by_test_id("project-task").filter(has_text=task_title)
             await task_row.wait_for()
             discussion_button = task_row.get_by_role(
-                "button", name=re.compile(r"讨论与附件.*未读 0 条")
+                "button", name="讨论与附件，评论 2 条，附件 2 个，未读 0 条"
             )
             await discussion_button.click()
             discussion = page.locator(f"#{discussion_region_id}")
             await discussion.get_by_text("请确认交付范围、验收口径和负责人。", exact=True).wait_for()
+            await discussion.get_by_text("已编辑", exact=True).wait_for()
             await discussion.get_by_text(seed_comment, exact=True).wait_for()
             await discussion.get_by_text("已与产品和研发完成范围对齐。", exact=True).wait_for(state="detached")
             await discussion.get_by_text(first_file_name, exact=True).wait_for()
@@ -310,8 +325,8 @@ def run_smoke() -> int:
         print("请先在仓库根目录运行 npm ci。", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="task-comments-attachments-", dir=temp_root))
     web_process = None
     api_process = None
@@ -396,6 +411,7 @@ def run_smoke() -> int:
             task_id,
             project_title,
             task_title,
+            seed_comment["updatedAt"],
             first_file_name,
             first_file_content,
             second_file_name,

@@ -97,7 +97,9 @@ async def run_browser_flow(
             "请在当前 Python 环境安装 examples/team_time_off/requirements.txt 中的 Playwright。"
         ) from exc
 
-    browser_path = (ROOT / ".tmp" / "playwright-browsers").resolve()
+    browser_path = Path(
+        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
+    ).resolve()
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
