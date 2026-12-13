@@ -56,22 +56,22 @@ npm ci && npm run dev
 
 ### 前后端完整运行
 
-需要 Python 3、Node.js 和 npm。在仓库根目录创建 Python 环境并安装依赖。虚拟环境、浏览器缓存和临时数据均位于 Git 忽略的 `.tmp` 目录：
+需要 Python 3.12、Node.js 20 和 npm。在仓库根目录创建 Python 环境并安装依赖。虚拟环境、浏览器缓存和临时数据均位于 Git 忽略的 `.tmp` 目录：
 
 ```bash
 export TMPDIR="$PWD/.tmp"
 mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
+python -m pip install --upgrade pip
 python -m pip install -r backend/requirements.txt
 npm ci
 ```
 
-在一个终端启动后端：
+在一个终端的仓库根目录启动后端：
 
 ```bash
-cd backend
-uvicorn app.main:app --reload --port 8000
+python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 在另一个终端从仓库根目录启动前端：
@@ -81,6 +81,22 @@ npm run dev
 ```
 
 在页面右上角切换到 FastAPI 后端模式。SQLite 默认数据库位于 `backend/data/orgflow.sqlite3`。测试或临时运行时，可通过 `ORGFLOW_DB_PATH` 指定数据库文件，例如 `ORGFLOW_DB_PATH="$TMPDIR/orgflow.sqlite3"`。
+
+FastAPI 交互式接口文档位于 `http://127.0.0.1:8000/docs`。常用只读接口包括：
+
+- `GET /api/health`：返回服务状态。
+- `GET /api/workspaces`：列出工作空间及其编号。
+- `GET /api/workspaces/{ws_id}/snapshot`：读取工作空间、部门、角色、成员、表单、流程、工单和知识文档快照。
+
+以下烟测命令会在临时目录创建隔离数据库、启动真实 FastAPI 服务，并通过 HTTP 创建任务、查询列表和读取详情；无需先启动另一份服务：
+
+```bash
+export TMPDIR="$PWD/.tmp"
+mkdir -p "$TMPDIR"
+python scripts/smoke_orgflow_ci_recovery.py
+```
+
+烟测会打印创建结果、列表命中的任务和详情结果，并在结束时关闭服务。手动检查已启动的后端时，也可使用 `curl -fsS http://127.0.0.1:8000/api/health` 查看健康状态。
 
 ## 项目工时与周报
 
@@ -257,7 +273,7 @@ python -m orgflow_studio.team_directory.smoke
 ```bash
 export TMPDIR="$PWD/.tmp"
 mkdir -p "$TMPDIR"
-ORGFLOW_DB_PATH="$TMPDIR/orgflow-meetings.sqlite3" uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+ORGFLOW_DB_PATH="$TMPDIR/orgflow-meetings.sqlite3" python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
 另开终端执行：

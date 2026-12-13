@@ -1814,6 +1814,25 @@ def create_app(db_path: str | None = None) -> FastAPI:
             get_member_in_workspace(actor_id, ws_id, db)
         return project_tasks_for_workspace(ws_id, db, actor_id)
 
+    @app.get("/api/workspaces/{ws_id}/tasks/{task_id}")
+    def get_project_task(
+        ws_id: str,
+        task_id: str,
+        actor_id: str | None = Query(default=None, alias="actorId"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        if actor_id:
+            get_member_in_workspace(actor_id, ws_id, db)
+        task = next(
+            (task for task in project_tasks_for_workspace(ws_id, db, actor_id)
+             if task["id"] == task_id),
+            None,
+        )
+        if not task:
+            raise HTTPException(status_code=404, detail="在当前工作空间中找不到这条项目任务。")
+        return task
+
     def ensure_project_task(ws_id: str, task_id: str, db: sqlite3.Connection) -> None:
         task = db.execute(
             "SELECT id FROM project_tasks WHERE workspace_id = ? AND id = ?",

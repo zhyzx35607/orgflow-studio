@@ -118,6 +118,39 @@ def test_meeting_notes_create_only_confirmed_project_tasks(tmp_path: Path, monke
         assert all(task["meetingTitle"] == "试点复盘" for task in created_tasks)
 
 
+def test_project_task_detail_matches_list_and_is_workspace_scoped(tmp_path: Path) -> None:
+    with TestClient(create_app(str(tmp_path / "project-task-detail.sqlite3"))) as client:
+        meeting = client.get("/api/workspaces/ws_nebula/meetings/meeting_seed_nebula").json()
+        created = client.post(
+            f"/api/workspaces/ws_nebula/meetings/{meeting['id']}/tasks",
+            json={
+                "actorId": "mem_lin",
+                "tasks": [{
+                    "title": "核对详情接口",
+                    "assigneeId": "mem_lin",
+                    "dueDate": "2026-12-20",
+                    "sourcePassage": "复盘试点发布情况。",
+                }],
+            },
+        )
+        assert created.status_code == 201
+        task = created.json()["created"][0]
+        task_id = task["id"]
+
+        listed = client.get("/api/workspaces/ws_nebula/tasks?actorId=mem_lin")
+        assert listed.status_code == 200
+        list_task = next(item for item in listed.json() if item["id"] == task_id)
+        detail = client.get(f"/api/workspaces/ws_nebula/tasks/{task_id}?actorId=mem_lin")
+        assert detail.status_code == 200
+        assert detail.json() == list_task
+        assert detail.json()["id"] == task_id
+        assert detail.json()["title"] == "核对详情接口"
+        assert detail.json()["status"] == "open"
+
+        assert client.get(f"/api/workspaces/ws_harbor/tasks/{task_id}").status_code == 404
+        assert client.get("/api/workspaces/ws_nebula/tasks/task_missing").status_code == 404
+
+
 def test_configured_extractor_requires_exact_passage_and_explicit_owner_date(
     tmp_path: Path,
     monkeypatch,
