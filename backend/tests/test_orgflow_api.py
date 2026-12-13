@@ -10,8 +10,8 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.expression_engine import SafeExpressionError, evaluate_safe_expression  # noqa: E402
-from app.main import create_app  # noqa: E402
+from app.expression_engine import SafeExpressionError, evaluate_safe_expression
+from app.main import create_app
 
 
 @pytest.fixture()

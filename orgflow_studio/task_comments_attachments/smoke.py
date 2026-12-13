@@ -224,9 +224,19 @@ async def run_browser_flow(
             )
             await discussion_button.click()
             discussion = page.locator(f"#{discussion_region_id}")
-            await discussion.get_by_text("请确认交付范围、验收口径和负责人。", exact=True).wait_for()
+            edited_comment = discussion.locator(".task-comment").filter(
+                has_text="请确认交付范围、验收口径和负责人。"
+            )
+            await edited_comment.wait_for()
+            if await edited_comment.locator(".task-comment-meta strong").inner_text() != "林知夏":
+                raise RuntimeError("刷新后没有保留已编辑评论的作者姓名。")
             await discussion.get_by_text("已编辑", exact=True).wait_for()
-            await discussion.get_by_text(seed_comment, exact=True).wait_for()
+            persisted_seed_comment = discussion.locator(".task-comment").filter(
+                has_text=seed_comment
+            )
+            await persisted_seed_comment.wait_for()
+            if await persisted_seed_comment.locator(".task-comment-meta strong").inner_text() != "周牧野":
+                raise RuntimeError("刷新后没有保留预置评论的作者姓名。")
             await discussion.get_by_text("已与产品和研发完成范围对齐。", exact=True).wait_for(state="detached")
             await discussion.get_by_text(first_file_name, exact=True).wait_for()
             await discussion.get_by_text(second_file_name, exact=True).wait_for()

@@ -23,7 +23,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from orgflow_studio.team_time_off import (  # noqa: E402
+from orgflow_studio.team_time_off import (
     DEMO_EMPLOYEE_ID,
     DEMO_MANAGER_ID,
     DEMO_WORKSPACE_ID,

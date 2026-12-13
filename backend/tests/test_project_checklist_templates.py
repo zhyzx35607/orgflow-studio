@@ -11,9 +11,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from app.main import create_app  # noqa: E402
+from app.main import create_app
 
-from orgflow_studio.project_task_templates import date_from_offset, relative_day_offset  # noqa: E402
+from orgflow_studio.project_task_templates import date_from_offset, relative_day_offset
 
 
 def test_template_save_preview_apply_edit_and_restart(tmp_path: Path) -> None:
