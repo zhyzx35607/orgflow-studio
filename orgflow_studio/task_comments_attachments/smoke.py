@@ -45,8 +45,10 @@ async def run_browser_flow(
         raise RuntimeError("请在当前 Python 环境安装 Playwright，并运行 python -m playwright install chromium。") from exc
 
     browser_path = Path(
-        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "~/.cache/ms-playwright")
-    ).expanduser().resolve()
+        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
+    ).resolve()
+    if not browser_path.is_relative_to(ROOT.resolve()):
+        raise RuntimeError(f"Playwright 浏览器目录须位于工作区内：{browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:

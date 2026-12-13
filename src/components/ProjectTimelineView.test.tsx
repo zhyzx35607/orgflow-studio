@@ -312,7 +312,9 @@ it('explains a dependency cycle as soon as the selection would create one', asyn
   />);
 
   const unscheduledPanel = screen.getByRole('region', { name: '未排期任务' });
-  const targetButton = await within(unscheduledPanel).findByRole('button', { name: '循环目标任务' });
+  const targetTask = await within(unscheduledPanel).findByRole('group', { name: '未排期任务：循环目标任务' });
+  expect(targetTask.textContent).toContain('林知夏 · 进行中');
+  const targetButton = within(targetTask).getByRole('button', { name: '循环目标任务' });
   fireEvent.click(targetButton);
   fireEvent.change(screen.getByLabelText('详情前置任务'), { target: { value: [firstTask.id] } });
   expect(screen.getByRole('alert').textContent).toContain('这些前置任务会形成循环');
