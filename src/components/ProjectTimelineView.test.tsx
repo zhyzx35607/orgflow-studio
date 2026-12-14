@@ -50,14 +50,17 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
   expect(screen.getAllByTestId('timeline-unscheduled-task')).toHaveLength(3);
   fireEvent.change(screen.getByLabelText('按负责人筛选'), { target: { value: 'mem_zhou' } });
   expect(screen.getAllByTestId('timeline-unscheduled-task')).toHaveLength(2);
-  expect(screen.getByText('待排期任务')).toBeTruthy();
+  expect(within(screen.getByLabelText('未排期任务')).getByText('待排期任务')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('按负责人筛选'), { target: { value: 'all' } });
 
   const today = localToday();
   const dataTransfer = {
     getData: (format: string) => ['application/x-orgflow-task', 'text/plain'].includes(format) ? created[0].id : '',
   };
-  fireEvent.drop(screen.getByLabelText(`${today} 排期放置区`), { dataTransfer });
+  const calendarTask = within(screen.getByLabelText('任务日历')).getByRole('button', { name: '待排期任务' });
+  const calendarTaskRow = calendarTask.closest<HTMLElement>('.timeline-task-row');
+  expect(calendarTaskRow).toBeTruthy();
+  fireEvent.drop(within(calendarTaskRow!).getByLabelText(`${today} 排期放置区`), { dataTransfer });
   const taskBar = await screen.findByRole('button', { name: new RegExp(`待排期任务，周牧野，截止 ${dueDate}，排期 ${today}`) });
   expect(screen.getByLabelText('任务截止日期')).toHaveProperty('value', dueDate);
   expect(screen.getByLabelText('详情前置任务')).toBeTruthy();
