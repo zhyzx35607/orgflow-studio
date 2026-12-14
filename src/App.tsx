@@ -282,6 +282,12 @@ export const App: React.FC = () => {
     currentWorkspaceId,
     'ticket:submit',
   );
+  const canApproveTickets = hasWorkspacePermission(
+    currentActor,
+    snapshot.roles,
+    currentWorkspaceId,
+    'ticket:approve',
+  );
   const canEditDocs = hasWorkspacePermission(
     currentActor,
     snapshot.roles,
@@ -511,6 +517,7 @@ export const App: React.FC = () => {
             tickets={snapshot.tickets}
             members={snapshot.members}
             currentActor={currentActor}
+            canApproveTickets={canApproveTickets}
             onActOnTicket={async (params) => {
               await defaultGateway.actOnTicket({
                 workspaceId: currentWorkspaceId,
