@@ -114,6 +114,8 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
   const [returnNodeId, setReturnNodeId] = useState<string>('');
   const [delegateMemberId, setDelegateMemberId] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [focusActionTicketId, setFocusActionTicketId] = useState<string | null>(null);
+  const approvalActionBoxRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     if (!tickets.some((t) => t.id === selectedTicketId)) {
@@ -122,6 +124,16 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
   }, [tickets, selectedTicketId]);
 
   const activeTicket = tickets.find((t) => t.id === selectedTicketId);
+
+  React.useEffect(() => {
+    if (focusActionTicketId !== selectedTicketId || activeTicket?.status !== 'in_review') return;
+    const actionBox = approvalActionBoxRef.current;
+    if (!actionBox) return;
+    actionBox.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    actionBox.querySelector<HTMLTextAreaElement>('textarea')?.focus();
+    setFocusActionTicketId(null);
+  }, [activeTicket?.status, focusActionTicketId, selectedTicketId]);
+
   const [designWorkflow, setDesignWorkflow] = useState<WorkflowDefinition | null>(null);
   const activeWorkflow = workflows.find((w) => w.id === activeTicket?.workflowId) ?? workflows[0];
   const ticketWorkflow = activeTicket
@@ -287,6 +299,14 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
                 : t.status === 'in_review' &&
                   t.workspaceId === currentActor.workspaceId &&
                   t.currentAssignees.includes(currentActor.id);
+              const currentNode = ticketWorkflow?.nodes.find((node) => node.id === t.currentNodeId);
+              const canProcess = Boolean(
+                t.status === 'in_review' &&
+                  t.workspaceId === currentActor.workspaceId &&
+                  t.currentAssignees.includes(currentActor.id) &&
+                  ['serial_approval', 'parallel_countersign'].includes(currentNode?.kind ?? '') &&
+                  canApproveTickets,
+              );
               return (
                 <div
                   key={t.id}
@@ -306,6 +326,21 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
                       <span className="overdue-badge">
                         <Clock size={12} /> SLA 超时预警
                       </span>
+                    )}
+                    {canProcess && (
+                      <button
+                        type="button"
+                        className="btn btn-outline workflow-process-link"
+                        aria-label={`处理待办：${t.title}`}
+                        aria-controls="workflow-approval-actions"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedTicketId(t.id);
+                          setFocusActionTicketId(t.id);
+                        }}
+                      >
+                        <ShieldCheck size={13} /> 处理待办
+                      </button>
                     )}
                   </div>
                 </div>
@@ -362,7 +397,11 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
               {errorMsg && <div className="field-error">{errorMsg}</div>}
 
               {activeTicket.status === 'in_review' && (
-                <div className="approval-action-box">
+                <div
+                  id="workflow-approval-actions"
+                  ref={approvalActionBoxRef}
+                  className="approval-action-box"
+                >
                   <h4>
                     <ShieldCheck size={15} /> 审批/会签操作台（当前身份：{currentActor.name}）
                   </h4>

@@ -638,6 +638,12 @@ textarea {
   gap: 3px;
 }
 
+.workflow-process-link {
+  margin-left: auto;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+
 .kv-summary {
   display: flex;
   flex-wrap: wrap;

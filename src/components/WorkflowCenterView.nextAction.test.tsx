@@ -132,7 +132,11 @@ it('shows the current node and actual todo owner, then routes approval through t
     '当前节点通过后，流程结束并归档',
   );
   expect(screen.getByText('待我处理')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /处理待办/ })).toBeEnabled();
   expect(screen.getByRole('button', { name: '同意通过' })).toBeEnabled();
+
+  fireEvent.click(screen.getByRole('button', { name: /处理待办/ }));
+  expect(screen.getByPlaceholderText('填写审批/会签意见或退回原因...')).toHaveFocus();
 
   fireEvent.change(screen.getByPlaceholderText('填写审批/会签意见或退回原因...'), {
     target: { value: '  同意采购申请  ' },
@@ -161,6 +165,7 @@ it('shows the assigned owner and disables handling actions for an unauthorized a
   );
   expect(screen.getByText(/提示：当前节点待处理人为/)).toHaveTextContent(currentApprover.name);
   expect(screen.getAllByText('审批流转中')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: /处理待办/ })).toBeNull();
   expect(screen.getByRole('button', { name: '同意通过' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '驳回终止' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '退回节点' })).toBeDisabled();
@@ -172,6 +177,7 @@ it('disables handling actions when the current todo owner lacks approval permiss
   expect(screen.getByRole('button', { name: '同意通过' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '驳回终止' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '退回节点' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: /处理待办/ })).toBeNull();
   expect(screen.getByText(/当前身份缺少审批权限/)).toBeInTheDocument();
 });
 
@@ -182,6 +188,7 @@ it('distinguishes an unassigned in-progress ticket from a completed ticket', () 
   const responsibleSummary = screen.getByText('当前待办责任人：').parentElement;
   expect(responsibleSummary).toHaveTextContent('未分配');
   expect(responsibleSummary).not.toHaveTextContent('已办结');
+  expect(screen.queryByRole('button', { name: /处理待办/ })).toBeNull();
   const approveButton = screen.queryByRole('button', { name: '同意通过' });
   if (approveButton) expect(approveButton).toBeDisabled();
 });
@@ -191,6 +198,7 @@ it('shows the completed state and no approval actions for an approved ticket', (
 
   expect(screen.getAllByText('已批准归档')).toHaveLength(2);
   expect(screen.getByText('当前待办责任人：').parentElement).toHaveTextContent('已办结');
+  expect(screen.queryByRole('button', { name: /处理待办/ })).toBeNull();
   expect(screen.queryByRole('button', { name: '同意通过' })).toBeNull();
   expect(screen.queryByRole('button', { name: '驳回终止' })).toBeNull();
 });
