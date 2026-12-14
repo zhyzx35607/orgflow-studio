@@ -20,14 +20,15 @@ from typing import Any
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from orgflow_studio.team_time_off import (
     DEMO_EMPLOYEE_ID,
     DEMO_MANAGER_ID,
     DEMO_WORKSPACE_ID,
 )
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def free_port() -> int:

@@ -16,8 +16,7 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from orgflow_studio.meeting_finder import (
     DEMO_ATTENDEES,
@@ -26,6 +25,8 @@ from orgflow_studio.meeting_finder import (
     DST_PRE_TRANSITION_START,
     DST_TRANSITION_DATE,
 )
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def free_port() -> int:

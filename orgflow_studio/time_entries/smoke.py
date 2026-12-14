@@ -21,8 +21,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from orgflow_studio.time_entries import (
     DEMO_PROJECT_ID,
@@ -31,6 +30,8 @@ from orgflow_studio.time_entries import (
     DEMO_TASK_TITLE,
     DEMO_WORKSPACE_ID,
 )
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def free_port() -> int:

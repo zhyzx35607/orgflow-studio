@@ -294,13 +294,14 @@ npm test
 npx tsc --noEmit -p tsconfig.app.json
 npm run build
 
-python -m pip install -r backend/requirements.txt
-python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
+python -m pip install --upgrade pip
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_orgflow_ci_recovery.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
+python scripts/smoke_orgflow_ci_recovery.py
 python -m backend.benchmarks.workflow_sim
 python examples/team_time_off/smoke.py
 python -m orgflow_studio.team_directory.smoke
