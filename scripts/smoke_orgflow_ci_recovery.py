@@ -135,7 +135,7 @@ def api_request(
 
 def assert_task(task: Any, task_id: str, status: str, source: str) -> None:
     if not isinstance(task, dict):
-        raise RuntimeError(f"{source}没有返回任务对象")
+        raise TypeError(f"{source}没有返回任务对象")
     if task.get("id") != task_id:
         raise RuntimeError(f"{source}返回的任务 ID 不匹配")
     if task.get("title") != TASK_TITLE:
