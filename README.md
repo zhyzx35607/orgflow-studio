@@ -82,6 +82,24 @@ npm run dev
 
 在页面右上角切换到 FastAPI 后端模式。SQLite 默认数据库位于 `backend/data/orgflow.sqlite3`。测试或临时运行时，可通过 `ORGFLOW_DB_PATH` 指定数据库文件，例如 `ORGFLOW_DB_PATH="$TMPDIR/orgflow.sqlite3"`。
 
+### 审批工作流下一步负责人 smoke
+
+要在真实 FastAPI HTTP 服务中验证审批工单的实际下一步负责人、权限限制、会签流转和重启持久化，可先准备 Python 3 及后端依赖：
+
+```bash
+python -m venv .tmp/venv
+. .tmp/venv/bin/activate
+python -m pip install -r backend/requirements.txt
+```
+
+在仓库根目录运行：
+
+```bash
+python scripts/smoke_flow_next_action.py --clean
+```
+
+脚本会自动选择随机本地端口，启动隔离的 FastAPI 后端和临时 SQLite 数据库，通过真实 HTTP API 创建并提交低金额采购工单，读取接口返回的实际下一步负责人，验证非负责人被拒、负责人初审、实际会签人依次审批、审计记录以及后端重启后的持久化。权限验证使用后端成员和角色授权校验，不涉及登录或 Bearer token。`--clean` 会在结束时删除临时数据库和日志；不带该参数且运行成功时，会保留 `.tmp/flow-next-action-*` 现场。失败时可查看现场目录中的 `backend-first-run.log` 和 `backend-after-restart.log`。
+
 ## 项目工时与周报
 
 在任一任务详情中可开始计时；完成后停止计时并填写工作说明。需要补记时，可输入工作日期、分钟数和说明。正在计时的任务会在刷新后保留，停止后会保存实际时长。成员可修改或删除自己的已完成记录。

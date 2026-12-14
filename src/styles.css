@@ -638,12 +638,39 @@ textarea {
   gap: 3px;
 }
 
+.workflow-process-link {
+  margin-left: auto;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+
 .kv-summary {
   display: flex;
   flex-wrap: wrap;
   gap: 18px;
   margin-bottom: 12px;
   font-size: 13px;
+}
+
+.workflow-next-step {
+  flex: 1 1 280px;
+  max-width: 680px;
+}
+
+.workflow-next-step strong {
+  overflow-wrap: anywhere;
+}
+
+.workflow-action-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid #fcd34d;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12.5px;
 }
 
 .approval-action-box {
