@@ -71,6 +71,7 @@ it('copies local template dependencies with copied task IDs', async () => {
   const copied = await defaultGateway.copyProjectChecklistTemplate('ws_nebula', 'mem_zhou', template.id);
   const [copiedFirst, copiedSecond] = copied.tasks!;
 
+  expect(copied.id).not.toBe(template.id);
   expect(copiedFirst.id).not.toBe(template.tasks![0].id);
   expect(copiedSecond.id).not.toBe(template.tasks![1].id);
   expect(copiedSecond.dependsOnTaskIds).toEqual([copiedFirst.id]);

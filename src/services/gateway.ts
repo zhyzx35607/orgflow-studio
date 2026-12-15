@@ -39,6 +39,7 @@ const LEAVE_STORAGE_KEY = 'orgflow_studio_leave_requests_v1';
 const TIME_ENTRY_STORAGE_KEY = 'orgflow_studio_time_entries_v1';
 const PROJECT_CHECKLIST_TEMPLATE_STORAGE_KEY = 'orgflow_studio_project_checklist_templates_v1';
 const TASK_DISCUSSION_STORAGE_KEY = 'orgflow_studio_task_discussion_v1';
+let projectChecklistTemplateIdSequence = 0;
 
 function isValidTimeEntryDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -117,6 +118,11 @@ function addDateOffset(date: string, offsetDays: number | null): string {
 
 function normalizeChecklistItems(items: string[] | null | undefined): string[] {
   return (items ?? []).filter((item) => item.trim()).map((item) => item.trim());
+}
+
+function createProjectChecklistTemplateId(): string {
+  const sequence = projectChecklistTemplateIdSequence++;
+  return `project_checklist_template_${Date.now().toString(36)}_${sequence.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
 function prepareProjectChecklistTemplateTasks(
@@ -899,14 +905,15 @@ export class OrgFlowGateway {
     const meeting = await this.getMeeting(workspaceId, projectId);
     const selectedTasks = (await this.listProjectTasks(workspaceId))
       .filter((task) => task.meetingId === projectId && taskIds.includes(task.id))
+      .map((task, sourceIndex) => ({ task, sourceIndex }))
       .sort((left, right) =>
-        (left.taskOrder ?? 0) - (right.taskOrder ?? 0) ||
-        left.createdAt.localeCompare(right.createdAt) ||
-        left.id.localeCompare(right.id),
-      );
+        (left.task.taskOrder ?? 0) - (right.task.taskOrder ?? 0) ||
+        left.sourceIndex - right.sourceIndex,
+      )
+      .map(({ task }) => task);
     if (selectedTasks.length !== taskIds.length) throw new Error('所选任务必须全部属于来源项目。');
     const now = new Date().toISOString();
-    const id = `project_checklist_template_${Date.now().toString(36)}`;
+    const id = createProjectChecklistTemplateId();
     const templateTaskIds = new Map(
       selectedTasks.map((task, index) => [task.id, `${id}_task_${index + 1}`]),
     );
@@ -1028,7 +1035,7 @@ export class OrgFlowGateway {
     );
     if (!original) throw new Error('未找到任务清单模板。');
     const now = new Date().toISOString();
-    const id = `project_checklist_template_${Date.now().toString(36)}`;
+    const id = createProjectChecklistTemplateId();
     const sourceTasks = original.tasks ?? [];
     const copiedTaskIds = new Map<string, string>();
     const copiedTaskDefinitions = sourceTasks.map((task, index) => {
