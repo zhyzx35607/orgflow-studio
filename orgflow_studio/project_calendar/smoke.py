@@ -75,6 +75,8 @@ async def run_browser_flow(frontend_url: str, api_url: str, run_dir: Path) -> No
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
+    if not browser_path.is_relative_to(ROOT.resolve()):
+        raise RuntimeError(f"Playwright 浏览器目录须位于工作区内：{browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
@@ -82,7 +84,7 @@ async def run_browser_flow(frontend_url: str, api_url: str, run_dir: Path) -> No
             browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         except Exception as exc:
             raise RuntimeError(
-                f"未找到 Chromium，请设置 PLAYWRIGHT_BROWSERS_PATH={browser_path} 后运行 "
+                "未找到 Chromium，请在工作区 .tmp/playwright-browsers 下运行 "
                 "python -m playwright install chromium"
             ) from exc
         context = await browser.new_context()
@@ -259,8 +261,8 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
 
     # 将未排期任务拖入日历，并验证打开的详情继续保留截止日期草稿。
     first_unscheduled = unscheduled.filter(has_text=task_titles[0])
-    first_start = (week_start + timedelta(days=2)).isoformat()
-    first_end = (week_start + timedelta(days=3)).isoformat()
+    first_start = (week_start + timedelta(days=1)).isoformat()
+    first_end = (week_start + timedelta(days=2)).isoformat()
     await first_unscheduled.drag_to(
         page.get_by_label(f"{first_start} 排期放置区").first,
         target_position={"x": 5, "y": 5},
@@ -470,8 +472,8 @@ def main() -> int:
         print("请先在仓库根目录运行 npm ci", file=sys.stderr)
         return 1
 
-    temp_root = Path(os.environ.get("TMPDIR", ROOT / ".tmp"))
-    temp_root.mkdir(parents=True, exist_ok=True)
+    temp_root = ROOT / ".tmp"
+    temp_root.mkdir(exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="task-timeline-", dir=temp_root))
     web_process: subprocess.Popen[bytes] | None = None
     api_process: subprocess.Popen[bytes] | None = None

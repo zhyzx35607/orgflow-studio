@@ -98,6 +98,8 @@ async def run_browser_flow(frontend_url: str) -> None:
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
+    if not browser_path.is_relative_to(ROOT.resolve()):
+        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
@@ -237,11 +239,10 @@ def main() -> int:
         print("Run npm ci before the browser smoke test", file=sys.stderr)
         return 1
 
-    temp_root = Path(os.environ.get("TMPDIR", ROOT / ".tmp"))
-    temp_root.mkdir(parents=True, exist_ok=True)
+    temp_root = ROOT / ".tmp"
+    temp_root.mkdir(exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="meeting-finder-", dir=temp_root))
     old_tempdir = tempfile.tempdir
-    old_tmpdir = os.environ.get("TMPDIR")
     tempfile.tempdir = str(run_dir)
     os.environ["TMPDIR"] = str(run_dir)
     web_process: subprocess.Popen[bytes] | None = None
@@ -267,10 +268,6 @@ def main() -> int:
     finally:
         stop(web_process)
         tempfile.tempdir = old_tempdir
-        if old_tmpdir is None:
-            os.environ.pop("TMPDIR", None)
-        else:
-            os.environ["TMPDIR"] = old_tmpdir
         shutil.rmtree(run_dir, ignore_errors=True)
 
 

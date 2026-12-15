@@ -1,0 +1,7 @@
+已验证 organization-all.svg：4 名成员，2 条汇报连接，Chromium 可打开。
+已验证 organization-filtered.svg：3 名成员，2 条汇报连接，Chromium 可打开。
+已验证 organization-team.svg：1 名成员，0 条汇报连接，Chromium 可打开。
+空筛选结果：0 名成员，导出按钮已禁用。
+console.error=0，pageerror=0，HTTP 5xx=0；未匹配成员与其他工作空间均未泄漏。
+已保留 3 份经验证的虚构组织 SVG 样例：docs/reviews/org-chart-export/samples
+组织架构 SVG smoke 通过；临时下载、数据和服务已清理。

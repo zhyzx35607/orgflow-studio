@@ -108,7 +108,7 @@ async def run_browser_flow(
         except Exception as exc:
             raise RuntimeError(
                 "未找到可用 Chromium。请运行 `python -m playwright install chromium`，"
-                "或将 PLAYWRIGHT_BROWSERS_PATH 指向已安装的浏览器缓存。"
+                "或将 PLAYWRIGHT_BROWSERS_PATH 指向工作区内的浏览器缓存。"
             ) from exc
 
         context = await browser.new_context()
@@ -239,7 +239,7 @@ def main() -> int:
         print("请先在仓库根目录运行 npm ci", file=sys.stderr)
         return 1
 
-    temp_root = Path(os.environ.get("TMPDIR", ROOT / ".tmp"))
+    temp_root = ROOT / ".tmp"
     temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="weekly-workload-", dir=temp_root))
     api_process: subprocess.Popen[bytes] | None = None

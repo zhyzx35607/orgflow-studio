@@ -1,0 +1,754 @@
+=== frontend/4: npm test ===
+$ npm test
+
+> orgflow-studio@1.0.0 test
+> vitest run
+
+
+ RUN  v2.1.9 /data/factory-workspaces/auto-20261218-orgflow-team-roster-export
+
+ ✓ src/engine/__tests__/workflowAndWorkspace.test.ts (10 tests) 175ms
+ ✓ src/utils/orgChartSvg.test.ts (7 tests) 397ms
+ ✓ src/engine/__tests__/v2Features.test.ts (6 tests) 554ms
+ ✓ src/components/WorkflowCenterView.nextAction.test.tsx (7 tests) 4082ms
+   ✓ shows the current node and actual todo owner, then routes approval through the callback 2270ms
+   ✓ shows the assigned owner and disables handling actions for an unauthorized actor 596ms
+   ✓ disables handling actions when the current todo owner lacks approval permission 412ms
+   ✓ shows the completed state and no approval actions for an approved ticket 382ms
+ ✓ src/components/MeetingActionsView.taskDependencies.test.tsx (2 tests) 2574ms
+   ✓ saves an edited prerequisite and updates its task row readiness immediately 2086ms
+   ✓ explains and blocks a task dependency selection that would create a cycle 486ms
+ ✓ src/components/TeamDirectoryView.export.test.tsx (5 tests) 4816ms
+   ✓ exports only the active workspace 'search' results as a downloadable SVG 1990ms
+   ✓ exports only the active workspace 'combined search, location, and skill' results as a downloadable SVG 1197ms
+   ✓ exports only the active workspace 'combined search, team, location, and …' results as a downloadable SVG 712ms
+   ✓ exports only the active workspace 'unselected directory home' results as a downloadable SVG 492ms
+   ✓ disables SVG export when the filters have no results 424ms
+ ✓ src/engine/__tests__/formEngine.test.ts (5 tests) 168ms
+ ✓ src/components/LeaveCalendarView.test.tsx (1 test) 1913ms
+   ✓ submits a request, records a manager decision, shows the employee note, and exports inclusive approved dates 1910ms
+stderr | src/components/ProjectTimelineView.test.tsx > explains a dependency cycle as soon as the selection would create one
+Warning: An update to TaskCommentsAttachments inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at TaskCommentsAttachments (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/TaskCommentsAttachments.tsx:19:3)
+    at section
+    at aside
+    at div
+    at section
+    at ProjectTimelineView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/ProjectTimelineView.tsx:66:3)
+Warning: An update to TaskCommentsAttachments inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at TaskCommentsAttachments (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/TaskCommentsAttachments.tsx:19:3)
+    at section
+    at aside
+    at div
+    at section
+    at ProjectTimelineView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/ProjectTimelineView.tsx:66:3)
+Warning: An update to TaskCommentsAttachments inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at TaskCommentsAttachments (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/TaskCommentsAttachments.tsx:19:3)
+    at section
+    at aside
+    at div
+    at section
+    at ProjectTimelineView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/ProjectTimelineView.tsx:66:3)
+Warning: An update to ProjectTimelineView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ProjectTimelineView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/ProjectTimelineView.tsx:66:3)
+Warning: An update to ProjectTimelineView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ProjectTimelineView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/ProjectTimelineView.tsx:66:3)
+Warning: An update to ProjectTimelineView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ProjectTimelineView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/ProjectTimelineView.tsx:66:3)
+Warning: An update to ProjectTimelineView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ProjectTimelineView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/ProjectTimelineView.tsx:66:3)
+Warning: An update to ProjectTimelineView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ProjectTimelineView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/ProjectTimelineView.tsx:66:3)
+Warning: An update to TaskCommentsAttachments inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at TaskCommentsAttachments (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/TaskCommentsAttachments.tsx:19:3)
+    at section
+    at aside
+    at div
+    at section
+    at ProjectTimelineView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/ProjectTimelineView.tsx:66:3)
+
+ ✓ src/components/ProjectTimelineView.test.tsx (7 tests) 10003ms
+   ✓ schedules an existing unscheduled project task by dragging, saves exact dates, and renders it read-only without edit permission 2888ms
+   ✓ updates a task deadline from the calendar detail and opens its original task 1094ms
+   ✓ keeps the current week when scheduling a task with a distant unchanged deadline 1202ms
+   ✓ moves the calendar when a task deadline changes beyond the current view 1276ms
+   ✓ edits predecessor links from task details and reflects readiness after saving 1198ms
+   ✓ marks blocked tasks in the schedule and opens predecessors, then clears the block when they complete 1511ms
+   ✓ explains a dependency cycle as soon as the selection would create one 820ms
+ ✓ src/components/MeetingActionsView.taskReadinessFilter.test.tsx (1 test) 2967ms
+   ✓ filters ready and blocked tasks as prerequisites change without changing dependent task status 2915ms
+ ✓ src/engine/__tests__/meetingFinder.test.ts (4 tests) 171ms
+ ✓ src/engine/__tests__/formulaContract.test.ts (42 tests) 105ms
+ ✓ src/engine/__tests__/astEvaluator.test.ts (10 tests) 39ms
+stderr | src/App.taskTimeline.test.tsx > wires task scheduling through timeline navigation and respects the read-only member role
+Warning: An update to MeetingActionsView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MeetingActionsView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/MeetingActionsView.tsx:63:3)
+    at main
+    at div
+    at App (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/App.tsx:55:61)
+Warning: An update to MeetingActionsView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MeetingActionsView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/MeetingActionsView.tsx:63:3)
+    at main
+    at div
+    at App (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/App.tsx:55:61)
+Warning: An update to MeetingActionsView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MeetingActionsView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/MeetingActionsView.tsx:63:3)
+    at main
+    at div
+    at App (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/App.tsx:55:61)
+Warning: An update to MeetingActionsView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MeetingActionsView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/MeetingActionsView.tsx:63:3)
+    at main
+    at div
+    at App (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/App.tsx:55:61)
+Warning: An update to MeetingActionsView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MeetingActionsView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/MeetingActionsView.tsx:63:3)
+    at main
+    at div
+    at App (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/App.tsx:55:61)
+Warning: An update to MeetingActionsView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MeetingActionsView (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/components/MeetingActionsView.tsx:63:3)
+    at main
+    at div
+    at App (/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/src/App.tsx:55:61)
+
+ ✓ src/data/teamDirectory.test.ts (4 tests) 82ms
+ ✓ src/components/weeklyWorkload.test.ts (2 tests) 29ms
+ ✓ src/App.leave.test.tsx (1 test) 12464ms
+   ✓ runs the seeded employee-to-manager flow through the app and downloads the approved event 12462ms
+ ✓ src/App.taskTimeline.test.tsx (1 test) 12607ms
+   ✓ wires task scheduling through timeline navigation and respects the read-only member role 12596ms
+ ✓ src/App.offline.test.tsx (1 test) 12910ms
+   ✓ edits a DAG and schema, debugs a formula, compiles a policy and replays a simulation without an API 12909ms
+ ✓ src/engine/__tests__/taskDependencies.test.ts (1 test) 7ms
+ ✓ src/components/MeetingActionsView.taskDiscussionSummary.test.tsx (1 test) 2803ms
+   ✓ shows the latest comment activity and count, and opens its discussion from the task list 2801ms
+ ✓ src/services/gateway.taskTemplates.test.ts (1 test) 82ms
+ ✓ src/utils/csv.test.ts (1 test) 5ms
+
+ Test Files  22 passed (22)
+      Tests  120 passed (120)
+   Start at  19:58:49
+   Duration  31.20s (transform 8.17s, setup 0ms, collect 32.56s, tests 68.95s, environment 67.15s, prepare 10.66s)
+
+Exit code: 0
+
+=== frontend/5: npx tsc --noEmit -p tsconfig.app.json ===
+$ npx tsc --noEmit -p tsconfig.app.json
+Exit code: 0
+
+=== frontend/6: npm run build ===
+$ npm run build
+
+> orgflow-studio@1.0.0 build
+> tsc -b && vite build
+
+vite v6.4.6 building for production...
+transforming...
+✓ 1624 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                       0.74 kB │ gzip:   0.52 kB
+dist/assets/index-BMonpDCt.css       75.48 kB │ gzip:  13.10 kB
+dist/assets/nlCompiler-DkQPMRnJ.js    3.75 kB │ gzip:   1.99 kB
+dist/assets/index-BUM3ionL.js       465.09 kB │ gzip: 134.74 kB
+✓ built in 13.04s
+Exit code: 0
+
+=== backend/4: ruff check backend --ignore B008,B023,TRY004,F841 ===
+$ ruff check backend --ignore B008,B023,TRY004,F841
+All checks passed!
+Exit code: 0
+
+=== backend/5: ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py ===
+$ ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py
+All checks passed!
+Exit code: 0
+
+=== backend/6: Run pytest ===
+$ pytest backend/tests -v
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /data/factory-workspaces/auto-20261218-orgflow-team-roster-export
+plugins: anyio-4.16.0
+collecting ... collected 151 items
+
+backend/tests/test_formula_contract.py::test_formula_contract[CONCAT('a', 2, true, null)] PASSED [  0%]
+backend/tests/test_formula_contract.py::test_formula_contract[CONCAT([1], 'x')] PASSED [  1%]
+backend/tests/test_formula_contract.py::test_formula_contract[UPPER('\xe9\xdf')] PASSED [  1%]
+backend/tests/test_formula_contract.py::test_formula_contract[LOWER('\xc4\xc9')] PASSED [  2%]
+backend/tests/test_formula_contract.py::test_formula_contract[LEN('a\U0001f680')] PASSED [  3%]
+backend/tests/test_formula_contract.py::test_formula_contract[LEN([0, null])] PASSED [  3%]
+backend/tests/test_formula_contract.py::test_formula_contract[LEN(0)] PASSED [  4%]
+backend/tests/test_formula_contract.py::test_formula_contract[CONTAINS('abc', 'bc')] PASSED [  5%]
+backend/tests/test_formula_contract.py::test_formula_contract[CONTAINS([1], true)] PASSED [  5%]
+backend/tests/test_formula_contract.py::test_formula_contract[REGEX_MATCH('a9', '^a.$')] PASSED [  6%]
+backend/tests/test_formula_contract.py::test_formula_contract[REGEX_MATCH('z9', '^a.$')] PASSED [  7%]
+backend/tests/test_formula_contract.py::test_formula_contract[DAYS_BETWEEN('2024-02-28', '2024-03-01')] PASSED [  7%]
+backend/tests/test_formula_contract.py::test_formula_contract[DAYS_BETWEEN('2026-01-03', '2026-01-01')] PASSED [  8%]
+backend/tests/test_formula_contract.py::test_formula_contract[DAYS_BETWEEN('2026-02-30', '2026-03-01')] PASSED [  9%]
+backend/tests/test_formula_contract.py::test_formula_contract[ADD_DAYS('2024-03-01', -1)] PASSED [  9%]
+backend/tests/test_formula_contract.py::test_formula_contract[ADD_DAYS('9999-12-31', 1)] PASSED [ 10%]
+backend/tests/test_formula_contract.py::test_formula_contract[IF(false, 'a', [2])] PASSED [ 11%]
+backend/tests/test_formula_contract.py::test_formula_contract[IF(true, 8, 1 / 0)] PASSED [ 11%]
+backend/tests/test_formula_contract.py::test_formula_contract[COALESCE(null, '', false, 3)] PASSED [ 12%]
+backend/tests/test_formula_contract.py::test_formula_contract[COALESCE(null, '')] PASSED [ 13%]
+backend/tests/test_formula_contract.py::test_formula_contract[COALESCE(null, 0, 3)] PASSED [ 13%]
+backend/tests/test_formula_contract.py::test_formula_contract[IN(1, [true, '1'])] PASSED [ 14%]
+backend/tests/test_formula_contract.py::test_formula_contract[IN('1', 1, '1')] PASSED [ 15%]
+backend/tests/test_formula_contract.py::test_formula_contract[ALL([])] PASSED [ 15%]
+backend/tests/test_formula_contract.py::test_formula_contract[ANY([])] PASSED [ 16%]
+backend/tests/test_formula_contract.py::test_formula_contract[ALL([true, 0])] PASSED [ 17%]
+backend/tests/test_formula_contract.py::test_formula_contract[ANY([null, '', 3])] PASSED [ 17%]
+backend/tests/test_formula_contract.py::test_formula_contract[SUM_IF(rows, 'kind', 'a', 'amount')] PASSED [ 18%]
+backend/tests/test_formula_contract.py::test_formula_contract[COUNT_IF(rows, 'kind', 'a')] PASSED [ 19%]
+backend/tests/test_formula_contract.py::test_formula_contract[COUNT_IF(rows, 'kind', null)] PASSED [ 19%]
+backend/tests/test_formula_contract.py::test_formula_contract[UNIQUE_COUNT(rows, 'person')] PASSED [ 20%]
+backend/tests/test_formula_contract.py::test_formula_contract[UNIQUE_COUNT([true, 1, '1', null, ''])] PASSED [ 21%]
+backend/tests/test_formula_contract.py::test_formula_contract[CONCAT()] PASSED [ 21%]
+backend/tests/test_formula_contract.py::test_formula_contract[LOWER(null)] PASSED [ 22%]
+backend/tests/test_formula_contract.py::test_formula_contract[CONTAINS([], 'x')] PASSED [ 23%]
+backend/tests/test_formula_contract.py::test_formula_contract[SUM_IF([], 'kind', 'a', 'amount')] PASSED [ 23%]
+backend/tests/test_formula_contract.py::test_formula_interpreter_has_no_dynamic_execution[expression_engine] PASSED [ 24%]
+backend/tests/test_formula_contract.py::test_formula_interpreter_has_no_dynamic_execution[formula_functions] PASSED [ 25%]
+backend/tests/test_leave_requests.py::test_leave_request_approval_inclusive_dates_and_employee_list PASSED [ 25%]
+backend/tests/test_leave_requests.py::test_leave_request_decline_same_day_range_and_workspace_isolation PASSED [ 26%]
+backend/tests/test_leave_requests.py::test_leave_request_rejects_reversed_dates_and_non_manager_decision PASSED [ 27%]
+backend/tests/test_leave_requests.py::test_leave_list_shows_team_approved_absences_but_protects_pending_requests PASSED [ 27%]
+backend/tests/test_leave_requests.py::test_optional_note_owner_cancellation_and_terminal_states PASSED [ 28%]
+backend/tests/test_leave_requests.py::test_range_availability_includes_both_date_boundaries_and_exports_csv PASSED [ 29%]
+backend/tests/test_leave_requests.py::test_cancellation_requires_existing_submission_permission PASSED [ 29%]
+backend/tests/test_leave_requests.py::test_half_day_overlap_cancellation_and_ics_dates PASSED [ 30%]
+backend/tests/test_leave_requests.py::test_concurrent_leave_submissions_use_independent_connections PASSED [ 31%]
+backend/tests/test_meeting_tasks.py::test_meeting_notes_create_only_confirmed_project_tasks PASSED [ 31%]
+backend/tests/test_meeting_tasks.py::test_configured_extractor_requires_exact_passage_and_explicit_owner_date PASSED [ 32%]
+backend/tests/test_orgflow_api.py::test_health_endpoint PASSED           [ 33%]
+backend/tests/test_orgflow_api.py::test_list_workspaces PASSED           [ 33%]
+backend/tests/test_orgflow_api.py::test_workspace_snapshot_isolation PASSED [ 34%]
+backend/tests/test_orgflow_api.py::test_snapshot_unknown_workspace_returns_404 PASSED [ 35%]
+backend/tests/test_orgflow_api.py::test_safe_expression_evaluator_blocks_dunder_and_unknown_calls PASSED [ 35%]
+backend/tests/test_orgflow_api.py::test_safe_expression_evaluator_subtable_and_logic PASSED [ 36%]
+backend/tests/test_orgflow_api.py::test_schema_versioning_increments_and_records_history PASSED [ 37%]
+backend/tests/test_orgflow_api.py::test_schema_edit_permission_denied_for_engineer PASSED [ 37%]
+backend/tests/test_orgflow_api.py::test_submit_ticket_rejects_cross_field_validation_failure PASSED [ 38%]
+backend/tests/test_orgflow_api.py::test_submit_ticket_rejects_cross_workspace_applicant PASSED [ 39%]
+backend/tests/test_orgflow_api.py::test_ticket_full_high_value_workflow_routes_to_cfo_and_records_audits PASSED [ 39%]
+backend/tests/test_orgflow_api.py::test_ticket_low_value_workflow_bypasses_cfo_via_gateway PASSED [ 40%]
+backend/tests/test_orgflow_api.py::test_parallel_countersign_unanimous_rejects_immediately PASSED [ 41%]
+backend/tests/test_orgflow_api.py::test_ratio_countersign_passes_when_threshold_met PASSED [ 41%]
+backend/tests/test_orgflow_api.py::test_return_to_node_and_resubmit_flow PASSED [ 42%]
+backend/tests/test_orgflow_api.py::test_delegate_approval_and_subsequent_vote PASSED [ 43%]
+backend/tests/test_orgflow_api.py::test_non_assignee_cannot_act_on_ticket PASSED [ 43%]
+backend/tests/test_orgflow_api.py::test_duplicate_vote_by_same_actor_is_rejected PASSED [ 44%]
+backend/tests/test_orgflow_api.py::test_sla_overdue_flag_computed_when_past_deadline PASSED [ 45%]
+backend/tests/test_orgflow_api.py::test_create_knowledge_doc_card_and_rbac_check PASSED [ 45%]
+backend/tests/test_orgflow_api.py::test_schema_version_diff_rollback_api_end_to_end PASSED [ 46%]
+backend/tests/test_orgflow_api.py::test_ticket_snapshot_export_formats[json-application/json] PASSED [ 47%]
+backend/tests/test_orgflow_api.py::test_ticket_snapshot_export_formats[md-text/markdown] PASSED [ 47%]
+backend/tests/test_orgflow_api.py::test_ticket_snapshot_export_formats[csv-text/csv] PASSED [ 48%]
+backend/tests/test_orgflow_api.py::test_schema_or_workflow_publication_rejects_each_static_violation PASSED [ 49%]
+backend/tests/test_orgflow_api.py::test_tenant_schema_and_ticket_ids_are_scoped PASSED [ 49%]
+backend/tests/test_orgflow_api.py::test_extended_ticket_actions_through_api PASSED [ 50%]
+backend/tests/test_project_checklist_templates.py::test_template_save_preview_apply_edit_and_restart PASSED [ 50%]
+backend/tests/test_project_checklist_templates.py::test_relative_dates_allow_negative_and_empty_offsets PASSED [ 51%]
+backend/tests/test_project_checklist_templates.py::test_template_preserves_task_order_and_appends_to_project PASSED [ 52%]
+backend/tests/test_project_checklist_templates.py::test_template_edit_copy_delete_and_frozen_instances PASSED [ 52%]
+backend/tests/test_project_checklist_templates.py::test_template_update_validates_dependencies_and_preserves_unassigned_tasks PASSED [ 53%]
+backend/tests/test_project_checklist_templates.py::test_template_preserves_groups_and_dependencies_without_source_state PASSED [ 54%]
+backend/tests/test_project_task_timeline.py::test_project_task_schedule_persists_and_uses_existing_edit_permission PASSED [ 54%]
+backend/tests/test_project_task_timeline.py::test_project_task_dependencies_persist_and_reject_cycles PASSED [ 55%]
+backend/tests/test_project_task_timeline.py::test_project_task_dependencies_must_belong_to_same_project PASSED [ 56%]
+backend/tests/test_task_comments_attachments.py::test_task_comments_and_attachments_persist_and_update_task_counts PASSED [ 56%]
+backend/tests/test_task_templates_domain.py::test_task_template_snapshot_keeps_reusable_fields_without_runtime_state PASSED [ 57%]
+backend/tests/test_time_entries.py::test_week_records_filter_by_date_and_member_with_workspace_scope PASSED [ 58%]
+backend/tests/test_time_entries.py::test_report_groups_actual_time_and_exports_matching_csv PASSED [ 58%]
+backend/tests/test_time_entries.py::test_timer_manual_entry_personal_edits_and_restart_persistence PASSED [ 59%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[x.constructor] PASSED [ 60%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[x.__proto__] PASSED [ 60%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[x['constructor']] PASSED [ 61%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[x['__class__']] PASSED [ 62%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[constructor('x')] PASSED [ 62%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[__import__('os')] PASSED [ 63%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[eval('x')] PASSED [ 64%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[Function('x')] PASSED [ 64%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[window.location] PASSED [ 65%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[globalThis.process] PASSED [ 66%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[document.cookie] PASSED [ 66%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[process.env] PASSED [ 67%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[x['prototype']] PASSED [ 68%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[x.__globals__] PASSED [ 68%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[x.constructor.name] PASSED [ 69%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[x['toString']] PASSED [ 70%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[x['__dict__']] PASSED [ 70%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[[].constructor] PASSED [ 71%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[x[0].constructor] PASSED [ 72%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[row['prototype']] PASSED [ 72%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[REGEX_MATCH('abc', '(a+)+$')] PASSED [ 73%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[REGEX_MATCH('abc', '.*')] PASSED [ 74%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[REGEX_MATCH('abc', '(a|b)')] PASSED [ 74%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[REGEX_MATCH('abc', '(?=a)')] PASSED [ 75%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[REGEX_MATCH('abc', '\\w+')] PASSED [ 76%]
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[REGEX_MATCH('abc', '(a){2}')] PASSED [ 76%]
+backend/tests/test_v2_features.py::test_formula_function_library_and_lazy_if PASSED [ 77%]
+backend/tests/test_v2_features.py::test_subtable_aggregate_functions PASSED [ 78%]
+backend/tests/test_v2_features.py::test_field_formula_dependency_order_and_cycle_path PASSED [ 78%]
+backend/tests/test_v2_features.py::test_workflow_static_dead_end_cycle_and_unsafe_gateway PASSED [ 79%]
+backend/tests/test_v2_features.py::test_offline_policy_compile_generates_eight_checked_boundary_cases PASSED [ 80%]
+backend/tests/test_v2_features.py::test_schema_diff_and_audit_export_formats PASSED [ 80%]
+backend/tests/test_v2_features.py::test_openai_compatible_adapter_shape_and_fallback PASSED [ 81%]
+backend/tests/test_v2_features.py::test_compiler_rejects_invalid_ratio[0] PASSED [ 82%]
+backend/tests/test_v2_features.py::test_compiler_rejects_invalid_ratio[-0.1] PASSED [ 82%]
+backend/tests/test_v2_features.py::test_compiler_rejects_invalid_ratio[1.01] PASSED [ 83%]
+backend/tests/test_v2_features.py::test_compiler_rejects_invalid_ratio[True] PASSED [ 84%]
+backend/tests/test_v2_features.py::test_compiler_rejects_invalid_ratio[0.5] PASSED [ 84%]
+backend/tests/test_v2_features.py::test_compiler_sandbox_checks_boundary_expectations PASSED [ 85%]
+backend/tests/test_v2_features.py::test_formula_dynamic_property_access_forbidden[constructor] PASSED [ 86%]
+backend/tests/test_v2_features.py::test_formula_dynamic_property_access_forbidden[prototype] PASSED [ 86%]
+backend/tests/test_v2_features.py::test_formula_dynamic_property_access_forbidden[toString] PASSED [ 87%]
+backend/tests/test_v2_features.py::test_formula_dynamic_property_access_forbidden[window] PASSED [ 88%]
+backend/tests/test_v2_features.py::test_formula_dynamic_property_access_forbidden[globalThis] PASSED [ 88%]
+backend/tests/test_v2_features.py::test_formula_dynamic_property_access_forbidden[document] PASSED [ 89%]
+backend/tests/test_v2_features.py::test_formula_dynamic_property_access_forbidden[process] PASSED [ 90%]
+backend/tests/test_v2_features.py::test_formula_dynamic_property_access_forbidden[__proto__] PASSED [ 90%]
+backend/tests/test_v2_features.py::test_formula_dynamic_property_access_forbidden[__class__] PASSED [ 91%]
+backend/tests/test_v2_features.py::test_formula_dynamic_property_access_forbidden[__dict__] PASSED [ 92%]
+backend/tests/test_v2_features.py::test_every_formula_contract_has_parity_value_type PASSED [ 92%]
+backend/tests/test_v2_features.py::test_all_eight_policy_sandbox_results[deterministic] PASSED [ 93%]
+backend/tests/test_v2_features.py::test_all_eight_policy_sandbox_results[mocked-llm] PASSED [ 94%]
+backend/tests/test_workflow_verifier.py::test_valid_workflow PASSED      [ 94%]
+backend/tests/test_workflow_verifier.py::test_rejects_invalid_workflow[1-changes0-missing or unknown outgoing target] PASSED [ 95%]
+backend/tests/test_workflow_verifier.py::test_rejects_invalid_workflow[1-changes1-built-in] PASSED [ 96%]
+backend/tests/test_workflow_verifier.py::test_rejects_invalid_workflow[2-changes2-gate -> approval -> gate] PASSED [ 96%]
+backend/tests/test_workflow_verifier.py::test_rejects_invalid_workflow[2-changes3-missing or unknown outgoing target] PASSED [ 97%]
+backend/tests/test_workflow_verifier.py::test_rejects_invalid_workflow[2-changes4-distinct assignees] PASSED [ 98%]
+backend/tests/test_workflow_verifier.py::test_rejects_invalid_workflow[2-changes5-passRatio] PASSED [ 98%]
+backend/tests/test_workflow_verifier.py::test_rejects_invalid_workflow[2-changes6-passRatio] PASSED [ 99%]
+backend/tests/test_workflow_verifier.py::test_rejects_invalid_workflow[0-changes7-Unreachable node: gate] PASSED [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+backend/tests/test_v2_features.py::test_attack_prototypes_rejected[REGEX_MATCH('abc', '\\w+')]
+  <unknown>:1: SyntaxWarning: invalid escape sequence '\w'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 151 passed, 2 warnings in 34.57s =======================
+Exit code: 0
+
+=== backend/7: Run Meeting Actions persistence and export tests ===
+$ python -m pytest -q tests/test_meeting_actions.py
+.                                                                        [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 2.04s
+Exit code: 0
+
+=== backend/8: Run Meeting Actions route smoke across restart ===
+$ set -euo pipefail
+server_pid=""
+server_log="$GITHUB_WORKSPACE/.meeting-actions-ci.log"
+stop_server() {
+  if [ -n "$server_pid" ]; then
+    kill "$server_pid"
+    wait "$server_pid" || true
+    server_pid=""
+  fi
+}
+start_server() {
+  bash -c 'cd backend && export PYTHONPATH="$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}" && exec uvicorn app.main:app --host 127.0.0.1 --port 8000' > "$server_log" 2>&1 &
+  server_pid=$!
+  for attempt in $(seq 1 40); do
+    if python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/api/health", timeout=1).close()' >/dev/null 2>&1; then
+      return
+    fi
+    sleep 1
+  done
+  cat "$server_log"
+  return 1
+}
+cleanup() {
+  stop_server
+  python - <<'PY'
+import os
+from pathlib import Path
+
+for filename in (
+    os.environ["ORGFLOW_DB_PATH"],
+    f"{os.environ['ORGFLOW_DB_PATH']}-wal",
+    f"{os.environ['ORGFLOW_DB_PATH']}-shm",
+    f"{os.environ['GITHUB_WORKSPACE']}/.meeting-actions-ci.log",
+    f"{os.environ['GITHUB_WORKSPACE']}/.meeting-actions-smoke-state.json",
+):
+    Path(filename).unlink(missing_ok=True)
+PY
+}
+trap cleanup EXIT
+start_server
+python -m orgflow_studio.meeting_actions.smoke --base-url "$ORGFLOW_URL"
+stop_server
+start_server
+python -m orgflow_studio.meeting_actions.smoke --base-url "$ORGFLOW_URL" --verify-last
+stop_server
+
+已验证会议 meeting_8d365b2456d0 的持久化内容和 Markdown 导出。
+重启 API 后使用 --verify-last 再次运行以验证数据持久化：/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.meeting-actions-smoke-state.json
+已验证会议 meeting_8d365b2456d0 的持久化内容和 Markdown 导出。
+Exit code: 0
+
+=== backend/9: Run workflow simulation ===
+$ python -m backend.benchmarks.workflow_sim
+{
+  "virtualMembers": 50,
+  "tenants": 3,
+  "workflowTemplates": 10,
+  "concurrentSubmissions": 500,
+  "approved": 500,
+  "scenarioPassCounts": {
+    "cross_tenant_denied": 500,
+    "return_resubmit": 500,
+    "transfer": 500,
+    "parallel_countersign": 500
+  },
+  "byTenant": {
+    "ws_nebula": {
+      "submissions": 200,
+      "auditLogsExpected": 1400,
+      "approved": 200,
+      "auditLogsWritten": 1400,
+      "crossTenantDenials": 200
+    },
+    "ws_harbor": {
+      "submissions": 150,
+      "auditLogsExpected": 1050,
+      "approved": 150,
+      "auditLogsWritten": 1050,
+      "crossTenantDenials": 150
+    },
+    "ws_cyan": {
+      "submissions": 150,
+      "auditLogsExpected": 1050,
+      "approved": 150,
+      "auditLogsWritten": 1050,
+      "crossTenantDenials": 150
+    }
+  },
+  "submissionsByTemplate": {
+    "wf_0": 50,
+    "wf_1": 50,
+    "wf_2": 50,
+    "wf_3": 50,
+    "wf_4": 50,
+    "wf_5": 50,
+    "wf_6": 50,
+    "wf_7": 50,
+    "wf_8": 50,
+    "wf_9": 50
+  },
+  "auditEventsByActor": {
+    "member_2": 100,
+    "member_0": 100,
+    "member_3": 50,
+    "member_1": 50,
+    "member_4": 50,
+    "member_7": 100,
+    "member_5": 100,
+    "member_8": 50,
+    "member_6": 50,
+    "member_9": 50,
+    "member_12": 100,
+    "member_10": 100,
+    "member_13": 50,
+    "member_11": 50,
+    "member_14": 50,
+    "member_17": 100,
+    "member_15": 100,
+    "member_18": 50,
+    "member_16": 50,
+    "member_19": 50,
+    "member_22": 100,
+    "member_20": 100,
+    "member_23": 50,
+    "member_21": 50,
+    "member_24": 50,
+    "member_27": 100,
+    "member_25": 100,
+    "member_28": 50,
+    "member_26": 50,
+    "member_29": 50,
+    "member_32": 100,
+    "member_30": 100,
+    "member_33": 50,
+    "member_31": 50,
+    "member_34": 50,
+    "member_37": 100,
+    "member_35": 100,
+    "member_38": 50,
+    "member_36": 50,
+    "member_39": 50,
+    "member_42": 100,
+    "member_40": 100,
+    "member_43": 50,
+    "member_41": 50,
+    "member_44": 50,
+    "member_47": 100,
+    "member_45": 100,
+    "member_48": 50,
+    "member_46": 50,
+    "member_49": 50
+  },
+  "auditLogsExpected": 3500,
+  "auditLogsWritten": 3500,
+  "auditMismatchedTickets": 0,
+  "uniqueAuditIds": 3500,
+  "crossTenantLeaks": 0,
+  "invalidTransitions": 0,
+  "uniqueTicketIds": 500,
+  "failures": [],
+  "elapsedSeconds": 0.3458,
+  "result": "PASS"
+}
+Exit code: 0
+
+=== time-off/6: Exercise employee and manager time-off flows ===
+$ python examples/team_time_off/smoke.py
+Verified real profile-to-manager navigation, AM/PM half-day behavior, approval overlap review, decline, cancellation, and employee history after an API restart.
+The filtered ICS contained only the approved team events; ICS and CSV contained no request notes.
+Request IDs: approved then cancelled=leave_ccbba424a4, declined=leave_01b60d15a6, seeded overlap=leave_e207260e81.
+Inspected approved half-day ICS event:
+UID:leave_ccbba424a4@orgflow-studio
+SUMMARY:许星河 - Morning Half-Day
+X-ORGFlow-DAYPART:AM
+DTSTART;VALUE=DATE:20270110
+DTEND;VALUE=DATE:20270111
+Exit code: 0
+
+=== time-off/7: Exercise team directory filters and org-chart navigation ===
+$ python -m orgflow_studio.team_directory.smoke
+Verified team/location/skill filters, copied profile/team URLs, and manager/peer/report navigation.
+Exit code: 0
+
+=== time-off/8: Exercise filtered team SVG export with a real sample organization ===
+$ python scripts/smoke_org_chart_export.py
+已验证 organization-all.svg：4 名成员，2 条汇报连接，Chromium 可打开。
+已验证 organization-filtered.svg：3 名成员，2 条汇报连接，Chromium 可打开。
+已验证 organization-team.svg：1 名成员，0 条汇报连接，Chromium 可打开。
+空筛选结果：0 名成员，导出按钮已禁用。
+console.error=0，pageerror=0，HTTP 5xx=0；未匹配成员与其他工作空间均未泄漏。
+已保留 3 份经验证的虚构组织 SVG 样例：docs/reviews/org-chart-export/samples
+组织架构 SVG smoke 通过；临时下载、数据和服务已清理。
+Exit code: 0
+
+=== time-off/9: Exercise meeting finder timezones and invitation exports ===
+$ python scripts/smoke-meeting-finder.py
+Verified three timezone profiles, DST-aware overlap, exclusions, and invitation exports.
+Exit code: 0
+
+=== time-off/10: Exercise task timing and weekly report in Chromium ===
+$ python -m orgflow_studio.time_entries.smoke
+已通过真实浏览器核对演示数据、周次与成员筛选、CSV 汇总、任务导航、项目筛选及 CSV 汇总、计时刷新恢复、停止、历史补录、本人编辑删除和跨空间访问限制。
+计时记录 time_5c541e45d005469096f1e8bb47464efc：1 分钟，说明“浏览器验收：核对发布清单并完成启动计时”。
+手工记录 time_37efd51bae34401db9f413d05e7ec865：2026-12-14，37 分钟；本人修改为 41 分钟后已删除，后端已确认记录不存在。
+Exit code: 0
+
+=== time-off/11: Exercise project calendar in Chromium ===
+$ python -m orgflow_studio.project_calendar.smoke
+已验证项目周/月视图与里程碑、项目详情跳转、临近截止标记、日历改截止日期即时更新及持久化、原任务详情跳转、排期拖动和只读权限。
+Exit code: 0
+
+=== time-off/12: Exercise task comments and attachments in Chromium ===
+$ python -m orgflow_studio.task_comments_attachments.smoke
+已验证项目“评论附件冒烟项目 20261215201231”中的任务评论新增、编辑、删除和时间排序，附件上传、下载、刷新恢复、删除及项目日历任务详情联动。
+后端确认任务评论数为 2、附件数为 1，且已读提示已清零。
+Exit code: 0
+
+=== time-off/13: Exercise reusable project checklist templates in Chromium ===
+$ python scripts/smoke_project_checklist_templates.py
+项目清单模板真实浏览器烟测通过：来源任务保存、预览映射、新项目创建、编辑完成、重启后再次套用均正常。
+Exit code: 0
+
+=== time-off/14: Exercise project task dependencies in Chromium ===
+$ python -m orgflow_studio.task_dependencies.smoke
+实测通过：设计、开发、验收依赖链已持久化；初始仅设计可开始；完成设计后，开发可开始且验收仍等待前置任务，筛选结果随状态更新。
+实测通过：重启 FastAPI 并复用同一 SQLite 文件后，依赖关系、任务状态和列表筛选结果均已恢复。
+Exit code: 0
+
+=== time-off/15: Exercise assignee workload in Chromium ===
+$ python -m orgflow_studio.assignee_workload.smoke
+已验证成员筛选、未完成与近期到期统计、任务详情改派及状态更新后的即时与持久化变化。
+PASS 真实端到端冒烟：FastAPI/SQLite + Vite + Chromium；按项目和成员筛选，打开任务详情，改派负责人、完成任务，并验证负载即时更新及刷新持久化。
+Exit code: 0
+
+=== time-off/16: Exercise weekly workload and reassignment in Chromium ===
+$ python -m orgflow_studio.weekly_workload.smoke
+已验证成员周负载、周次切换、未分配任务、负责人改派、截止日期调整与刷新后的持久化结果。
+PASS 真实端到端冒烟：FastAPI/SQLite + Vite + Chromium；按周查看多成员负载，改派负责人和截止日期并验证统计与刷新结果。
+Exit code: 0
+
+=== time-off/17: Exercise personal agenda across projects in Chromium ===
+$ python -m orgflow_studio.personal_agenda.smoke
+PASS 真实端到端冒烟：跨两个项目分类任务、排除其他成员与远期任务、完成和改期后项目任务同步。
+Exit code: 0
+
+=== pages/5: npm run build ===
+$ npm run build
+
+> orgflow-studio@1.0.0 build
+> tsc -b && vite build
+
+vite v6.4.6 building for production...
+transforming...
+✓ 1624 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                       0.77 kB │ gzip:   0.54 kB
+dist/assets/index-BMonpDCt.css       75.48 kB │ gzip:  13.10 kB
+dist/assets/nlCompiler-jzUJxhqa.js    3.75 kB │ gzip:   1.99 kB
+dist/assets/index-CW9MUnL3.js       465.10 kB │ gzip: 134.75 kB
+✓ built in 18.79s
+Exit code: 0
+
+=== pages/8: Wait before retrying Pages deployment ===
+$ sleep 15
+Exit code: 0

@@ -119,6 +119,8 @@ python scripts/smoke_org_chart_export.py
 
 脚本会启动真实 Vite 服务和 Chromium，在临时三层组织中下载 SVG，核对姓名、岗位和汇报连线，并在浏览器中打开导出文件验证其可独立查看。
 
+需要保留已验证的虚构组织样例时，可运行 `python scripts/smoke_org_chart_export.py --artifacts-dir .tmp/org-chart-samples`，或设置 `ORGFLOW_SMOKE_ARTIFACTS_DIR` 后运行原命令。仅复制三份 SVG，不保留临时数据库、浏览器存储或联系方式。提交 `003dddf` 的完整差异、逐项检查审计、实际 CI 输出和生成样例见 `docs/reviews/org-chart-export/README.md`。
+
 ## 项目工时与周报
 
 在任一任务详情中可开始计时；完成后停止计时并填写工作说明。需要补记时，可输入工作日期、分钟数和说明。正在计时的任务会在刷新后保留，停止后会保存实际时长。成员可修改或删除自己的已完成记录。

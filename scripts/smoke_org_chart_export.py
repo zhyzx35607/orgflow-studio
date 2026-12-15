@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -92,6 +93,11 @@ async def verify_export(
     edges = {(path.get("data-reporting-from"), path.get("data-reporting-to")) for path in paths}
     if edges != expected_edges or len(paths) != len(expected_edges) or any(not path.get("d") for path in paths):
         raise RuntimeError(f"SVG 汇报连接不正确：{sorted(edges)}")
+    svg_text = "".join(svg.itertext())
+    if "@example.invalid" in output_path.read_text(encoding="utf-8"):
+        raise RuntimeError("SVG 泄漏了成员邮箱")
+    if any(member["name"] in svg_text for member in MEMBERS if member["id"] not in expected_ids):
+        raise RuntimeError("SVG 泄漏了筛选范围外的成员姓名")
 
     opened = await context.new_page()
     try:
@@ -119,7 +125,12 @@ async def verify_export(
     print(f"已验证 {output_path.name}：{len(nodes)} 名成员，{len(paths)} 条汇报连接，Chromium 可打开。")
 
 
-async def run_browser_flow(frontend_url: str, run_dir: Path, browser_executable: Path | None) -> None:
+async def run_browser_flow(
+    frontend_url: str,
+    run_dir: Path,
+    browser_executable: Path | None,
+    artifacts_dir: Path | None,
+) -> None:
     try:
         from playwright.async_api import Error as PlaywrightError
         from playwright.async_api import async_playwright, expect
@@ -193,6 +204,10 @@ async def run_browser_flow(frontend_url: str, run_dir: Path, browser_executable:
             await page.get_by_label("Filter by team").select_option("临时平台团队")
             await expect(results.get_by_role("listitem")).to_have_count(1)
             await verify_export(page, context, run_dir / "organization-team.svg", {"smoke_engineer"}, set())
+            await page.get_by_role("textbox", name="Search teammates").fill("不存在的冒烟成员")
+            await expect(results.get_by_role("listitem")).to_have_count(0)
+            await expect(page.get_by_role("button", name="导出 SVG", exact=True)).to_be_disabled()
+            print("空筛选结果：0 名成员，导出按钮已禁用。")
             if errors:
                 raise RuntimeError("浏览器出现错误：\n" + "\n".join(errors))
         except (PlaywrightError, RuntimeError, OSError, TimeoutError, AssertionError, ElementTree.ParseError) as exc:
@@ -210,11 +225,20 @@ async def run_browser_flow(frontend_url: str, run_dir: Path, browser_executable:
             await context.close()
             await browser.close()
     print("console.error=0，pageerror=0，HTTP 5xx=0；未匹配成员与其他工作空间均未泄漏。")
+    if artifacts_dir is not None:
+        artifacts_dir.mkdir(parents=True, exist_ok=True)
+        for filename in ("organization-all.svg", "organization-filtered.svg", "organization-team.svg"):
+            shutil.copyfile(run_dir / filename, artifacts_dir / filename)
+        print(f"已保留 3 份经验证的虚构组织 SVG 样例：{artifacts_dir}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="启动真实应用，导出临时三层组织并验证下载的 SVG；不安装浏览器。")
     parser.add_argument("--browser-executable", type=Path, help="复用现有 Chromium 可执行文件；默认使用 Playwright 缓存中的浏览器")
+    parser.add_argument(
+        "--artifacts-dir", type=Path, default=os.environ.get("ORGFLOW_SMOKE_ARTIFACTS_DIR"),
+        help="保留经验证的虚构组织 SVG；也可设置 ORGFLOW_SMOKE_ARTIFACTS_DIR",
+    )
     args = parser.parse_args()
     if not (ROOT / "node_modules/vite").is_dir():
         print("请先运行 npm ci，再执行组织架构 SVG smoke。", file=sys.stderr)
@@ -244,7 +268,7 @@ def main() -> int:
                     process = subprocess.Popen(command, cwd=cwd, env=env, stdout=log_handle, stderr=subprocess.STDOUT, start_new_session=True)
                 processes.append(process)
                 wait_for_server(url, process, log_path)
-            asyncio.run(run_browser_flow(f"http://127.0.0.1:{web_port}", run_dir, args.browser_executable))
+            asyncio.run(run_browser_flow(f"http://127.0.0.1:{web_port}", run_dir, args.browser_executable, args.artifacts_dir))
             print("组织架构 SVG smoke 通过；临时下载、数据和服务已清理。")
             return 0
         except (OSError, RuntimeError, subprocess.SubprocessError, TimeoutError) as exc:
