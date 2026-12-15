@@ -161,6 +161,17 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     urgent_due_date = today
     due_date = plus_days(today, 20)
     task_due_dates = [urgent_due_date, due_date, due_date]
+    first_start_index = (today_date.weekday() + 1) % 7
+    if first_start_index == 6:
+        first_start_index = 0
+    first_start = (week_start + timedelta(days=first_start_index)).isoformat()
+    first_end = plus_days(first_start, 1)
+    unobstructed_dates = [
+        (week_start + timedelta(days=index)).isoformat()
+        for index in range(7)
+        if index not in {today_date.weekday(), first_start_index, first_start_index + 1}
+    ]
+    updated_due_date, dragged_due_date, dragged_start = unobstructed_dates[:3]
 
     await page.get_by_role("button", name="会议纪要行动项").click()
     await page.get_by_role("button", name="新建项目").click()
@@ -261,8 +272,6 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
 
     # 将未排期任务拖入日历，并验证打开的详情继续保留截止日期草稿。
     first_unscheduled = unscheduled.filter(has_text=task_titles[0])
-    first_start = (week_start + timedelta(days=1)).isoformat()
-    first_end = (week_start + timedelta(days=2)).isoformat()
     await first_unscheduled.drag_to(page.get_by_label(f"{first_start} 排期放置区").first, steps=8)
     detail = page.get_by_role("region", name="任务详情")
     if await detail.get_by_label("任务截止日期").input_value() != task_due_dates[0]:
@@ -278,7 +287,6 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
         raise RuntimeError("日历任务没有显示标题、负责人、截止日期和排期。")
 
     # 从日历任务详情修改截止日期，并立即核对日历与后端数据。
-    updated_due_date = (week_start + timedelta(days=(today_date.weekday() + 1) % 7)).isoformat()
     await first_task_bar.click()
     await detail.get_by_label("任务截止日期").fill(updated_due_date)
     await detail.get_by_role("button", name="保存任务").click()
@@ -292,7 +300,6 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
         raise RuntimeError("从日历修改的截止日期没有写入后端数据库。")
 
     # 直接拖动截止日期标记，确认日历和后端任务记录同步更新。
-    dragged_due_date = (week_start + timedelta(days=3)).isoformat()
     deadline_marker = page.get_by_role("button", name=(
         f"任务截止日期：{task_titles[0]}，{updated_due_date}。拖动可调整截止日期"
     ))
@@ -333,7 +340,6 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
         raise RuntimeError("第二条已排期任务没有按日期显示在时间线上。")
 
     # 将任务条跨日拖动，保持原有跨度。
-    dragged_start = (week_start + timedelta(days=5)).isoformat()
     bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
     drop_zone = page.get_by_label(f"{dragged_start} 排期放置区").first
     await drop_zone.evaluate("element => element.scrollIntoView({ block: 'center' })")

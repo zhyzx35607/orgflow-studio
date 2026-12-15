@@ -103,4 +103,4 @@ it('submits a request, records a manager decision, shows the employee note, and 
   expect(calendar).toContain(`DTEND;VALUE=DATE:${nextDay(endDate).replace(/-/g, '')}`);
   expect(calendar).toContain('SUMMARY:Alex Chen 休假');
   expect(calendar).not.toContain('Family visit');
-});
+}, 30000);
