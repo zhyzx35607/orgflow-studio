@@ -48,6 +48,8 @@ async def run_browser_flow(frontend_url: str) -> None:
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
+    if not browser_path.is_relative_to(ROOT.resolve()):
+        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:

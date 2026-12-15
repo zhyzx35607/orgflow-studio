@@ -93,6 +93,7 @@ export const App: React.FC = () => {
     window.localStorage.getItem(ACTIVE_ACTOR_KEY) ?? 'mem_lin',
   );
   const activeActorIdRef = useRef(activeActorId);
+  const workspaceRefreshVersion = useRef(0);
   const [originalTaskFocus, setOriginalTaskFocus] = useState<{ taskId: string; projectId?: string }>({ taskId: '' });
   const [focusedMeetingId, setFocusedMeetingId] = useState('');
   const [returnToWeeklyWorkload, setReturnToWeeklyWorkload] = useState(false);
@@ -110,9 +111,11 @@ export const App: React.FC = () => {
   const [compilerError, setCompilerError] = useState<string>('');
 
   const refreshWorkspace = useCallback(async (wsId: string) => {
+    const refreshVersion = ++workspaceRefreshVersion.current;
     const wsList = await defaultGateway.listWorkspaces();
-    setWorkspaces(wsList);
     const snap = await defaultGateway.getWorkspaceSnapshot(wsId);
+    if (refreshVersion !== workspaceRefreshVersion.current) return;
+    setWorkspaces(wsList);
     setSnapshot(snap);
     const latestActorId = activeActorIdRef.current;
     const selectedActorId = snap.members.some((member) => member.id === latestActorId)
@@ -126,11 +129,14 @@ export const App: React.FC = () => {
     );
     const isManager = actorRoles.some((role) => role.permissions.includes('ticket:approve') ||
       role.permissions.includes('org:admin'));
-    setLeaveRequests(await defaultGateway.getLeaveRequests(
+    const requests = await defaultGateway.getLeaveRequests(
       wsId,
       selectedActorId || undefined,
       isManager ? selectedActorId : undefined,
-    ));
+    );
+    if (refreshVersion === workspaceRefreshVersion.current && selectedActorId === activeActorIdRef.current) {
+      setLeaveRequests(requests);
+    }
   }, [activeActorId]);
 
   const loadLeaveAvailability = useCallback((startDate: string, endDate: string) =>
@@ -211,6 +217,7 @@ export const App: React.FC = () => {
     })();
     return () => {
       mounted = false;
+      workspaceRefreshVersion.current += 1;
     };
   }, [currentWorkspaceId, refreshWorkspace]);
 

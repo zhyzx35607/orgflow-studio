@@ -368,6 +368,8 @@ python scripts/smoke_project_checklist_templates.py
 python -m orgflow_studio.personal_agenda.smoke
 ```
 
+请假流程可用 `python examples/team_time_off/smoke.py --artifacts-dir .tmp/time-off-smoke-artifacts` 留存真实 Chromium 截图：员工待审批、负责人重叠休假预览、批准后的团队可用性，以及 API 重启后的取消/拒绝历史。失败时保留当时的页面截图并输出完整异常堆栈；原有业务断言和非零退出码保持不变。CI 会上传这些截图供复核。
+
 浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境可放在 `$TMPDIR/venv`，浏览器缓存可放在工作区 `.tmp/playwright-browsers`。任务评论与附件流程使用临时数据库和本地前端服务。会议行动项的 CI 冒烟会重启 FastAPI 后再次验证持久化。
 
 ## 项目结构

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import csv
 import io
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -83,7 +85,23 @@ async def connect_as(page: Any, member_id: str) -> None:
     await select_member(page, member_id)
 
 
-async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[str, str]]:
+async def capture_page(page: Any, artifacts_dir: Path | None, filename: str) -> None:
+    if artifacts_dir is not None:
+        path = artifacts_dir / filename
+        await page.screenshot(path=str(path), full_page=True)
+        print(f"Chromium screenshot: {path}", flush=True)
+
+
+async def capture_failure(page: Any, artifacts_dir: Path | None, filename: str) -> None:
+    try:
+        await capture_page(page, artifacts_dir, filename)
+    except Exception as exc:
+        print(f"Could not capture the failed browser state: {exc}", file=sys.stderr)
+
+
+async def run_browser_flow(
+    frontend_url: str, api_port: int, artifacts_dir: Path | None = None,
+) -> tuple[str, dict[str, str]]:
     try:
         from playwright.async_api import async_playwright
     except ImportError as exc:
@@ -94,6 +112,8 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
+    if not browser_path.is_relative_to(ROOT.resolve()):
+        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
     start_date = next_month_day(10)
     end_date = start_date
@@ -179,6 +199,7 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             assert request["dayPart"] == "am" and request["durationDays"] == 0.5, request
             assert request["note"] == "Smoke half-day request.", request
             await employee_page.get_by_text("待审批", exact=True).wait_for()
+            await capture_page(employee_page, artifacts_dir, "time-off-employee-pending.png")
 
             await select_member(manager_page, DEMO_EMPLOYEE_ID)
             await select_member(manager_page, DEMO_MANAGER_ID)
@@ -190,6 +211,7 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             await overlap_preview.get_by_text("周牧野", exact=True).wait_for()
             await overlap_preview.get_by_text("上午半天").wait_for()
             await manager_page.get_by_label("Decision note").fill("Coverage confirmed for the demo.")
+            await capture_page(manager_page, artifacts_dir, "time-off-manager-overlap.png")
             async with manager_page.expect_response(
                 lambda response: response.url.endswith(f"/leave-requests/{request['id']}/decision")
                 and response.request.method == "POST"
@@ -265,6 +287,7 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             await availability_rows.nth(1).wait_for()
             if await availability_rows.count() != 2:
                 raise RuntimeError("The filtered availability view should show both approved team absences")
+            await capture_page(manager_page, artifacts_dir, "time-off-approved-availability.png")
             await manager_page.get_by_role("button", name="Team calendar", exact=True).click()
             if await manager_page.get_by_label("Filter team calendar").input_value() != request["departmentId"]:
                 raise RuntimeError("Reopening the team calendar lost its selected department filter")
@@ -363,13 +386,17 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
                 "seededOverlapId": seed["id"],
                 "status": cancelled["status"],
             }
+        except Exception:
+            await capture_failure(employee_page, artifacts_dir, "time-off-failure-employee.png")
+            await capture_failure(manager_page, artifacts_dir, "time-off-failure-manager.png")
+            raise
         finally:
             await employee_context.close()
             await manager_context.close()
             await browser.close()
 
 
-async def verify_persisted_history(frontend_url: str) -> None:
+async def verify_persisted_history(frontend_url: str, artifacts_dir: Path | None = None) -> None:
     from playwright.async_api import async_playwright
 
     browser_path = Path(
@@ -396,6 +423,10 @@ async def verify_persisted_history(frontend_url: str) -> None:
                 await row.get_by_text(status, exact=True).wait_for()
                 if await row.count() != 1:
                     raise RuntimeError(f"Persisted employee history did not contain one {status} row for {note}")
+            await capture_page(page, artifacts_dir, "time-off-restarted-history.png")
+        except Exception:
+            await capture_failure(page, artifacts_dir, "time-off-failure-history.png")
+            raise
         finally:
             await context.close()
             await browser.close()
@@ -413,6 +444,13 @@ def stop(process: subprocess.Popen[bytes] | None) -> None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifacts-dir", type=Path, help="Keep real Chromium screenshots outside the temporary run directory.")
+    args = parser.parse_args()
+    artifacts_dir = args.artifacts_dir.resolve() if args.artifacts_dir is not None else None
+    if artifacts_dir is not None:
+        artifacts_dir.mkdir(parents=True, exist_ok=True)
+
     if not (ROOT / "node_modules" / "vite").is_dir():
         print("Run npm ci before the browser smoke test", file=sys.stderr)
         return 1
@@ -459,7 +497,7 @@ def main() -> int:
         web_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(web_url, web_process, web_log)
 
-        calendar, request_ids = asyncio.run(run_browser_flow(web_url, api_port))
+        calendar, request_ids = asyncio.run(run_browser_flow(web_url, api_port, artifacts_dir))
 
         stop(api_process)
         api_process = None
@@ -494,7 +532,7 @@ def main() -> int:
         public_calendar = api_request(f"{api_base}{workspace_path}/leave-requests")
         if [row["id"] for row in public_calendar] != [request_ids["seededOverlapId"]]:
             raise RuntimeError("Only the remaining approved teammate absence should appear on the public calendar")
-        asyncio.run(verify_persisted_history(web_url))
+        asyncio.run(verify_persisted_history(web_url, artifacts_dir))
 
         if f"UID:{request_ids['approvedId']}@orgflow-studio" not in calendar:
             raise RuntimeError("The downloaded ICS lost the approved half-day event after inspection")
@@ -519,6 +557,7 @@ def main() -> int:
         return 0
     except Exception as exc:  # noqa: BLE001 - report browser and startup failures as a smoke-test result
         print(f"Team time-off browser smoke failed: {exc}", file=sys.stderr)
+        traceback.print_exc()
         return 1
     finally:
         stop(web_process)

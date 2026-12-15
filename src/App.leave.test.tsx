@@ -1,6 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { defaultGateway } from './services/gateway';
+import { LeaveRequest } from './types/domain';
 
 afterEach(() => {
   cleanup();
@@ -19,6 +21,38 @@ const tomorrow = (value: string) => {
   const date = new Date(year, month - 1, day + 1);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
+
+it('keeps the manager inbox when an older employee refresh finishes last', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline demo')));
+  defaultGateway.setMode('local');
+  defaultGateway.resetLocalDemoData();
+  localStorage.setItem('orgflow_studio_active_actor', 'mem_xu');
+  let finishEmployeeRefresh!: (requests: LeaveRequest[]) => void;
+  const delayedEmployeeRequests = new Promise<LeaveRequest[]>((resolve) => {
+    finishEmployeeRefresh = resolve;
+  });
+  const getRequests = vi.spyOn(defaultGateway, 'getLeaveRequests')
+    .mockImplementationOnce(() => delayedEmployeeRequests);
+
+  render(<App />);
+  await waitFor(() => expect(getRequests).toHaveBeenCalledWith('ws_nebula', 'mem_xu', undefined));
+  await defaultGateway.submitLeaveRequest({
+    workspaceId: 'ws_nebula',
+    employeeId: 'mem_xu',
+    startDate: today(),
+    endDate: today(),
+    note: 'Delayed employee refresh regression',
+  });
+  fireEvent.change(screen.getByLabelText('当前成员'), { target: { value: 'mem_zhou' } });
+  fireEvent.click(screen.getByRole('button', { name: '休假与团队日历' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Manager inbox' }));
+  await screen.findByText(/Delayed employee refresh regression/);
+
+  await act(async () => finishEmployeeRefresh([]));
+
+  expect(screen.getByText(/Delayed employee refresh regression/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: '批准' })).toBeTruthy();
+});
 
 it('runs the seeded employee-to-manager flow through the app and downloads the approved event', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline demo')));

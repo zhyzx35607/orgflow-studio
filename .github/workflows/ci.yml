@@ -122,9 +122,17 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python -m playwright install --with-deps chromium
       - name: Exercise employee and manager time-off flows
+        id: time_off
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
-        run: python examples/team_time_off/smoke.py
+        run: python examples/team_time_off/smoke.py --artifacts-dir "$RUNNER_TEMP/time-off-smoke-artifacts"
+      - name: Upload time-off browser smoke screenshots
+        if: ${{ !cancelled() && (steps.time_off.outcome == 'success' || steps.time_off.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: time-off-browser-smoke
+          path: ${{ runner.temp }}/time-off-smoke-artifacts/*.png
+          if-no-files-found: error
       - name: Exercise team directory filters and org-chart navigation
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
