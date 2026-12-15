@@ -48,8 +48,6 @@ async def run_browser_flow(frontend_url: str) -> None:
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
@@ -67,83 +65,83 @@ async def run_browser_flow(frontend_url: str) -> None:
         try:
             await page.goto(frontend_url, wait_until="domcontentloaded")
             await page.get_by_role("button", name="Team Directory").click()
-            results = page.get_by_role("complementary", name="Search directory")
+            results = page.get_by_role("complementary", name="搜索目录成员")
 
-            await page.get_by_label("Filter by team").select_option("平台研发中心")
+            await page.get_by_label("按团队筛选").select_option("平台研发中心")
             for name in ("林知夏", "周牧野", "许星河"):
                 await results.get_by_role("button", name=re.compile(name)).wait_for()
-            await page.get_by_label("Filter by location").select_option("苏州")
+            await page.get_by_label("按地点筛选").select_option("苏州")
             await results.get_by_role("button", name=re.compile("许星河")).wait_for()
             if await results.get_by_role("button", name=re.compile("林知夏|周牧野")).count():
                 raise RuntimeError("The location filter left non-Suzhou teammates in the results")
-            await page.get_by_label("Filter by skill").select_option("C++")
+            await page.get_by_label("按技能筛选").select_option("C++")
             await results.get_by_role("button", name=re.compile("许星河")).wait_for()
 
-            await page.get_by_label("Filter by location").select_option("")
-            await page.get_by_label("Filter by skill").select_option("")
-            await page.get_by_role("textbox", name="Search teammates").fill("TypeScript")
+            await page.get_by_label("按地点筛选").select_option("")
+            await page.get_by_label("按技能筛选").select_option("")
+            await page.get_by_role("textbox", name="搜索成员").fill("TypeScript")
             await results.get_by_role("button", name=re.compile("林知夏")).click()
-            profile = page.get_by_role("region", name="林知夏 profile")
+            profile = page.get_by_role("region", name="林知夏的成员资料")
             await profile.wait_for()
 
-            await profile.get_by_role("button", name="Copy profile link").click()
+            await profile.get_by_role("button", name="复制成员资料链接").click()
             share_status = page.get_by_role("status")
             await share_status.wait_for()
-            if await share_status.inner_text() == "Link copied":
+            if await share_status.inner_text() == "链接已复制":
                 profile_url = await page.evaluate("navigator.clipboard.readText()")
             else:
                 profile_url = page.url
             if "#directory/ws_nebula/profile/mem_lin" not in profile_url:
                 raise RuntimeError("The copied profile link does not identify the selected profile")
             await page.goto(profile_url, wait_until="domcontentloaded")
-            await page.get_by_role("region", name="林知夏 profile").wait_for()
+            await page.get_by_role("region", name="林知夏的成员资料").wait_for()
 
-            chart = page.get_by_role("region", name="Organization chart")
-            team_link = page.get_by_role("region", name="林知夏 profile").get_by_role(
-                "link", name=re.compile("Share 平台研发中心")
+            chart = page.get_by_role("region", name="组织关系图")
+            team_link = page.get_by_role("region", name="林知夏的成员资料").get_by_role(
+                "link", name=re.compile("分享平台研发中心")
             )
             if "#directory/ws_nebula/team/" not in (await team_link.get_attribute("href") or ""):
                 raise RuntimeError("The profile does not expose a workspace-scoped team link")
 
-            await chart.get_by_text("Top of organization", exact=True).wait_for()
+            await chart.locator(".directory-chart-root").get_by_text("组织顶层", exact=True).wait_for()
             await chart.locator(".directory-chart-reports").get_by_role(
                 "button", name=re.compile("周牧野")
             ).click()
             await page.get_by_role("heading", name="周牧野", level=3).wait_for()
-            chart = page.get_by_role("region", name="Organization chart")
+            chart = page.get_by_role("region", name="组织关系图")
             await chart.locator(".directory-chart-manager").get_by_role(
                 "button", name=re.compile("林知夏")
             ).click()
             await page.get_by_role("heading", name="林知夏", level=3).wait_for()
-            chart = page.get_by_role("region", name="Organization chart")
+            chart = page.get_by_role("region", name="组织关系图")
             await chart.locator(".directory-chart-reports").get_by_role(
                 "button", name=re.compile("周牧野")
             ).click()
             await page.get_by_role("heading", name="周牧野", level=3).wait_for()
-            chart = page.get_by_role("region", name="Organization chart")
+            chart = page.get_by_role("region", name="组织关系图")
             await chart.get_by_role("button", name=re.compile("陈予安")).click()
             await page.get_by_role("heading", name="陈予安", level=3).wait_for()
-            chart = page.get_by_role("region", name="Organization chart")
+            chart = page.get_by_role("region", name="组织关系图")
             await chart.get_by_role("button", name=re.compile("周牧野")).click()
             await page.get_by_role("heading", name="周牧野", level=3).wait_for()
-            chart = page.get_by_role("region", name="Organization chart")
+            chart = page.get_by_role("region", name="组织关系图")
             await chart.locator(".directory-chart-reports").get_by_role(
                 "button", name=re.compile("许星河")
             ).click()
             await page.get_by_role("heading", name="许星河", level=3).wait_for()
-            chart = page.get_by_role("region", name="Organization chart")
+            chart = page.get_by_role("region", name="组织关系图")
             await chart.locator(".directory-chart-manager").get_by_role(
                 "button", name=re.compile("周牧野")
             ).click()
             await page.get_by_role("heading", name="周牧野", level=3).wait_for()
 
-            chart = page.get_by_role("region", name="Organization chart")
+            chart = page.get_by_role("region", name="组织关系图")
             await chart.locator(".directory-chart-manager").get_by_role(
                 "button", name=re.compile("林知夏")
             ).click()
             await page.get_by_role("heading", name="林知夏", level=3).wait_for()
-            await page.get_by_role("region", name="林知夏 profile").get_by_role(
-                "link", name=re.compile("Share 平台研发中心")
+            await page.get_by_role("region", name="林知夏的成员资料").get_by_role(
+                "link", name=re.compile("分享平台研发中心")
             ).click()
             team_url = page.url
             if "#directory/ws_nebula/team/" not in team_url:
@@ -155,7 +153,7 @@ async def run_browser_flow(frontend_url: str) -> None:
             for name in ("林知夏", "周牧野", "许星河"):
                 await results.get_by_role("button", name=re.compile(name)).wait_for()
             await page.goto(profile_url, wait_until="domcontentloaded")
-            await page.get_by_role("region", name="林知夏 profile").wait_for()
+            await page.get_by_role("region", name="林知夏的成员资料").wait_for()
         finally:
             await page.close()
             await context.close()
@@ -178,8 +176,8 @@ def main() -> int:
         print("Run npm ci before the browser smoke test", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR", ROOT / ".tmp"))
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="team-directory-", dir=temp_root))
     old_tempdir = tempfile.tempdir
     tempfile.tempdir = str(run_dir)

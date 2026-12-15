@@ -22,10 +22,12 @@ from xml.etree import ElementTree
 ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE_ID = "ws_org_chart_smoke"
 SVG_NAMESPACE = "{http://www.w3.org/2000/svg}"
+SHARED_MEMBER_NAME = '临时工程师 "丙"'
 MEMBERS = [
     {"id": "smoke_director", "departmentId": "smoke_headquarters", "name": "临时总监 & 甲", "title": "SVG验证 <总监>"},
     {"id": "smoke_manager", "departmentId": "smoke_research", "name": "临时经理 <乙>", "title": "SVG验证 & 经理", "managerId": "smoke_director"},
-    {"id": "smoke_engineer", "departmentId": "smoke_platform", "name": '临时工程师 "丙"', "title": "SVG验证工程师", "managerId": "smoke_manager"},
+    {"id": "smoke_engineer", "departmentId": "smoke_platform", "name": SHARED_MEMBER_NAME, "title": "SVG验证工程师", "managerId": "smoke_manager"},
+    {"id": "smoke_namesake", "departmentId": "smoke_finance", "name": SHARED_MEMBER_NAME, "title": "财务助理", "managerId": "smoke_director"},
     {"id": "smoke_filtered", "departmentId": "smoke_finance", "name": "未匹配成员", "title": "财务专员"},
     {"id": "smoke_foreign", "workspaceId": "ws_org_chart_other", "departmentId": "smoke_other", "name": "外部空间成员", "title": "SVG验证外部经理"},
 ]
@@ -68,6 +70,8 @@ async def verify_export(
     output_path: Path,
     expected_ids: set[str],
     expected_edges: set[tuple[str, str]],
+    *,
+    capture_screenshot: bool,
 ) -> None:
     async with page.expect_download() as download_info:
         await page.get_by_role("button", name="导出 SVG", exact=True).click()
@@ -86,8 +90,11 @@ async def verify_export(
         raise RuntimeError(f"SVG 成员与当前筛选不一致：{[node.get('data-member-id') for node in nodes]}")
     for node in nodes:
         member = next(member for member in MEMBERS if member["id"] == node.get("data-member-id"))
-        text = "".join(node.itertext())
-        if member["name"] not in text or member["title"] not in text:
+        labels = {
+            label.get("class"): "".join(label.itertext())
+            for label in node.findall(f"{SVG_NAMESPACE}text")
+        }
+        if labels.get("member-name") != member["name"] or labels.get("member-role") != member["title"]:
             raise RuntimeError(f"SVG 遗失姓名或岗位：{member['id']}")
     paths = [path for path in svg.iter(f"{SVG_NAMESPACE}path") if "data-reporting-from" in path.attrib]
     edges = {(path.get("data-reporting-from"), path.get("data-reporting-to")) for path in paths}
@@ -96,8 +103,17 @@ async def verify_export(
     svg_text = "".join(svg.itertext())
     if "@example.invalid" in output_path.read_text(encoding="utf-8"):
         raise RuntimeError("SVG 泄漏了成员邮箱")
-    if any(member["name"] in svg_text for member in MEMBERS if member["id"] not in expected_ids):
-        raise RuntimeError("SVG 泄漏了筛选范围外的成员姓名")
+    included_labels = {
+        member[field]
+        for member in MEMBERS if member["id"] in expected_ids
+        for field in ("name", "title")
+    }
+    for member in MEMBERS:
+        if member["id"] not in expected_ids and any(
+            member[field] not in included_labels and member[field] in svg_text
+            for field in ("name", "title")
+        ):
+            raise RuntimeError(f"SVG 泄漏了筛选范围外成员 {member['id']} 的姓名或岗位")
 
     opened = await context.new_page()
     try:
@@ -115,11 +131,18 @@ async def verify_export(
         }""")
         if set(geometry) != expected_ids or any(bounds["width"] <= 0 or bounds["height"] <= 0 for bounds in geometry.values()):
             raise RuntimeError("SVG 成员节点无法在 Chromium 中正常显示")
+        first_row_top = min(bounds["top"] for bounds in geometry.values())
+        first_row_ids = {member_id for member_id, bounds in geometry.items() if bounds["top"] == first_row_top}
+        expected_top_ids = expected_ids - {report_id for _, report_id in expected_edges}
+        if first_row_ids != expected_top_ids:
+            raise RuntimeError(f"SVG 首行成员应为 {sorted(expected_top_ids)}，实际为 {sorted(first_row_ids)}")
         chain = ("smoke_director", "smoke_manager", "smoke_engineer")
         if set(chain).issubset(expected_ids) and not (
             geometry[chain[0]]["top"] < geometry[chain[1]]["top"] < geometry[chain[2]]["top"]
         ):
             raise RuntimeError("三层组织的总监、经理、工程师没有按层级排列")
+        if capture_screenshot:
+            await opened.locator("svg").screenshot(path=output_path.with_suffix(".png"))
     finally:
         await opened.close()
     print(f"已验证 {output_path.name}：{len(nodes)} 名成员，{len(paths)} 条汇报连接，Chromium 可打开。")
@@ -192,19 +215,32 @@ async def run_browser_flow(
             page = await context.new_page()
             page.set_default_timeout(30_000)
             await page.goto(f"{frontend_url}/#directory/{WORKSPACE_ID}", wait_until="networkidle")
-            results = page.get_by_role("list", name="Directory results")
-            await expect(results.get_by_role("listitem")).to_have_count(4)
+            results = page.get_by_role("list", name="目录成员结果")
+            await expect(results.get_by_role("listitem")).to_have_count(5)
+            await expect(results.get_by_text(SHARED_MEMBER_NAME, exact=True)).to_have_count(2)
+            chain_ids = {"smoke_director", "smoke_manager", "smoke_engineer"}
             chain_edges = {("smoke_director", "smoke_manager"), ("smoke_manager", "smoke_engineer")}
-            await verify_export(page, context, run_dir / "organization-all.svg", {member["id"] for member in MEMBERS[:-1]}, chain_edges)
+            capture_screenshot = artifacts_dir is not None
+            await verify_export(
+                page, context, run_dir / "organization-all.svg",
+                chain_ids | {"smoke_namesake", "smoke_filtered"}, chain_edges | {("smoke_director", "smoke_namesake")},
+                capture_screenshot=capture_screenshot,
+            )
 
-            await page.get_by_role("textbox", name="Search teammates").fill("SVG验证")
+            await page.get_by_role("textbox", name="搜索成员").fill("SVG验证")
             await expect(results.get_by_role("listitem")).to_have_count(3)
-            await verify_export(page, context, run_dir / "organization-filtered.svg", {member["id"] for member in MEMBERS[:3]}, chain_edges)
+            await verify_export(
+                page, context, run_dir / "organization-filtered.svg", chain_ids, chain_edges,
+                capture_screenshot=capture_screenshot,
+            )
 
-            await page.get_by_label("Filter by team").select_option("临时平台团队")
+            await page.get_by_label("按团队筛选").select_option("临时平台团队")
             await expect(results.get_by_role("listitem")).to_have_count(1)
-            await verify_export(page, context, run_dir / "organization-team.svg", {"smoke_engineer"}, set())
-            await page.get_by_role("textbox", name="Search teammates").fill("不存在的冒烟成员")
+            await verify_export(
+                page, context, run_dir / "organization-team.svg", {"smoke_engineer"}, set(),
+                capture_screenshot=capture_screenshot,
+            )
+            await page.get_by_role("textbox", name="搜索成员").fill("不存在的冒烟成员")
             await expect(results.get_by_role("listitem")).to_have_count(0)
             await expect(page.get_by_role("button", name="导出 SVG", exact=True)).to_be_disabled()
             print("空筛选结果：0 名成员，导出按钮已禁用。")
@@ -227,9 +263,11 @@ async def run_browser_flow(
     print("console.error=0，pageerror=0，HTTP 5xx=0；未匹配成员与其他工作空间均未泄漏。")
     if artifacts_dir is not None:
         artifacts_dir.mkdir(parents=True, exist_ok=True)
-        for filename in ("organization-all.svg", "organization-filtered.svg", "organization-team.svg"):
-            shutil.copyfile(run_dir / filename, artifacts_dir / filename)
-        print(f"已保留 3 份经验证的虚构组织 SVG 样例：{artifacts_dir}")
+        for stem in ("organization-all", "organization-filtered", "organization-team"):
+            for extension in (".svg", ".png"):
+                filename = f"{stem}{extension}"
+                shutil.copyfile(run_dir / filename, artifacts_dir / filename)
+        print(f"已在 {artifacts_dir} 保留 3 份经验证的虚构组织 SVG 及对应的 Chromium PNG 截图。")
 
 
 def main() -> int:
@@ -237,7 +275,7 @@ def main() -> int:
     parser.add_argument("--browser-executable", type=Path, help="复用现有 Chromium 可执行文件；默认使用 Playwright 缓存中的浏览器")
     parser.add_argument(
         "--artifacts-dir", type=Path, default=os.environ.get("ORGFLOW_SMOKE_ARTIFACTS_DIR"),
-        help="保留经验证的虚构组织 SVG；也可设置 ORGFLOW_SMOKE_ARTIFACTS_DIR",
+        help="保留经验证的虚构组织 SVG 及对应的 Chromium PNG 截图，也可设置 ORGFLOW_SMOKE_ARTIFACTS_DIR",
     )
     args = parser.parse_args()
     if not (ROOT / "node_modules/vite").is_dir():

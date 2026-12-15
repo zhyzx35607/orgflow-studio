@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TeamDirectoryProfile } from '../data/teamDirectory';
 import { TeamDirectoryView } from './TeamDirectoryView';
@@ -90,13 +90,14 @@ it.each([
 ])('exports only the active workspace $filterName results as a downloadable SVG', async ({ selectedProfile, query, team, location, skill, expectedNames }) => {
   if (!selectedProfile) window.history.replaceState(null, '', '#directory/ws_export');
   render(<TeamDirectoryView workspaceId="ws_export" profiles={profiles} />);
-  if (!selectedProfile) expect(screen.queryByText('Employee profile')).toBeNull();
-  if (query) fireEvent.change(screen.getByLabelText('Search teammates'), { target: { value: query } });
-  if (team) fireEvent.change(screen.getByLabelText('Filter by team'), { target: { value: team } });
-  if (location) fireEvent.change(screen.getByLabelText('Filter by location'), { target: { value: location } });
-  if (skill) fireEvent.change(screen.getByLabelText('Filter by skill'), { target: { value: skill } });
-  if (team) await waitFor(() => expect(screen.queryByText('Employee profile')).toBeNull());
-  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(expectedNames.length));
+  if (!selectedProfile) expect(screen.queryByRole('region', { name: 'Morgan Lee的成员资料' })).toBeNull();
+  if (query) fireEvent.change(screen.getByLabelText('搜索成员'), { target: { value: query } });
+  if (team) fireEvent.change(screen.getByLabelText('按团队筛选'), { target: { value: team } });
+  if (location) fireEvent.change(screen.getByLabelText('按地点筛选'), { target: { value: location } });
+  if (skill) fireEvent.change(screen.getByLabelText('按技能筛选'), { target: { value: skill } });
+  if (team) await waitFor(() => expect(screen.queryByRole('region', { name: 'Morgan Lee的成员资料' })).toBeNull());
+  const results = within(screen.getByRole('list', { name: '目录成员结果' }));
+  await waitFor(() => expect(results.getAllByRole('listitem')).toHaveLength(expectedNames.length));
 
   fireEvent.click(screen.getByRole('button', { name: '导出 SVG' }));
 
@@ -127,8 +128,8 @@ it.each([
 
 it('disables SVG export when the filters have no results', () => {
   render(<TeamDirectoryView workspaceId="ws_export" profiles={profiles} />);
-  fireEvent.change(screen.getByLabelText('Search teammates'), { target: { value: 'no matching teammate' } });
-  expect(screen.getByText('No teammates match these filters.')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('搜索成员'), { target: { value: 'no matching teammate' } });
+  expect(screen.getByText('没有符合筛选条件的成员。')).toBeTruthy();
   const exportButton = screen.getByRole<HTMLButtonElement>('button', { name: '导出 SVG' });
   expect(exportButton.disabled).toBe(true);
 

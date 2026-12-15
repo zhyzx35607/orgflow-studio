@@ -620,6 +620,127 @@
   white-space: nowrap;
 }
 
+.directory-chart-lineage-section {
+  padding: 12px 0 14px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.directory-chart-lineage-section > .directory-chart-label {
+  margin: 0 0 8px;
+}
+
+.directory-chart-lineage {
+  display: flex;
+  align-items: stretch;
+  gap: 7px;
+  width: 100%;
+  overflow-x: auto;
+  padding: 2px 1px 5px;
+}
+
+.directory-chart-lineage-node {
+  display: flex;
+  min-width: 180px;
+  min-height: 54px;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  color: #64748b;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.directory-chart-lineage-node:hover {
+  border-color: #67e8f9;
+  background: #f0fdff;
+}
+
+.directory-chart-lineage-node.is-reporting-chain {
+  border-color: #a5f3fc;
+  background: #f0fdff;
+}
+
+.directory-chart-lineage-node:focus-visible {
+  outline: 2px solid #0891b2;
+  outline-offset: 2px;
+}
+
+.directory-chart-lineage-node.is-current {
+  border-color: #0891b2;
+  background: #ecfeff;
+}
+
+.directory-chart-lineage-node.is-root {
+  border-color: #a5b4fc;
+}
+
+.directory-chart-lineage-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.directory-chart-lineage-copy strong,
+.directory-chart-lineage-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.directory-chart-lineage-copy strong {
+  color: #1e293b;
+  font-size: 11px;
+}
+
+.directory-chart-lineage-copy small {
+  color: #64748b;
+  font-size: 10px;
+}
+
+.directory-chart-lineage-badges {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.directory-chart-lineage-badges span {
+  padding: 3px 5px;
+  border-radius: 999px;
+  color: #0e7490;
+  background: #cffafe;
+  font-size: 9px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.directory-chart-lineage-connector {
+  display: grid;
+  width: 12px;
+  min-width: 12px;
+  height: 20px;
+  align-self: center;
+  place-items: center;
+  color: #0891b2;
+}
+
+.directory-chart-warning {
+  margin: 9px 0 0;
+  padding: 8px 10px;
+  color: #9a3412;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .directory-chart {
   display: flex;
   flex-direction: column;

@@ -94,8 +94,6 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
     start_date = next_month_day(10)
     end_date = start_date
@@ -147,17 +145,17 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             await connect_as(manager_page, DEMO_MANAGER_ID)
 
             await employee_page.get_by_role("button", name="Team Directory").click()
-            directory_results = employee_page.get_by_role("complementary", name="Search directory")
+            directory_results = employee_page.get_by_role("complementary", name="搜索目录成员")
             await directory_results.get_by_role("button", name=re.compile("许星河")).click()
-            await employee_page.get_by_role("region", name="许星河 profile").wait_for()
-            org_chart = employee_page.get_by_role("region", name="Organization chart")
-            await org_chart.get_by_role("button", name=re.compile("周牧野")).click()
+            await employee_page.get_by_role("region", name="许星河的成员资料").wait_for()
+            org_chart = employee_page.get_by_role("region", name="组织关系图")
+            await org_chart.locator(".directory-chart-manager").get_by_role("button", name=re.compile("周牧野")).click()
             await employee_page.get_by_role("heading", name="周牧野", level=3).wait_for()
-            org_chart = employee_page.get_by_role("region", name="Organization chart")
-            await org_chart.get_by_role("button", name=re.compile("许星河")).click()
+            org_chart = employee_page.get_by_role("region", name="组织关系图")
+            await org_chart.locator(".directory-chart-reports").get_by_role("button", name=re.compile("许星河")).click()
             await employee_page.get_by_role("heading", name="许星河", level=3).wait_for()
 
-            await employee_page.get_by_role("button", name="Request time off").click()
+            await employee_page.get_by_role("button", name="申请休假").click()
             await employee_page.get_by_role("button", name="New request").click()
             await employee_page.get_by_label("Start date").fill(start_date.isoformat())
             await employee_page.get_by_label("End date").fill(end_date.isoformat())
@@ -419,8 +417,8 @@ def main() -> int:
         print("Run npm ci before the browser smoke test", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR", ROOT / ".tmp"))
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="team-time-off-", dir=temp_root))
     old_tempdir = tempfile.tempdir
     tempfile.tempdir = str(run_dir)

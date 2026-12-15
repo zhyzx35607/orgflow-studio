@@ -26,10 +26,10 @@ it('runs the seeded employee-to-manager flow through the app and downloads the a
   await screen.findByRole('button', { name: /休假与团队日历/ });
   fireEvent.change(screen.getByLabelText('当前成员'), { target: { value: 'mem_xu' } });
   fireEvent.click(screen.getByRole('button', { name: 'Team Directory' }));
-  const directory = screen.getByRole('complementary', { name: 'Search directory' });
+  const directory = screen.getByRole('complementary', { name: '搜索目录成员' });
   fireEvent.click(within(directory).getByRole('button', { name: /许星河/ }));
-  await screen.findByRole('region', { name: '许星河 profile' });
-  fireEvent.click(screen.getByRole('button', { name: 'Request time off' }));
+  const profile = await screen.findByRole('region', { name: '许星河的成员资料' });
+  fireEvent.click(within(profile).getByRole('button', { name: '申请休假' }));
   await screen.findByLabelText('Start date');
 
   const start = today();

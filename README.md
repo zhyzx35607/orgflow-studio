@@ -100,6 +100,36 @@ python scripts/smoke_flow_next_action.py --clean
 
 脚本会自动选择随机本地端口，启动隔离的 FastAPI 后端和临时 SQLite 数据库，通过真实 HTTP API 创建并提交低金额采购工单，读取接口返回的实际下一步负责人，验证非负责人被拒、负责人初审、实际会签人依次审批、审计记录以及后端重启后的持久化。权限验证使用后端成员和角色授权校验，不涉及登录或 Bearer token。`--clean` 会在结束时删除临时数据库和日志；不带该参数且运行成功时，会保留 `.tmp/flow-next-action-*` 现场。失败时可查看现场目录中的 `backend-first-run.log` 和 `backend-after-restart.log`。
 
+## 成员搜索与汇报链
+
+打开顶栏的 `Team Directory`（团队目录）进入「团队目录」。在「搜索成员」中输入姓名、岗位或技能即可搜索成员，也可以组合使用「按团队筛选」「按地点筛选」和「按技能筛选」。成员卡片会显示姓名、岗位、团队和地点；遇到同名成员时，应结合部门/团队和岗位选择正确成员。
+
+打开成员后，可以按组织顶层到当前成员的顺序直接阅读完整汇报链。例如，示例数据中林知夏位于组织顶层，周牧野、陈予安和苏瑾言向林知夏汇报，许星河向周牧野汇报。若直属经理缺失、汇报关系出现循环，或直属经理属于其他工作区，页面会显示对应提示，并在无法继续追溯的位置停止构建汇报链。
+
+### 运行成员汇报链浏览器冒烟
+
+以下命令从仓库根目录创建隔离的 Python 环境，安装后端和浏览器冒烟所需的 Python、Node.js 依赖，并复用已经缓存的 Playwright Chromium。`PLAYWRIGHT_BROWSERS_PATH` 应指向现有浏览器缓存；这里不会下载 Chromium。
+
+```bash
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
+mkdir -p "$TMPDIR"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+npm ci
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+python scripts/smoke_member_reporting_chain.py
+```
+
+需要保留浏览器截图时，可指定产物目录：
+
+```bash
+python scripts/smoke_member_reporting_chain.py \
+  --artifacts-dir docs/reviews/member-reporting-chain/screenshots
+```
+
+脚本会覆盖成员搜索、同名成员按岗位和团队区分、三层汇报链、顶层成员、无结果搜索，以及缺失直属经理、循环关系和跨工作空间直属经理等异常提示。
+
 ## 组织图 SVG 导出
 
 打开现有的 `Team Directory`（团队目录）页面，点击标题区的「导出 SVG」，即可下载当前筛选范围的组织图，无需先选中成员或进入独立页面。筛选结果为空时，导出按钮不可用。
@@ -117,9 +147,9 @@ export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-pla
 python scripts/smoke_org_chart_export.py
 ```
 
-脚本会启动真实 Vite 服务和 Chromium，在临时三层组织中下载 SVG，核对姓名、岗位和汇报连线，并在浏览器中打开导出文件验证其可独立查看。
+脚本会启动真实 Vite、API 和 Chromium，在临时三层组织中下载 SVG，核对同名成员各自的汇报关系、顶层布局和筛选范围，并确认无结果时导出按钮禁用。
 
-需要保留已验证的虚构组织样例时，可运行 `python scripts/smoke_org_chart_export.py --artifacts-dir .tmp/org-chart-samples`，或设置 `ORGFLOW_SMOKE_ARTIFACTS_DIR` 后运行原命令。仅复制三份 SVG，不保留临时数据库、浏览器存储或联系方式。提交 `003dddf` 的完整差异、逐项检查审计、实际 CI 输出和生成样例见 `docs/reviews/org-chart-export/README.md`。
+运行 `python scripts/smoke_org_chart_export.py --artifacts-dir .tmp/org-chart-smoke-artifacts`，或设置 `ORGFLOW_SMOKE_ARTIFACTS_DIR`，可保留三份经验证的虚构组织 SVG 及 Chromium 打开各文件时的 PNG 截图。提交 `003dddf` 的完整差异、逐项检查审计、实际 CI 输出和生成样例见 `docs/reviews/org-chart-export/README.md`。
 
 ## 项目工时与周报
 

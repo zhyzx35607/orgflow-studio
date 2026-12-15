@@ -52,21 +52,21 @@ async def set_profile_timezone(page: object, frontend_url: str, member_id: str, 
         f"{frontend_url}/#directory/{DEMO_WORKSPACE_ID}/profile/{member_id}",
         wait_until="domcontentloaded",
     )
-    profile = page.get_by_role("region", name=f"{name} profile")
+    profile = page.get_by_role("region", name=f"{name}的成员资料")
     await profile.wait_for()
-    await profile.get_by_label("Timezone").fill(timezone)
-    await profile.get_by_label("Saturday working day").check()
-    await profile.get_by_label("Sunday working day").check()
-    await profile.get_by_role("button", name="Save scheduling preferences").click()
+    await profile.get_by_label("时区").fill(timezone)
+    await profile.get_by_label("周六工作日").check()
+    await profile.get_by_label("周日工作日").check()
+    await profile.get_by_role("button", name="保存排期偏好").click()
     await profile.get_by_role("status").wait_for()
 
     await page.reload(wait_until="domcontentloaded")
-    profile = page.get_by_role("region", name=f"{name} profile")
+    profile = page.get_by_role("region", name=f"{name}的成员资料")
     await profile.wait_for()
-    saved_timezone = await profile.get_by_label("Timezone").input_value()
+    saved_timezone = await profile.get_by_label("时区").input_value()
     saved_weekend_days = [
-        await profile.get_by_label("Saturday working day").is_checked(),
-        await profile.get_by_label("Sunday working day").is_checked(),
+        await profile.get_by_label("周六工作日").is_checked(),
+        await profile.get_by_label("周日工作日").is_checked(),
     ]
     if saved_timezone != timezone or saved_weekend_days != [True, True]:
         raise RuntimeError(f"{name}'s scheduling preferences did not persist after reload")
@@ -98,8 +98,6 @@ async def run_browser_flow(frontend_url: str) -> None:
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
@@ -239,8 +237,8 @@ def main() -> int:
         print("Run npm ci before the browser smoke test", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR", ROOT / ".tmp"))
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="meeting-finder-", dir=temp_root))
     old_tempdir = tempfile.tempdir
     tempfile.tempdir = str(run_dir)
