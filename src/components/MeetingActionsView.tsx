@@ -833,7 +833,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
               <button type="button" className="btn btn-outline" onClick={() => void refreshData()} disabled={loading}>刷新列表</button>
             </div>
           </div>
-          <p className="muted">可从现有项目选择一项或多项任务保存为模板，之后在新建项目时套用。</p>
+          <p className="muted">可从现有项目选择一项或多项任务保存为模板；新建项目时可预览、编辑并套用，也可在模板管理中复制为可编辑副本。</p>
           <div className="meeting-task-template-tools">
             <ProjectTemplatePicker
               workspaceId={workspaceId}

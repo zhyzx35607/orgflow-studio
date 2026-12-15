@@ -48,3 +48,53 @@ it('creates a task from an edited template draft in another project', async () =
     dueDate: '2026-12-22',
   });
 });
+
+it('copies local template dependencies with copied task IDs', async () => {
+  defaultGateway.setMode('local');
+  defaultGateway.resetLocalDemoData();
+  const sourceProject = await defaultGateway.createMeeting('ws_nebula', {
+    title: '依赖来源项目',
+    meetingDate: '2026-12-11',
+    notes: '准备发布。完成发布。',
+    createdBy: 'mem_zhou',
+  });
+  const [firstTask, secondTask] = await defaultGateway.createProjectTasks('ws_nebula', sourceProject.id, 'mem_zhou', [
+    { title: '准备发布', assigneeId: 'mem_zhou', dueDate: '2026-12-13', sourcePassage: '准备发布。' },
+    { title: '完成发布', assigneeId: 'mem_zhou', dueDate: '2026-12-14', sourcePassage: '完成发布。' },
+  ]);
+  await defaultGateway.updateProjectTask('ws_nebula', secondTask.id, 'mem_zhou', {
+    dependsOnTaskIds: [firstTask.id],
+  });
+  const template = await defaultGateway.saveProjectChecklistTemplate(
+    'ws_nebula', 'mem_zhou', '依赖模板', sourceProject.id, [firstTask.id, secondTask.id],
+  );
+  const copied = await defaultGateway.copyProjectChecklistTemplate('ws_nebula', 'mem_zhou', template.id);
+  const [copiedFirst, copiedSecond] = copied.tasks!;
+
+  expect(copiedFirst.id).not.toBe(template.tasks![0].id);
+  expect(copiedSecond.id).not.toBe(template.tasks![1].id);
+  expect(copiedSecond.dependsOnTaskIds).toEqual([copiedFirst.id]);
+
+  const targetProject = await defaultGateway.createMeeting('ws_nebula', {
+    title: '依赖目标项目', meetingDate: '2026-12-20', notes: '', createdBy: 'mem_zhou',
+  });
+  const [createdFirst, createdSecond] = await defaultGateway.applyProjectChecklistTemplate(
+    'ws_nebula',
+    'mem_zhou',
+    targetProject.id,
+    copied.id,
+    '2026-12-20',
+    copied.tasks!.map((task) => ({
+      id: task.id,
+      title: task.title,
+      sourcePassage: task.sourcePassage,
+      checklistItems: [...task.checklistItems],
+      assigneeId: '',
+      dueDateOffsetDays: null,
+      groupName: task.groupName ?? null,
+      dependsOnTaskIds: [...(task.dependsOnTaskIds ?? [])],
+    })),
+  );
+
+  expect(createdSecond.dependsOnTaskIds).toEqual([createdFirst.id]);
+});

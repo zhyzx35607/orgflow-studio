@@ -124,6 +124,16 @@ export interface WorkflowDefinition {
   nodes: WorkflowNode[];
 }
 
+export interface WorkflowTemplate {
+  id: string;
+  workspaceId: string;
+  name: string;
+  description: string;
+  workflowSnapshot: WorkflowDefinition;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type TicketStatus =
   | 'draft'
   | 'in_review'

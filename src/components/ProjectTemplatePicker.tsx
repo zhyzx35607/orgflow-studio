@@ -72,6 +72,10 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
   const [notice, setNotice] = useState('');
   const selection = value === undefined ? localSelection : value;
   const selectedTemplate = templates.find((template) => template.id === selectedId);
+  const templateSummaryTasks = (selectedTemplate?.tasks ?? [])
+    .slice()
+    .sort((left, right) => left.taskOrder - right.taskOrder);
+  const templateSummaryTaskCount = selectedTemplate?.taskCount ?? templateSummaryTasks.length;
   const tasks = selection?.templateId === selectedId ? selection.tasks : [];
   const taskTitles = new Map(tasks.map((task) => [task.id, task.title]));
   const canApply = Boolean(projectId && tasks.length && tasks.every((task) => task.title.trim()));
@@ -305,7 +309,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
       setSelectedId(copy.id);
       loadTemplateDraft(copy);
       publishSelection(null);
-      setNotice(`已复制模板“${copy.name}”。`);
+      setNotice(`已复制为可编辑副本“${copy.name}”，可以继续修改模板内容。`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -374,7 +378,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
               : '新项目默认不分配人员、不复制截止日期。预览中可编辑任务名称、说明和检查项，并设置负责人、截止日期；分组与依赖按模板保留。'}</p></div>
         </div>
         {loadingTemplates ? <p className="muted">正在读取清单模板…</p> : empty ? (
-          <p className="muted">当前空间还没有任务清单模板。可先从现有项目任务列表保存模板。</p>
+          <p className="muted">当前空间还没有任务清单模板。请先在“项目任务列表”中点击“从项目任务创建模板”，保存一份可复用的清单。</p>
         ) : <>
           <div className="project-template-controls">
             <label>清单模板
@@ -393,7 +397,23 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
             </label>
             {!managing && <div className="project-template-start-date"><span>项目开始日</span><strong>{projectStartDate || '请选择项目开始日'}</strong></div>}
           </div>
-          {selectedTemplate && !managing && <p className="project-template-source muted">模板来源：{selectedTemplate.sourceProjectTitle}</p>}
+          {selectedTemplate && !managing && <div className="project-template-summary" aria-label="模板摘要">
+            <div className="project-template-summary-heading">
+              <strong>模板摘要</strong>
+              <span>{selectedTemplate.name}</span>
+            </div>
+            <dl className="project-template-summary-meta">
+              <div><dt>任务数量</dt><dd>{templateSummaryTaskCount} 项</dd></div>
+              <div><dt>来源项目</dt><dd>{selectedTemplate.sourceProjectTitle}</dd></div>
+            </dl>
+            <div className="project-template-summary-tasks">
+              <strong>任务清单</strong>
+              {templateSummaryTasks.length ? <ul>
+                {templateSummaryTasks.slice(0, 6).map((task) => <li key={task.id ?? task.templateTaskId ?? task.taskOrder}>{task.title}</li>)}
+                {templateSummaryTasks.length > 6 && <li>还有 {templateSummaryTasks.length - 6} 项任务</li>}
+              </ul> : <span className="muted">暂无任务数据</span>}
+            </div>
+          </div>}
           {managing ? selectedTemplate ? <>
             <label className="project-template-name-editor">模板名称<input aria-label="模板名称" value={templateName} onChange={(event) => setTemplateName(event.target.value)} /></label>
             <div className="project-template-manage-list">
@@ -414,7 +434,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
                 {savingTemplate ? <LoaderCircle size={15} className="project-template-spinner" /> : <Save size={15} />} 保存模板修改
               </button>
               <button type="button" className="btn btn-outline" onClick={() => void copyTemplate()} disabled={savingTemplate || templateActionBusy}>
-                {templateActionBusy ? <LoaderCircle size={15} className="project-template-spinner" /> : <Copy size={15} />} 复制模板
+                {templateActionBusy ? <LoaderCircle size={15} className="project-template-spinner" /> : <Copy size={15} />} 复制为可编辑副本
               </button>
               <button type="button" className="btn btn-outline project-template-delete" onClick={() => void deleteTemplate()} disabled={savingTemplate || templateActionBusy}>
                 <Trash2 size={15} /> 删除模板

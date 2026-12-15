@@ -1029,15 +1029,29 @@ export class OrgFlowGateway {
     if (!original) throw new Error('未找到任务清单模板。');
     const now = new Date().toISOString();
     const id = `project_checklist_template_${Date.now().toString(36)}`;
+    const sourceTasks = original.tasks ?? [];
+    const copiedTaskIds = new Map<string, string>();
+    const copiedTaskDefinitions = sourceTasks.map((task, index) => {
+      const sourceTaskId = task.id || task.templateTaskId || `task_${index + 1}`;
+      const copiedTaskId = `${id}_task_${index + 1}`;
+      copiedTaskIds.set(sourceTaskId, copiedTaskId);
+      if (task.id) copiedTaskIds.set(task.id, copiedTaskId);
+      if (task.templateTaskId) copiedTaskIds.set(task.templateTaskId, copiedTaskId);
+      return { task, copiedTaskId };
+    });
     const copy: ProjectChecklistTemplate = {
       ...original,
       id,
       name: name?.trim() || `${original.name}（副本）`,
       taskCount: original.tasks?.length ?? original.taskCount ?? 0,
-      tasks: original.tasks?.map((task, index) => ({
+      tasks: copiedTaskDefinitions.map(({ task, copiedTaskId }) => ({
         ...task,
-        id: `${id}_task_${index + 1}`,
-        checklistItems: [...task.checklistItems],
+        id: copiedTaskId,
+        ...(task.templateTaskId !== undefined ? { templateTaskId: copiedTaskId } : {}),
+        checklistItems: [...(task.checklistItems ?? [])],
+        dependsOnTaskIds: (task.dependsOnTaskIds ?? [])
+          .map((dependencyId) => copiedTaskIds.get(dependencyId))
+          .filter((dependencyId): dependencyId is string => Boolean(dependencyId)),
       })),
       createdAt: now,
       updatedAt: now,

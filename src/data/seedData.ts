@@ -3,6 +3,7 @@ import {
   FormSchema,
   KnowledgeDocCard,
   WorkflowDefinition,
+  WorkflowTemplate,
   WorkflowTicket,
   Workspace,
   WorkspaceMember,
@@ -19,6 +20,7 @@ export interface SeedBundle {
   members: WorkspaceMember[];
   schemas: FormSchema[];
   workflows: WorkflowDefinition[];
+  workflowTemplates: WorkflowTemplate[];
   tickets: WorkflowTicket[];
   docs: KnowledgeDocCard[];
   timeEntries: TimeEntry[];
@@ -678,6 +680,7 @@ export function createDefaultSeedBundle(): SeedBundle {
     members,
     schemas: [capexSchema, harborSchema],
     workflows: [capexWorkflow, harborWorkflow],
+    workflowTemplates: [],
     tickets: [ticket1, ticket2, ticket3],
     docs,
     timeEntries,
