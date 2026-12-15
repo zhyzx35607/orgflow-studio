@@ -100,6 +100,56 @@ python scripts/smoke_flow_next_action.py --clean
 
 脚本会自动选择随机本地端口，启动隔离的 FastAPI 后端和临时 SQLite 数据库，通过真实 HTTP API 创建并提交低金额采购工单，读取接口返回的实际下一步负责人，验证非负责人被拒、负责人初审、实际会签人依次审批、审计记录以及后端重启后的持久化。权限验证使用后端成员和角色授权校验，不涉及登录或 Bearer token。`--clean` 会在结束时删除临时数据库和日志；不带该参数且运行成功时，会保留 `.tmp/flow-next-action-*` 现场。失败时可查看现场目录中的 `backend-first-run.log` 和 `backend-after-restart.log`。
 
+## 从冷启动到休假审批完成
+
+以下流程使用 FastAPI 后端和 SQLite 保存数据。浏览器离线 LocalStorage 网关适合独立演示，其数据仅保存在当前浏览器，不会与 FastAPI 数据库同步。
+
+### 冷启动
+
+使用 Docker 启动完整应用，在仓库根目录运行：
+
+```bash
+docker compose up --build
+```
+
+等待服务启动后访问 `http://localhost:8000`。在页面右上角选择组织空间、演示成员，并将网关切换为显示“在线”的 FastAPI 后端网关。按 `Ctrl+C` 后运行 `docker compose down` 可停止应用；Compose 命名卷会保留 SQLite 数据，下次运行 `docker compose up --build` 可继续使用。只有确实要清空所有数据时才运行 `docker compose down -v`，该命令会删除数据库卷。
+
+也可以按“快速运行”中的说明安装依赖后分别启动本地前后端。后端终端从仓库根目录运行：
+
+```bash
+cd backend
+uvicorn app.main:app --reload --port 8000
+```
+
+另开一个终端，在仓库根目录启动前端：
+
+```bash
+npm run dev
+```
+
+访问 `http://localhost:5173`，再切换到 FastAPI 后端网关。SQLite 默认保存在 `backend/data/orgflow.sqlite3`；如果通过 `ORGFLOW_DB_PATH` 指定了其他文件，重启时也要使用相同路径。后端启动时会初始化数据库结构和演示数据。
+
+### 员工提交申请
+
+1. 在示例演示环境右上角选择组织空间和员工身份，然后从顶栏打开“休假与团队日历”。
+2. 在“新建申请”中填写日期，并选择“Full day”“Morning half-day”或“Afternoon half-day”。全天申请需填写开始和结束日期；半天申请只允许同一天。备注为选填，最多 500 个字符。
+3. 点击“提交申请”，再打开“我的申请”确认状态为“待审批”。FastAPI 模式下申请会写入 SQLite，并自动指派给该员工的直属经理。
+4. 如需撤回，可在“我的申请”中取消仍待审批或已批准的申请。
+
+### 管理者处理申请
+
+1. 在示例演示环境切换到申请员工的直属经理身份，并打开“休假与团队日历”中的“经理收件箱”。收件箱显示该经理下属的待审批申请。
+2. 核对申请日期及同团队已批准的重叠休假，在“决定说明”中填写员工可见的处理原因。说明不能为空。
+3. 点击“批准”或“拒绝”。处理后，员工可在“我的申请”查看“已批准”或“已拒绝”状态及经理说明。
+4. 可在“团队日历”查看已批准休假和待审批申请，或在“日期可用情况”查看所选日期的已批准休假；相应页面支持导出 iCalendar 或 CSV。
+
+### 失败与恢复
+
+- 如果无法切换到在线 FastAPI 网关，确认后端仍在运行、端口 `8000` 未被占用，并查看启动后端的终端日志；本地开发还需确认已安装 `backend/requirements.txt` 中的依赖。Docker 环境可运行 `docker compose logs -f orgflow` 查看日志。
+- 修复问题后重启后端（本地可停止后重新运行 `uvicorn`；Docker 可运行 `docker compose restart orgflow`），刷新页面并重新选择 FastAPI 后端网关。检查“我的申请”或“经理收件箱”确认记录状态后，再决定是否重试，避免网络中断时重复提交。
+- FastAPI 暂不可用时可以切换到离线 LocalStorage 网关继续查看演示，但新数据不会写入 SQLite，也不会在恢复后自动合并；需要持久化的申请应在 FastAPI 恢复后提交。
+- 若重启后看不到旧记录，先检查数据库文件路径是否与之前一致，以及 Docker 命名卷是否仍存在。不要删除 `backend/data/orgflow.sqlite3`，也不要在需要保留数据时运行 `docker compose down -v`。
+
 ## 项目工时与周报
 
 在任一任务详情中可开始计时；完成后停止计时并填写工作说明。需要补记时，可输入工作日期、分钟数和说明。正在计时的任务会在刷新后保留，停止后会保存实际时长。成员可修改或删除自己的已完成记录。

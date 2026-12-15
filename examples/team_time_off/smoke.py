@@ -67,6 +67,19 @@ def next_month_day(day: int) -> date:
     return date(year, month, day)
 
 
+def watch_browser_errors(page: Any, errors: list[str]) -> None:
+    page.on(
+        "console",
+        lambda message: errors.append(f"console.error: {message.text}") if message.type == "error" else None,
+    )
+    page.on("pageerror", lambda error: errors.append(f"pageerror: {error}"))
+    page.on(
+        "response",
+        lambda response: errors.append(f"HTTP {response.status}: {response.url}")
+        if response.status >= 500 else None,
+    )
+
+
 async def select_member(page: Any, member_id: str) -> None:
     request_query = "employeeId" if member_id == DEMO_EMPLOYEE_ID else "managerId"
     async with page.expect_response(
@@ -83,7 +96,9 @@ async def connect_as(page: Any, member_id: str) -> None:
     await select_member(page, member_id)
 
 
-async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[str, str]]:
+async def run_browser_flow(
+    frontend_url: str, api_port: int, browser_errors: list[str]
+) -> tuple[str, dict[str, str]]:
     try:
         from playwright.async_api import async_playwright
     except ImportError as exc:
@@ -94,8 +109,6 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
     start_date = next_month_day(10)
     end_date = start_date
@@ -139,6 +152,7 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
         manager_page = await manager_context.new_page()
         try:
             for page in (employee_page, manager_page):
+                watch_browser_errors(page, browser_errors)
                 page.set_default_timeout(60_000)
                 page.set_default_navigation_timeout(60_000)
                 await page.goto(frontend_url, wait_until="domcontentloaded")
@@ -371,7 +385,7 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             await browser.close()
 
 
-async def verify_persisted_history(frontend_url: str) -> None:
+async def verify_persisted_history(frontend_url: str, browser_errors: list[str]) -> None:
     from playwright.async_api import async_playwright
 
     browser_path = Path(
@@ -382,6 +396,7 @@ async def verify_persisted_history(frontend_url: str) -> None:
         browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         context = await browser.new_context()
         page = await context.new_page()
+        watch_browser_errors(page, browser_errors)
         page.set_default_timeout(60_000)
         page.set_default_navigation_timeout(60_000)
         try:
@@ -419,8 +434,8 @@ def main() -> int:
         print("Run npm ci before the browser smoke test", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).resolve()
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="team-time-off-", dir=temp_root))
     old_tempdir = tempfile.tempdir
     tempfile.tempdir = str(run_dir)
@@ -461,7 +476,8 @@ def main() -> int:
         web_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(web_url, web_process, web_log)
 
-        calendar, request_ids = asyncio.run(run_browser_flow(web_url, api_port))
+        browser_errors: list[str] = []
+        calendar, request_ids = asyncio.run(run_browser_flow(web_url, api_port, browser_errors))
 
         stop(api_process)
         api_process = None
@@ -496,7 +512,9 @@ def main() -> int:
         public_calendar = api_request(f"{api_base}{workspace_path}/leave-requests")
         if [row["id"] for row in public_calendar] != [request_ids["seededOverlapId"]]:
             raise RuntimeError("Only the remaining approved teammate absence should appear on the public calendar")
-        asyncio.run(verify_persisted_history(web_url))
+        asyncio.run(verify_persisted_history(web_url, browser_errors))
+        if browser_errors:
+            raise RuntimeError("Browser errors during the real flow:\n" + "\n".join(browser_errors))
 
         if f"UID:{request_ids['approvedId']}@orgflow-studio" not in calendar:
             raise RuntimeError("The downloaded ICS lost the approved half-day event after inspection")
