@@ -1,0 +1,323 @@
+{
+  "started_at_utc": "2026-12-15T19:58:36.594256+00:00",
+  "runtime": {
+    "node": "v20.20.2",
+    "python": "Python 3.12.3"
+  },
+  "scope": "逐字执行所有工作流 run 内容；GitHub 托管 actions 不在本地伪造。额外执行 Pages 构建和失败重试前的 sleep，但不部署。",
+  "all_executed_commands_passed": true,
+  "steps": [
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "frontend",
+      "step": 3,
+      "name": "npm ci",
+      "command": "npm ci",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 11.04
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "frontend",
+      "step": 4,
+      "name": "npm test",
+      "command": "npm test",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 32.98
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "frontend",
+      "step": 5,
+      "name": "npx tsc --noEmit -p tsconfig.app.json",
+      "command": "npx tsc --noEmit -p tsconfig.app.json",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 24.64
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "frontend",
+      "step": 6,
+      "name": "npm run build",
+      "command": "npm run build",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 38.65
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "backend",
+      "step": 3,
+      "name": "Install Python dependencies",
+      "command": "python -m pip install --upgrade pip\npip install -r backend/requirements.txt\npip install ruff\n",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 34.6
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "backend",
+      "step": 4,
+      "name": "ruff check backend --ignore B008,B023,TRY004,F841",
+      "command": "ruff check backend --ignore B008,B023,TRY004,F841",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 0.02
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "backend",
+      "step": 5,
+      "name": "ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py",
+      "command": "ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 0.06
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "backend",
+      "step": 6,
+      "name": "Run pytest",
+      "command": "pytest backend/tests -v",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 37.78
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "backend",
+      "step": 7,
+      "name": "Run Meeting Actions persistence and export tests",
+      "command": "python -m pytest -q tests/test_meeting_actions.py",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 3.69
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "backend",
+      "step": 8,
+      "name": "Run Meeting Actions route smoke across restart",
+      "command": "set -euo pipefail\nserver_pid=\"\"\nserver_log=\"$GITHUB_WORKSPACE/.meeting-actions-ci.log\"\nstop_server() {\n  if [ -n \"$server_pid\" ]; then\n    kill \"$server_pid\"\n    wait \"$server_pid\" || true\n    server_pid=\"\"\n  fi\n}\nstart_server() {\n  bash -c 'cd backend && export PYTHONPATH=\"$GITHUB_WORKSPACE${PYTHONPATH:+:$PYTHONPATH}\" && exec uvicorn app.main:app --host 127.0.0.1 --port 8000' > \"$server_log\" 2>&1 &\n  server_pid=$!\n  for attempt in $(seq 1 40); do\n    if python -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8000/api/health\", timeout=1).close()' >/dev/null 2>&1; then\n      return\n    fi\n    sleep 1\n  done\n  cat \"$server_log\"\n  return 1\n}\ncleanup() {\n  stop_server\n  python - <<'PY'\nimport os\nfrom pathlib import Path\n\nfor filename in (\n    os.environ[\"ORGFLOW_DB_PATH\"],\n    f\"{os.environ['ORGFLOW_DB_PATH']}-wal\",\n    f\"{os.environ['ORGFLOW_DB_PATH']}-shm\",\n    f\"{os.environ['GITHUB_WORKSPACE']}/.meeting-actions-ci.log\",\n    f\"{os.environ['GITHUB_WORKSPACE']}/.meeting-actions-smoke-state.json\",\n):\n    Path(filename).unlink(missing_ok=True)\nPY\n}\ntrap cleanup EXIT\nstart_server\npython -m orgflow_studio.meeting_actions.smoke --base-url \"$ORGFLOW_URL\"\nstop_server\nstart_server\npython -m orgflow_studio.meeting_actions.smoke --base-url \"$ORGFLOW_URL\" --verify-last\nstop_server\n",
+      "env": {
+        "ORGFLOW_DB_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.meeting-actions-ci.sqlite3",
+        "ORGFLOW_URL": "http://127.0.0.1:8000"
+      },
+      "exit_code": 0,
+      "duration_seconds": 6.33
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "backend",
+      "step": 9,
+      "name": "Run workflow simulation",
+      "command": "python -m backend.benchmarks.workflow_sim",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 0.51
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 4,
+      "name": "Install application and browser dependencies",
+      "command": "python -m pip install --upgrade pip\npip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt\nnpm ci\n",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 20.2
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 5,
+      "name": "Install Chromium for the browser smoke",
+      "command": "python -m playwright install --with-deps chromium",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 422.93
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 6,
+      "name": "Exercise employee and manager time-off flows",
+      "command": "python examples/team_time_off/smoke.py",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 32.41
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 7,
+      "name": "Exercise team directory filters and org-chart navigation",
+      "command": "python -m orgflow_studio.team_directory.smoke",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 11.31
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 8,
+      "name": "Exercise filtered team SVG export with a real sample organization",
+      "command": "python scripts/smoke_org_chart_export.py",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 17.98
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 9,
+      "name": "Exercise meeting finder timezones and invitation exports",
+      "command": "python scripts/smoke-meeting-finder.py",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 27.16
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 10,
+      "name": "Exercise task timing and weekly report in Chromium",
+      "command": "python -m orgflow_studio.time_entries.smoke",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 46.0
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 11,
+      "name": "Exercise project calendar in Chromium",
+      "command": "python -m orgflow_studio.project_calendar.smoke",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 59.28
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 12,
+      "name": "Exercise task comments and attachments in Chromium",
+      "command": "python -m orgflow_studio.task_comments_attachments.smoke",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 58.79
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 13,
+      "name": "Exercise reusable project checklist templates in Chromium",
+      "command": "python scripts/smoke_project_checklist_templates.py",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 56.57
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 14,
+      "name": "Exercise project task dependencies in Chromium",
+      "command": "python -m orgflow_studio.task_dependencies.smoke",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 78.12
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 15,
+      "name": "Exercise assignee workload in Chromium",
+      "command": "python -m orgflow_studio.assignee_workload.smoke",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 32.88
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 16,
+      "name": "Exercise weekly workload and reassignment in Chromium",
+      "command": "python -m orgflow_studio.weekly_workload.smoke",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 27.21
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "time-off",
+      "step": 17,
+      "name": "Exercise personal agenda across projects in Chromium",
+      "command": "python -m orgflow_studio.personal_agenda.smoke",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "/data/factory-workspaces/auto-20261218-orgflow-team-roster-export/.tmp/playwright-browsers"
+      },
+      "exit_code": 0,
+      "duration_seconds": 15.08
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "pages",
+      "step": 4,
+      "name": "npm ci",
+      "command": "npm ci",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 13.51
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "pages",
+      "step": 5,
+      "name": "npm run build",
+      "command": "npm run build",
+      "env": {
+        "GITHUB_PAGES": "true"
+      },
+      "exit_code": 0,
+      "duration_seconds": 58.77
+    },
+    {
+      "workflow": ".github/workflows/ci.yml",
+      "job": "pages",
+      "step": 8,
+      "name": "Wait before retrying Pages deployment",
+      "command": "sleep 15",
+      "env": {},
+      "exit_code": 0,
+      "duration_seconds": 15.07
+    }
+  ],
+  "skipped_conditional_commands": []
+}

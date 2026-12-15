@@ -1,0 +1,13 @@
+PASS examples/team_time_off/smoke.py: rejected external directory before browser startup
+PASS examples/team_time_off/smoke.py: rejected workspace symlink escape before browser startup
+PASS orgflow_studio/project_calendar/smoke.py: rejected external directory before browser startup
+PASS orgflow_studio/project_calendar/smoke.py: rejected workspace symlink escape before browser startup
+PASS orgflow_studio/task_comments_attachments/smoke.py: rejected external directory before browser startup
+PASS orgflow_studio/task_comments_attachments/smoke.py: rejected workspace symlink escape before browser startup
+PASS orgflow_studio/task_dependencies/smoke.py: rejected external directory before browser startup
+PASS orgflow_studio/task_dependencies/smoke.py: rejected workspace symlink escape before browser startup
+PASS orgflow_studio/team_directory/smoke.py: rejected external directory before browser startup
+PASS orgflow_studio/team_directory/smoke.py: rejected workspace symlink escape before browser startup
+PASS scripts/smoke-meeting-finder.py: rejected external directory before browser startup
+PASS scripts/smoke-meeting-finder.py: rejected workspace symlink escape before browser startup
+GREEN: 12/12 restored browser-path negative checks passed.

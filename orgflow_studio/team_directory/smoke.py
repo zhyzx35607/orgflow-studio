@@ -105,20 +105,42 @@ async def run_browser_flow(frontend_url: str) -> None:
             if "#directory/ws_nebula/team/" not in (await team_link.get_attribute("href") or ""):
                 raise RuntimeError("The profile does not expose a workspace-scoped team link")
 
+            await chart.get_by_text("Top of organization", exact=True).wait_for()
+            await chart.locator(".directory-chart-reports").get_by_role(
+                "button", name=re.compile("周牧野")
+            ).click()
+            await page.get_by_role("heading", name="周牧野", level=3).wait_for()
+            chart = page.get_by_role("region", name="Organization chart")
+            await chart.locator(".directory-chart-manager").get_by_role(
+                "button", name=re.compile("林知夏")
+            ).click()
+            await page.get_by_role("heading", name="林知夏", level=3).wait_for()
+            chart = page.get_by_role("region", name="Organization chart")
+            await chart.locator(".directory-chart-reports").get_by_role(
+                "button", name=re.compile("周牧野")
+            ).click()
+            await page.get_by_role("heading", name="周牧野", level=3).wait_for()
+            chart = page.get_by_role("region", name="Organization chart")
+            await chart.get_by_role("button", name=re.compile("陈予安")).click()
+            await page.get_by_role("heading", name="陈予安", level=3).wait_for()
+            chart = page.get_by_role("region", name="Organization chart")
             await chart.get_by_role("button", name=re.compile("周牧野")).click()
             await page.get_by_role("heading", name="周牧野", level=3).wait_for()
             chart = page.get_by_role("region", name="Organization chart")
-            await chart.get_by_role("button", name=re.compile("林知夏")).click()
-            await page.get_by_role("heading", name="林知夏", level=3).wait_for()
-            chart = page.get_by_role("region", name="Organization chart")
-            await chart.get_by_role("button", name=re.compile("许星河")).click()
+            await chart.locator(".directory-chart-reports").get_by_role(
+                "button", name=re.compile("许星河")
+            ).click()
             await page.get_by_role("heading", name="许星河", level=3).wait_for()
             chart = page.get_by_role("region", name="Organization chart")
-            await chart.get_by_role("button", name=re.compile("周牧野")).click()
+            await chart.locator(".directory-chart-manager").get_by_role(
+                "button", name=re.compile("周牧野")
+            ).click()
             await page.get_by_role("heading", name="周牧野", level=3).wait_for()
 
             chart = page.get_by_role("region", name="Organization chart")
-            await chart.get_by_role("button", name=re.compile("林知夏")).click()
+            await chart.locator(".directory-chart-manager").get_by_role(
+                "button", name=re.compile("林知夏")
+            ).click()
             await page.get_by_role("heading", name="林知夏", level=3).wait_for()
             await page.get_by_role("region", name="林知夏 profile").get_by_role(
                 "link", name=re.compile("Share 平台研发中心")

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="614" viewBox="0 0 720 614" role="img" aria-labelledby="org-chart-title org-chart-description">
+  <title id="org-chart-title">团队成员与汇报关系图</title>
+  <desc id="org-chart-description">3 位成员，2 条直接汇报关系；仅包含当前筛选成员，箭头由直属经理指向下属。</desc>
+  <style>
+    text { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .chart-heading { fill: #172b4d; font-size: 26px; font-weight: 700; }
+    .chart-description, .empty-state { fill: #526581; font-size: 14px; }
+    .member-card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+    .member-name { fill: #172b4d; font-size: 16px; font-weight: 600; }
+    .member-role { fill: #526581; font-size: 13px; }
+    .reporting-line { fill: none; stroke: #7086a5; stroke-width: 1.75; stroke-linejoin: round; }
+  </style>
+  <defs>
+    <marker id="reporting-arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 8 4 L 0 8 Z" fill="#7086a5"/>
+    </marker>
+  </defs>
+  <rect width="720" height="614" fill="#f4f7fb"/>
+  <text class="chart-heading" xml:space="preserve"><tspan x="32" y="58">团队成员与汇报关系图</tspan></text>
+  <text class="chart-description" x="32" y="78">3 位成员 · 2 条直接汇报关系</text>
+  <g aria-label="直接汇报关系"><path class="reporting-line" data-reporting-from="smoke_director" data-reporting-to="smoke_manager" data-workspace-id="ws_org_chart_smoke" d="M 360 238 V 274 H 360 V 310" marker-end="url(#reporting-arrow)"/>
+<path class="reporting-line" data-reporting-from="smoke_manager" data-reporting-to="smoke_engineer" data-workspace-id="ws_org_chart_smoke" d="M 360 410 V 446 H 360 V 482" marker-end="url(#reporting-arrow)"/></g>
+  <g aria-label="团队成员"><g data-member-id="smoke_director" data-workspace-id="ws_org_chart_smoke">
+  <rect class="member-card" x="224" y="138" width="272" height="100" rx="12"/>
+  <text class="member-name" xml:space="preserve"><tspan x="248" y="180">临时总监 &amp; 甲</tspan></text>
+  <text class="member-role" xml:space="preserve"><tspan x="248" y="210">SVG验证 &lt;总监&gt;</tspan></text>
+</g>
+<g data-member-id="smoke_manager" data-workspace-id="ws_org_chart_smoke">
+  <rect class="member-card" x="224" y="310" width="272" height="100" rx="12"/>
+  <text class="member-name" xml:space="preserve"><tspan x="248" y="352">临时经理 &lt;乙&gt;</tspan></text>
+  <text class="member-role" xml:space="preserve"><tspan x="248" y="382">SVG验证 &amp; 经理</tspan></text>
+</g>
+<g data-member-id="smoke_engineer" data-workspace-id="ws_org_chart_smoke">
+  <rect class="member-card" x="224" y="482" width="272" height="100" rx="12"/>
+  <text class="member-name" xml:space="preserve"><tspan x="248" y="524">临时工程师 &quot;丙&quot;</tspan></text>
+  <text class="member-role" xml:space="preserve"><tspan x="248" y="554">SVG验证工程师</tspan></text>
+</g></g>
+
+</svg>

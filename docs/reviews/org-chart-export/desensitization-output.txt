@@ -1,0 +1,9 @@
+SVG 脱敏与静态安全检查：真实 Chromium 下载的三份样例，全部采用 smoke_* 虚构成员。
+PASS organization-all.svg: members=4, edges=2, email=0, phone=0, external_resources=0, active_content=0
+SHA256 organization-all.svg: 6d6d1711a069bc323e71fa8d99a7cf5d092ba02ff80e6c286c0561390ce7171e
+PASS organization-filtered.svg: members=3, edges=2, email=0, phone=0, external_resources=0, active_content=0
+SHA256 organization-filtered.svg: f2ad48a68e16106513272f47697ef6ccea979cbede2416f15bf62975689a97da
+PASS organization-team.svg: members=1, edges=0, email=0, phone=0, external_resources=0, active_content=0
+SHA256 organization-team.svg: 6efe2be3d789724ba0bce3b50ae036b406d55e82c5c0846b7f2c60e8d9f7c9c1
+PASS 审查附件不含数据库、浏览器 localStorage/cookies 状态或服务原始日志。
+GREEN: 3/3 SVG 样例通过成员/汇报边白名单、工作区隔离、联系人脱敏和主动内容检查。

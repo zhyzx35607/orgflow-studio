@@ -263,7 +263,11 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     first_unscheduled = unscheduled.filter(has_text=task_titles[0])
     first_start = (week_start + timedelta(days=1)).isoformat()
     first_end = (week_start + timedelta(days=2)).isoformat()
-    await first_unscheduled.drag_to(page.get_by_label(f"{first_start} 排期放置区").first, steps=8)
+    await first_unscheduled.drag_to(
+        page.get_by_label(f"{first_start} 排期放置区").first,
+        target_position={"x": 5, "y": 5},
+        steps=8,
+    )
     detail = page.get_by_role("region", name="任务详情")
     if await detail.get_by_label("任务截止日期").input_value() != task_due_dates[0]:
         raise RuntimeError("从未排期列表拖入日历后，任务详情没有保留截止日期。")
@@ -298,6 +302,7 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     ))
     await deadline_marker.drag_to(
         page.get_by_label(f"{dragged_due_date} 排期放置区").first,
+        target_position={"x": 5, "y": 5},
         steps=8,
     )
     await page.get_by_role("status").filter(
@@ -337,7 +342,7 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
     drop_zone = page.get_by_label(f"{dragged_start} 排期放置区").first
     await drop_zone.evaluate("element => element.scrollIntoView({ block: 'center' })")
-    await bar.drag_to(drop_zone, steps=10)
+    await bar.drag_to(drop_zone, target_position={"x": 5, "y": 5}, steps=10)
     await page.get_by_role("status").filter(has_text=f"已调整至 {dragged_start}").wait_for()
     expected_after_drag_end = plus_days(dragged_start, 1)
     await bar.wait_for()
