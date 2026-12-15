@@ -427,7 +427,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                     type="button"
                     className={`timeline-task-bar ${task.status === 'completed' ? 'completed' : ''} ${isDueSoon ? 'due-soon' : ''} ${isBlocked ? 'blocked' : ''} ${!hasVisibleSchedule ? 'deadline-only' : ''}`}
                     data-testid="timeline-task-bar"
-                    style={{ gridColumn: taskGridColumn }}
+                    style={{ gridColumn: taskGridColumn, gridRow: hasVisibleSchedule ? 1 : 2 }}
                     title={`${task.title} · ${task.assigneeName} · 截止 ${task.dueDate}${hasVisibleSchedule ? ` · 排期 ${task.startDate} 至 ${task.endDate}` : ''}${isBlocked ? ` · 阻塞中：${unresolvedPredecessors.map(({ title }) => title).join('、') || '等待前置任务'}` : ''}`}
                     draggable={canEdit}
                     onDragStart={(event) => {

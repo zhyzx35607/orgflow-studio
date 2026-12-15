@@ -1641,6 +1641,10 @@ textarea {
   box-shadow: inset 0 0 0 2px #fbbf24;
 }
 
+.timeline-task-bar.deadline-only {
+  height: 20px;
+}
+
 .timeline-deadline-marker {
   z-index: 3;
   grid-row: 2;

@@ -309,7 +309,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
       setSelectedId(copy.id);
       loadTemplateDraft(copy);
       publishSelection(null);
-      setNotice(`已复制为可编辑副本“${copy.name}”，可以继续修改模板内容。`);
+      setNotice(`已复制模板“${copy.name}”。`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -433,7 +433,7 @@ export const ProjectTemplatePicker: React.FC<TemplatePickerProps> = ({
               <button type="button" className="btn btn-primary" onClick={() => void saveTemplateChanges()} disabled={savingTemplate || templateActionBusy || !editableTasks.length}>
                 {savingTemplate ? <LoaderCircle size={15} className="project-template-spinner" /> : <Save size={15} />} 保存模板修改
               </button>
-              <button type="button" className="btn btn-outline" onClick={() => void copyTemplate()} disabled={savingTemplate || templateActionBusy}>
+              <button type="button" className="btn btn-outline" aria-label="复制模板" onClick={() => void copyTemplate()} disabled={savingTemplate || templateActionBusy}>
                 {templateActionBusy ? <LoaderCircle size={15} className="project-template-spinner" /> : <Copy size={15} />} 复制为可编辑副本
               </button>
               <button type="button" className="btn btn-outline project-template-delete" onClick={() => void deleteTemplate()} disabled={savingTemplate || templateActionBusy}>

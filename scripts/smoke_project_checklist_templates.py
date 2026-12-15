@@ -453,6 +453,41 @@ async def edit_template_in_browser(
     )
     if copied is None:
         raise RuntimeError("模板管理界面没有复制出模板副本。")
+    copied_updated_name = f"{copied_name}（已修改）"
+    await page.get_by_label("模板名称").fill(copied_updated_name)
+    await page.get_by_label("模板任务名称 1").fill("副本修改后的上线检查")
+    await page.get_by_role("button", name="保存模板修改").click()
+    await wait_for_status(page, "模板已保存。")
+    copied_after_update = next(
+        (
+            template
+            for template in api_request(
+                f"{api_base}/workspaces/{WORKSPACE_ID}/project-checklist-templates"
+            )
+            if template["id"] == copied["id"]
+        ),
+        None,
+    )
+    if copied_after_update is None:
+        raise RuntimeError("模板副本修改后找不到副本。")
+    copied_tasks = sorted(copied_after_update["tasks"], key=lambda task: task["taskOrder"])
+    if (
+        copied_after_update["name"] != copied_updated_name
+        or copied_tasks[0]["title"] != "副本修改后的上线检查"
+    ):
+        raise RuntimeError(f"模板副本修改没有保存：{copied_after_update!r}")
+    original_after_copy_update = next(
+        (
+            template
+            for template in api_request(
+                f"{api_base}/workspaces/{WORKSPACE_ID}/project-checklist-templates"
+            )
+            if template["id"] == template_id
+        ),
+        None,
+    )
+    if original_after_copy_update != updated_template:
+        raise RuntimeError("修改模板副本影响了原模板。")
     delete_dialog_messages: list[str] = []
 
     async def accept_delete_confirmation(dialog: Any) -> None:
@@ -461,7 +496,7 @@ async def edit_template_in_browser(
 
     page.once("dialog", accept_delete_confirmation)
     await page.get_by_role("button", name="删除模板").click()
-    if not delete_dialog_messages or copied_name not in delete_dialog_messages[0]:
+    if not delete_dialog_messages or copied_updated_name not in delete_dialog_messages[0]:
         raise RuntimeError(
             f"删除确认没有包含副本模板名称：{delete_dialog_messages!r}"
         )
