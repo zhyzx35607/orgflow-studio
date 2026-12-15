@@ -75,8 +75,6 @@ async def run_browser_flow(frontend_url: str, api_url: str, run_dir: Path) -> No
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Playwright 浏览器目录须位于工作区内：{browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
@@ -84,7 +82,7 @@ async def run_browser_flow(frontend_url: str, api_url: str, run_dir: Path) -> No
             browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         except Exception as exc:
             raise RuntimeError(
-                "未找到 Chromium，请在工作区 .tmp/playwright-browsers 下运行 "
+                f"未找到 Chromium，请设置 PLAYWRIGHT_BROWSERS_PATH={browser_path} 后运行 "
                 "python -m playwright install chromium"
             ) from exc
         context = await browser.new_context()
@@ -261,9 +259,13 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
 
     # 将未排期任务拖入日历，并验证打开的详情继续保留截止日期草稿。
     first_unscheduled = unscheduled.filter(has_text=task_titles[0])
-    first_start = (week_start + timedelta(days=1)).isoformat()
-    first_end = (week_start + timedelta(days=2)).isoformat()
-    await first_unscheduled.drag_to(page.get_by_label(f"{first_start} 排期放置区").first, steps=8)
+    first_start = (week_start + timedelta(days=2)).isoformat()
+    first_end = (week_start + timedelta(days=3)).isoformat()
+    await first_unscheduled.drag_to(
+        page.get_by_label(f"{first_start} 排期放置区").first,
+        target_position={"x": 5, "y": 5},
+        steps=8,
+    )
     detail = page.get_by_role("region", name="任务详情")
     if await detail.get_by_label("任务截止日期").input_value() != task_due_dates[0]:
         raise RuntimeError("从未排期列表拖入日历后，任务详情没有保留截止日期。")
@@ -298,6 +300,7 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     ))
     await deadline_marker.drag_to(
         page.get_by_label(f"{dragged_due_date} 排期放置区").first,
+        target_position={"x": 5, "y": 5},
         steps=8,
     )
     await page.get_by_role("status").filter(
@@ -337,7 +340,7 @@ async def run_timeline_flow(page: Any, api_url: str, run_dir: Path) -> None:
     bar = page.get_by_test_id("timeline-task-bar").filter(has_text=task_titles[0])
     drop_zone = page.get_by_label(f"{dragged_start} 排期放置区").first
     await drop_zone.evaluate("element => element.scrollIntoView({ block: 'center' })")
-    await bar.drag_to(drop_zone, steps=10)
+    await bar.drag_to(drop_zone, target_position={"x": 5, "y": 5}, steps=10)
     await page.get_by_role("status").filter(has_text=f"已调整至 {dragged_start}").wait_for()
     expected_after_drag_end = plus_days(dragged_start, 1)
     await bar.wait_for()
@@ -467,8 +470,8 @@ def main() -> int:
         print("请先在仓库根目录运行 npm ci", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR", ROOT / ".tmp"))
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="task-timeline-", dir=temp_root))
     web_process: subprocess.Popen[bytes] | None = None
     api_process: subprocess.Popen[bytes] | None = None

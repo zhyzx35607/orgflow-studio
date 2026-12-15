@@ -43,6 +43,20 @@ describe('team directory filtering', () => {
     expect(options.skills).not.toContain('Kubernetes');
   });
 
+  it('keeps the roster reporting hierarchy instead of hard-coded directory relationships', () => {
+    expect(profiles.find((profile) => profile.id === 'mem_lin')?.managerId).toBeNull();
+    expect(profiles.find((profile) => profile.id === 'mem_zhou')?.managerId).toBe('mem_lin');
+    expect(profiles.find((profile) => profile.id === 'mem_xu')?.managerId).toBe('mem_zhou');
+
+    const updatedMembers = seed.members.map((member) => ({
+      ...member,
+      managerId: member.id === 'mem_zhou' ? 'mem_su' : undefined,
+    }));
+    const updatedProfiles = createTeamDirectoryProfiles(updatedMembers, seed.departments);
+    expect(updatedProfiles.find((profile) => profile.id === 'mem_zhou')?.managerId).toBe('mem_su');
+    expect(updatedProfiles.find((profile) => profile.id === 'mem_tang')?.managerId).toBeNull();
+  });
+
   it('defaults to a weekday schedule and reloads saved timezone preferences', () => {
     const lin = profiles.find((profile) => profile.id === 'mem_lin');
     expect(lin?.timezone).toBe('Asia/Shanghai');

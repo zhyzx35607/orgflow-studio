@@ -218,7 +218,7 @@ async def run_browser_flow(
             browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         except Exception as exc:
             raise RuntimeError(
-                "未找到 Chromium，请在工作区 .tmp/playwright-browsers 下运行 "
+                f"未找到 Chromium，请设置 PLAYWRIGHT_BROWSERS_PATH={browser_path} 后运行 "
                 "python -m playwright install chromium"
             ) from exc
         context = await browser.new_context(accept_downloads=True)
@@ -480,8 +480,8 @@ def main() -> int:
         print("请先在仓库根目录运行 npm ci", file=sys.stderr)
         return 1
 
-    workspace_tmp = ROOT / ".tmp"
-    workspace_tmp.mkdir(exist_ok=True)
+    workspace_tmp = Path(os.environ.get("TMPDIR", ROOT / ".tmp"))
+    workspace_tmp.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="time-entries-", dir=workspace_tmp))
     old_tempdir = tempfile.tempdir
     old_tmpdir = os.environ.get("TMPDIR")

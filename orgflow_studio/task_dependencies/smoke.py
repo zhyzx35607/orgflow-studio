@@ -57,15 +57,13 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
         raise RuntimeError("请使用包含 examples/team_time_off/requirements.txt 的 Python 环境。") from exc
 
     browser_path = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Playwright 浏览器目录须位于工作区内：{browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
         try:
             browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         except Exception as exc:
-            raise RuntimeError("未找到 Chromium，请在工作区 .tmp/playwright-browsers 下安装 Chromium。") from exc
+            raise RuntimeError(f"未找到 Chromium，请将 PLAYWRIGHT_BROWSERS_PATH 指向已安装的缓存：{browser_path}") from exc
         context = await browser.new_context()
         page = await context.new_page()
         browser_diagnostics: list[str] = []
@@ -354,8 +352,8 @@ def main() -> int:
         print("请先在仓库根目录运行 npm ci", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR", ROOT / ".tmp"))
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="task-dependencies-", dir=temp_root))
     api_process: subprocess.Popen[bytes] | None = None
     web_process: subprocess.Popen[bytes] | None = None

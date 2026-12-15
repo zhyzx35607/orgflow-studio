@@ -6,6 +6,7 @@ import {
   Building2,
   Check,
   Clock3,
+  Download,
   Mail,
   MapPin,
   Network,
@@ -21,6 +22,7 @@ import {
   TeamDirectoryProfile,
   WeeklyWorkingHour,
 } from '../data/teamDirectory';
+import { generateOrgChartSvg } from '../utils/orgChartSvg';
 import './TeamDirectoryView.css';
 
 interface TeamDirectoryViewProps {
@@ -200,6 +202,23 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({
     }, 1800);
   };
 
+  const downloadOrgChartSvg = () => {
+    if (filteredProfiles.length === 0) return;
+    const svg = generateOrgChartSvg(filteredProfiles);
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const downloadUrl = URL.createObjectURL(blob);
+    const downloadLink = document.createElement('a');
+    downloadLink.href = downloadUrl;
+    downloadLink.download = `orgflow-team-${new Date().toISOString().slice(0, 10)}.svg`;
+    try {
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+    } finally {
+      downloadLink.remove();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+    }
+  };
+
   const teamShareHref = selectedProfile
     ? makeTeamHref(workspaceId, selectedProfile.team)
     : '';
@@ -208,10 +227,20 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({
     <section className="directory-page" aria-label="Team directory">
       <header className="directory-heading">
         <div className="directory-heading-icon"><UsersRound size={20} /></div>
-        <div>
+        <div className="directory-heading-copy">
           <h2>Team directory</h2>
           <p>Find a teammate by name, role, skill, team, or location.</p>
+          <p className="directory-export-scope" id="directory-export-scope">仅导出当前搜索与筛选范围内的成员，不补齐范围外的上级。</p>
         </div>
+        <button
+          type="button"
+          className="directory-export-button"
+          disabled={filteredProfiles.length === 0}
+          onClick={downloadOrgChartSvg}
+          aria-describedby="directory-export-scope"
+        >
+          <Download size={14} aria-hidden="true" /> 导出 SVG
+        </button>
       </header>
 
       <div className="directory-layout">

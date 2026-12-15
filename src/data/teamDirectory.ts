@@ -35,7 +35,7 @@ export interface DirectoryFilters {
   skill?: string;
 }
 
-type DirectoryEnrichment = Pick<TeamDirectoryProfile, 'location' | 'skills' | 'contactPreferences' | 'managerId'>;
+type DirectoryEnrichment = Pick<TeamDirectoryProfile, 'location' | 'skills' | 'contactPreferences'>;
 
 const schedulingPreferencesStorageKey = 'orgflow.directory.scheduling-preferences';
 
@@ -69,31 +69,31 @@ export function saveSchedulingPreferences(
 const directoryEnrichmentByMemberId: Record<string, DirectoryEnrichment> = {
   mem_lin: {
     location: '上海', skills: ['Kubernetes', 'TypeScript', 'System Design'],
-    contactPreferences: ['Chat', 'Email'], managerId: 'mem_zhou',
+    contactPreferences: ['Chat', 'Email'],
   },
   mem_zhou: {
     location: '上海', skills: ['Platform Strategy', 'System Design', 'Kubernetes'],
-    contactPreferences: ['Chat', 'Video call'], managerId: null,
+    contactPreferences: ['Chat', 'Video call'],
   },
   mem_chen: {
     location: '深圳', skills: ['Supplier Compliance', 'Procurement', 'ISO 27001'],
-    contactPreferences: ['Email'], managerId: null,
+    contactPreferences: ['Email'],
   },
   mem_su: {
     location: '上海', skills: ['Financial Planning', 'Risk Management'],
-    contactPreferences: ['Email', 'Video call'], managerId: null,
+    contactPreferences: ['Email', 'Video call'],
   },
   mem_xu: {
     location: '苏州', skills: ['Embedded Systems', 'C++', 'Hardware Integration'],
-    contactPreferences: ['Email'], managerId: 'mem_zhou',
+    contactPreferences: ['Email'],
   },
   mem_gu: {
     location: '上海', skills: ['Genomics', 'Lab Operations', 'Research Leadership'],
-    contactPreferences: ['Email', 'Video call'], managerId: null,
+    contactPreferences: ['Email', 'Video call'],
   },
   mem_tang: {
     location: '上海', skills: ['Quality Systems', 'GxP', 'Audit Readiness'],
-    contactPreferences: ['Email', 'Video call'], managerId: 'mem_gu',
+    contactPreferences: ['Email', 'Video call'],
   },
 };
 
@@ -121,7 +121,7 @@ export function createTeamDirectoryProfiles(
       skills: enrichment?.skills ?? [],
       contactPreferences: enrichment?.contactPreferences ?? [],
       email: member.email,
-      managerId: enrichment?.managerId ?? null,
+      managerId: member.managerId ?? null,
       timezone: scheduling?.timezone ?? 'Asia/Shanghai',
       workingHours: scheduling?.workingHours ?? defaultWorkingHours(),
     };
