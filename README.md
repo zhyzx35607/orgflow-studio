@@ -311,7 +311,7 @@ python -m pip install -r examples/team_time_off/requirements.txt
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python examples/team_time_off/smoke.py
 ```
 
-冒烟会启动隔离的临时数据库及前后端，覆盖员工提交、经理查看重叠休假并审批、员工刷新页面后核对批准状态，以及拒绝、取消、日历、导出和重启持久化断言。截图、浏览器诊断 JSON 与服务日志保存在 `$TMPDIR/time-off-browser-recovery/`，可用 `TIME_OFF_SMOKE_ARTIFACT_DIR` 指定其他证据目录。浏览器控制台错误、页面异常或 HTTP 5xx 均会使检查失败。休假日历和可用情况也可查看及导出。
+冒烟会启动隔离的临时数据库及前后端，覆盖员工提交、经理审批、员工刷新确认批准状态，然后停止并重启 FastAPI 与 Vite，由全新 Chromium 会话重新打开已批准申请并确认经理说明，最后再验证拒绝、取消、日历、导出和重启持久化。截图、浏览器诊断与逐阶段回放断言 JSON、服务日志保存在 `$TMPDIR/time-off-browser-recovery/`，可用 `TIME_OFF_SMOKE_ARTIFACT_DIR` 指定其他证据目录。浏览器控制台错误、页面异常或 HTTP 5xx 均会使检查失败。休假日历和可用情况也可查看及导出。
 
 工作区目录搜索和组织关系导航可通过下列真实浏览器流程检查：
 
