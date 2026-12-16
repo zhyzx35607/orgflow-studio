@@ -25,7 +25,9 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
   const seed = createDefaultSeedBundle();
   const members = seed.members.filter((member) => member.workspaceId === 'ws_nebula');
   const currentActor = members.find((member) => member.id === 'mem_lin')!;
-  const dueDate = addDays(localToday(), 5);
+  const today = localToday();
+  const daysUntilSunday = (7 - new Date().getDay()) % 7;
+  const dueDate = addDays(today, Math.min(5, daysUntilSunday));
   const created = await defaultGateway.createProjectTasks('ws_nebula', 'meeting_platform_launch_sync', currentActor.id, [
     { title: '待排期任务', assigneeId: 'mem_zhou', dueDate, sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
     { title: '第二条任务', assigneeId: 'mem_lin', dueDate, sourcePassage: '周牧野将在 2026-12-11 前确认上线清单。' },
@@ -53,7 +55,6 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
   expect(within(screen.getByLabelText('未排期任务')).getByText('待排期任务')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('按负责人筛选'), { target: { value: 'all' } });
 
-  const today = localToday();
   const dataTransfer = {
     getData: (format: string) => ['application/x-orgflow-task', 'text/plain'].includes(format) ? created[0].id : '',
   };
