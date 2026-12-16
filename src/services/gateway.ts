@@ -251,6 +251,7 @@ export interface WorkspaceSnapshot {
   departments: SeedBundle['departments'];
   roles: SeedBundle['roles'];
   members: WorkspaceMember[];
+  foreignManagerIds: string[];
   schemas: FormSchema[];
   workflows: WorkflowDefinition[];
   tickets: WorkflowTicket[];
@@ -361,11 +362,25 @@ export class OrgFlowGateway {
       throw new Error(`Workspace "${workspaceId}" not found`);
     }
 
+    const workspaceMembers = bundle.members.filter((member) => member.workspaceId === workspaceId);
+    const workspaceMemberIds = new Set(workspaceMembers.map((member) => member.id));
+    const otherWorkspaceMemberIds = new Set(
+      bundle.members.filter((member) => member.workspaceId !== workspaceId).map((member) => member.id),
+    );
+    const foreignManagerIds = [...new Set(
+      workspaceMembers
+        .map((member) => member.managerId)
+        .filter((managerId): managerId is string => Boolean(
+          managerId && !workspaceMemberIds.has(managerId) && otherWorkspaceMemberIds.has(managerId),
+        )),
+    )].sort();
+
     return {
       workspace,
       departments: bundle.departments.filter((d) => d.workspaceId === workspaceId),
       roles: bundle.roles.filter((r) => r.workspaceId === workspaceId),
-      members: bundle.members.filter((m) => m.workspaceId === workspaceId),
+      members: workspaceMembers,
+      foreignManagerIds,
       schemas: bundle.schemas.filter((s) => s.workspaceId === workspaceId),
       workflows: bundle.workflows.filter((w) => w.workspaceId === workspaceId),
       tickets: bundle.tickets

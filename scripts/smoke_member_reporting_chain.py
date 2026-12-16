@@ -143,6 +143,17 @@ async def verify_snapshot(response: Any, workspace_id: str) -> None:
         for member in MEMBERS
         if member.get("workspaceId", WORKSPACE_ID) == workspace_id
     }
+    expected_foreign_manager_ids = sorted({
+        member["managerId"]
+        for member in MEMBERS
+        if member.get("workspaceId", WORKSPACE_ID) == workspace_id
+        and member.get("managerId")
+        and any(
+            other_member["id"] == member["managerId"]
+            and other_member.get("workspaceId", WORKSPACE_ID) != workspace_id
+            for other_member in MEMBERS
+        )
+    })
     members = snapshot["members"]
     actual = {member["id"]: member["managerId"] for member in members}
     if (
@@ -150,8 +161,13 @@ async def verify_snapshot(response: Any, workspace_id: str) -> None:
         or actual != expected
         or len(members) != len(expected)
         or any(member["workspaceId"] != workspace_id for member in members)
+        or snapshot.get("foreignManagerIds") != expected_foreign_manager_ids
     ):
-        raise RuntimeError(f"工作区 {workspace_id!r} 应返回成员及关系 {expected!r}，实际快照包含 {actual!r}。")
+        raise RuntimeError(
+            f"工作区 {workspace_id!r} 应返回成员及关系 {expected!r}，并仅提供外部经理 ID "
+            f"{expected_foreign_manager_ids!r}；实际成员为 {actual!r}，外部经理 ID 为 "
+            f"{snapshot.get('foreignManagerIds')!r}。"
+        )
 
 
 async def select_profile_by_role(page: Any, role: str, name: str) -> None:
@@ -306,7 +322,7 @@ async def run_browser_flow(
                 page,
                 "汇报链循环测试甲",
                 "循环关系成员甲",
-                "汇报关系存在循环",
+                "检测到循环关系",
                 ("smoke_cycle_b", "smoke_cycle_a"),
                 artifacts_dir / SCREENSHOT_NAMES[4],
             )

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from app.main import create_app
 def client(tmp_path: Path) -> TestClient:
     db_file = tmp_path / "test_orgflow.sqlite3"
     app = create_app(str(db_file))
+    app.state.db_path = db_file
     return TestClient(app)
 
 
@@ -41,6 +43,18 @@ def test_workspace_snapshot_isolation(client: TestClient) -> None:
     assert all(m["workspaceId"] == "ws_harbor" for m in hb["members"])
     assert {s["id"] for s in nb["schemas"]} == {"schema_capex_procure"}
     assert {s["id"] for s in hb["schemas"]} == {"schema_reagent_req"}
+
+
+def test_snapshot_identifies_foreign_managers_without_exposing_their_profiles(client: TestClient) -> None:
+    with sqlite3.connect(client.app.state.db_path) as connection:
+        connection.execute("UPDATE members SET manager_id = ? WHERE id = ?", ("mem_gu", "mem_xu"))
+
+    snapshot = client.get("/api/workspaces/ws_nebula/snapshot").json()
+    member_ids = {member["id"] for member in snapshot["members"]}
+
+    assert snapshot["foreignManagerIds"] == ["mem_gu"]
+    assert "mem_gu" not in member_ids
+    assert next(member for member in snapshot["members"] if member["id"] == "mem_xu")["managerId"] == "mem_gu"
 
 
 def test_snapshot_unknown_workspace_returns_404(client: TestClient) -> None:

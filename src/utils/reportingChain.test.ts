@@ -76,6 +76,20 @@ describe('getReportingChain', () => {
     expect(result.nodes.map((profile) => profile.id)).toEqual(['selected']);
   });
 
+  it('distinguishes a foreign manager using snapshot ID metadata without their profile', () => {
+    const selected = makeProfile('selected', 'manager', { name: '林然' });
+
+    const result = getReportingChain([selected], 'workspace-a', selected.id, ['manager']);
+
+    expect(result).toMatchObject({
+      status: 'cross-workspace',
+      rootId: 'selected',
+      top: false,
+      message: '汇报链在成员「林然」处中断，直属经理「manager」属于其他工作区。',
+    });
+    expect(result.nodes.map((profile) => profile.id)).toEqual(['selected']);
+  });
+
   it('stops at a self-reporting member without inventing an organization root', () => {
     const selected = makeProfile('self', 'self', { name: '林然' });
 

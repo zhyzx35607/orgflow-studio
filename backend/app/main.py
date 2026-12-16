@@ -592,6 +592,21 @@ def create_app(db_path: str | None = None) -> FastAPI:
             for r in db.execute("SELECT * FROM members WHERE workspace_id = ?", (ws_id,)).fetchall()
         ]
 
+        foreign_manager_ids = [
+            row["manager_id"]
+            for row in db.execute(
+                """
+                SELECT DISTINCT external_member.id AS manager_id
+                FROM members AS workspace_member
+                JOIN members AS external_member ON external_member.id = workspace_member.manager_id
+                WHERE workspace_member.workspace_id = ?
+                    AND external_member.workspace_id != ?
+                ORDER BY external_member.id
+                """,
+                (ws_id, ws_id),
+            ).fetchall()
+        ]
+
         schemas = [
             json.loads(r["payload_json"])
             for r in db.execute("SELECT payload_json FROM form_schemas WHERE workspace_id = ?", (ws_id,)).fetchall()
@@ -624,6 +639,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             "departments": depts,
             "roles": roles,
             "members": members,
+            "foreignManagerIds": foreign_manager_ids,
             "schemas": schemas,
             "workflows": workflows,
             "tickets": tickets,

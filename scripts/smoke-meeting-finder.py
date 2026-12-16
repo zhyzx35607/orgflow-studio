@@ -19,7 +19,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from orgflow_studio.meeting_finder import (
+from orgflow_studio.meeting_finder import (  # noqa: E402, RUF100 - add the repository root before importing the example package.
     DEMO_ATTENDEES,
     DEMO_WORKSPACE_ID,
     DST_PRE_TRANSITION_END,

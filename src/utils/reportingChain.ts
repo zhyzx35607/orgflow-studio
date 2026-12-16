@@ -15,6 +15,7 @@ export function getReportingChain(
   profiles: TeamDirectoryProfile[],
   workspaceId: string,
   profileId: string,
+  foreignManagerIds: string[] = [],
 ): ReportingChainResult {
   const profilesById = new Map<string, TeamDirectoryProfile>();
   for (const profile of profiles) {
@@ -36,6 +37,7 @@ export function getReportingChain(
 
   const chain: TeamDirectoryProfile[] = [selectedProfile];
   const visitedIds = new Set<string>([selectedProfile.id]);
+  const foreignManagerIdSet = new Set(foreignManagerIds);
   let currentProfile = selectedProfile;
   let status: ReportingChainStatus = 'ok';
   let top = false;
@@ -58,7 +60,7 @@ export function getReportingChain(
       continue;
     }
 
-    const managerInAnotherWorkspace = profiles.some(
+    const managerInAnotherWorkspace = foreignManagerIdSet.has(managerId) || profiles.some(
       (profile) => profile.id === managerId && profile.workspaceId !== workspaceId,
     );
 

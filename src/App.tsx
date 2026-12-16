@@ -726,6 +726,7 @@ export const App: React.FC = () => {
           <TeamDirectoryView
             workspaceId={currentWorkspaceId}
             profiles={directoryProfiles}
+            foreignManagerIds={snapshot.foreignManagerIds}
             currentActorId={currentActor?.id}
             onRequestLeave={() => setActiveTab('leave-calendar')}
           />

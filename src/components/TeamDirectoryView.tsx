@@ -27,9 +27,12 @@ import { generateOrgChartSvg } from '../utils/orgChartSvg';
 import { getReportingChain } from '../utils/reportingChain';
 import './TeamDirectoryView.css';
 
+const EMPTY_FOREIGN_MANAGER_IDS: string[] = [];
+
 interface TeamDirectoryViewProps {
   workspaceId: string;
   profiles: TeamDirectoryProfile[];
+  foreignManagerIds?: string[];
   currentActorId?: string;
   onRequestLeave?: () => void;
 }
@@ -79,6 +82,7 @@ function defaultWeeklyHours(): WeeklyWorkingHour[] {
 export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({
   workspaceId,
   profiles,
+  foreignManagerIds = EMPTY_FOREIGN_MANAGER_IDS,
   currentActorId,
   onRequestLeave,
 }) => {
@@ -137,8 +141,10 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({
     selectedProfile && filteredProfiles.some((profile) => profile.id === selectedProfile.id),
   );
   const reportingChain = useMemo(
-    () => selectedProfile ? getReportingChain(profiles, workspaceId, selectedProfile.id) : null,
-    [profiles, workspaceId, selectedProfile?.id],
+    () => selectedProfile
+      ? getReportingChain(profiles, workspaceId, selectedProfile.id, foreignManagerIds)
+      : null,
+    [profiles, workspaceId, selectedProfile?.id, foreignManagerIds],
   );
 
   useEffect(() => {

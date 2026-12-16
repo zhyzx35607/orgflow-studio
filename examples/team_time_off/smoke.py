@@ -25,7 +25,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from orgflow_studio.team_time_off import (
+from orgflow_studio.team_time_off import (  # noqa: E402, RUF100 - add the repository root before importing the example package.
     DEMO_EMPLOYEE_ID,
     DEMO_MANAGER_ID,
     DEMO_WORKSPACE_ID,
@@ -95,7 +95,7 @@ async def capture_page(page: Any, artifacts_dir: Path | None, filename: str) -> 
 async def capture_failure(page: Any, artifacts_dir: Path | None, filename: str) -> None:
     try:
         await capture_page(page, artifacts_dir, filename)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - report a failed screenshot without masking the smoke failure.
         print(f"Could not capture the failed browser state: {exc}", file=sys.stderr)
 
 

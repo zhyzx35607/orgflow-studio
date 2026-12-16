@@ -46,9 +46,15 @@ function openProfileButton(name: string, role: string) {
   });
 }
 
-function renderAtProfile(profiles: TeamDirectoryProfile[], profileId: string) {
+function renderAtProfile(profiles: TeamDirectoryProfile[], profileId: string, foreignManagerIds?: string[]) {
   window.history.replaceState(null, '', `#directory/workspace-a/profile/${profileId}`);
-  return render(<TeamDirectoryView workspaceId="workspace-a" profiles={profiles} />);
+  return render(
+    <TeamDirectoryView
+      workspaceId="workspace-a"
+      profiles={profiles}
+      foreignManagerIds={foreignManagerIds}
+    />,
+  );
 }
 
 beforeEach(() => {
@@ -129,6 +135,16 @@ describe('TeamDirectoryView reporting chain', () => {
     const chart = screen.getByRole('region', { name: '组织关系图' });
     expect(within(chart).queryByText('组织顶层')).toBeNull();
     expect(screen.getByRole('region', { name: `${selected.name}的成员资料` })).toBeTruthy();
+  });
+
+  it('recognizes a foreign manager from snapshot metadata without exposing their profile', async () => {
+    const selected = makeProfile('selected', '林然', '工程师', 'foreign-manager');
+    renderAtProfile([selected], selected.id, ['foreign-manager']);
+
+    await waitFor(() => expect(chainNodeIds()).toEqual([selected.id]));
+    expect(within(reportingChainRegion()).getByRole('alert').textContent)
+      .toBe('汇报链在成员「林然」处中断，直属经理「foreign-manager」属于其他工作区。');
+    expect(screen.queryByRole('region', { name: '外部经理的成员资料' })).toBeNull();
   });
 
   it.each([
