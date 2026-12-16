@@ -1,0 +1,314 @@
+.task-due-calendar {
+  --task-calendar-border: #e2e8f0;
+  --task-calendar-ink: #172033;
+  --task-calendar-muted: #64748b;
+  color: var(--task-calendar-ink);
+  background: #fff;
+  border: 1px solid var(--task-calendar-border);
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
+}
+
+.task-due-calendar-header,
+.task-due-calendar-title,
+.task-due-calendar-controls,
+.task-due-calendar-navigation,
+.task-due-calendar-period,
+.task-due-calendar-legend {
+  display: flex;
+  align-items: center;
+}
+
+.task-due-calendar-header {
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.task-due-calendar-title {
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.task-due-calendar-title h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.task-due-calendar-title p {
+  margin: 0;
+  color: var(--task-calendar-muted);
+  font-size: 13px;
+}
+
+.task-due-calendar-controls {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.task-due-calendar-navigation,
+.task-due-calendar-period {
+  gap: 4px;
+}
+
+.task-due-calendar-navigation button,
+.task-due-calendar-period button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 10px;
+  color: #334155;
+  background: #fff;
+  border: 1px solid var(--task-calendar-border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.task-due-calendar-navigation button:hover,
+.task-due-calendar-period button:hover {
+  background: #f8fafc;
+}
+
+.task-due-calendar-navigation button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.task-due-calendar-period button[aria-pressed='true'] {
+  color: #1d4ed8;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  font-weight: 600;
+}
+
+.task-due-calendar button:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.32);
+  outline-offset: 2px;
+}
+
+.task-due-calendar-grid {
+  overflow: hidden;
+  border: 1px solid var(--task-calendar-border);
+  border-radius: 10px;
+}
+
+.task-due-calendar-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.task-due-calendar-row + .task-due-calendar-row {
+  border-top: 1px solid var(--task-calendar-border);
+}
+
+.task-due-calendar-weekdays {
+  min-height: 36px;
+  background: #f8fafc;
+}
+
+.task-due-calendar-weekday {
+  display: grid;
+  place-items: center;
+  color: var(--task-calendar-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.task-due-calendar-weekday + .task-due-calendar-weekday,
+.task-due-calendar-day + .task-due-calendar-day {
+  border-left: 1px solid var(--task-calendar-border);
+}
+
+.task-due-calendar-day {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 118px;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px;
+  background: #fff;
+}
+
+.task-due-calendar-day.is-outside-month {
+  background: #f8fafc;
+}
+
+.task-due-calendar-day.is-outside-month .task-due-calendar-day-number {
+  color: #94a3b8;
+}
+
+.task-due-calendar-day.is-today {
+  background: #f8fbff;
+  box-shadow: inset 0 0 0 1px #93c5fd;
+}
+
+.task-due-calendar-day-number {
+  align-self: flex-start;
+  color: #475569;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.task-due-calendar-day.is-today .task-due-calendar-day-number {
+  color: #1d4ed8;
+}
+
+.task-due-calendar-today-label {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  color: #2563eb;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.task-due-calendar-events {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.task-calendar-event {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 7px;
+  overflow: hidden;
+  color: #334155;
+  background: #f1f5f9;
+  border: 0;
+  border-left: 3px solid #64748b;
+  border-radius: 5px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.task-calendar-event:hover {
+  filter: brightness(0.97);
+}
+
+.task-calendar-event-title {
+  width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-calendar-event-status {
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+.task-calendar-event-overdue {
+  color: #991b1b;
+  background: #fef2f2;
+  border-left-color: #dc2626;
+}
+
+.task-calendar-event-upcoming {
+  color: #92400e;
+  background: #fffbeb;
+  border-left-color: #f59e0b;
+}
+
+.task-calendar-event-completed {
+  color: #166534;
+  background: #f0fdf4;
+  border-left-color: #22c55e;
+}
+
+.task-due-calendar-message,
+.task-due-calendar-error {
+  margin: 12px 0;
+  font-size: 13px;
+}
+
+.task-due-calendar-message {
+  color: var(--task-calendar-muted);
+}
+
+.task-due-calendar-error {
+  color: #b91c1c;
+}
+
+.task-due-calendar-legend {
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 14px;
+  color: var(--task-calendar-muted);
+  font-size: 12px;
+}
+
+.task-due-calendar-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-due-calendar-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+
+.task-calendar-legend-overdue {
+  background: #dc2626;
+}
+
+.task-calendar-legend-upcoming {
+  background: #f59e0b;
+}
+
+.task-calendar-legend-completed {
+  background: #22c55e;
+}
+
+.task-calendar-legend-open {
+  background: #64748b;
+}
+
+@media (max-width: 760px) {
+  .task-due-calendar {
+    padding: 14px;
+  }
+
+  .task-due-calendar-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .task-due-calendar-controls {
+    justify-content: flex-start;
+  }
+
+  .task-due-calendar-grid {
+    overflow-x: auto;
+  }
+
+  .task-due-calendar-row {
+    min-width: 700px;
+  }
+
+  .task-due-calendar-day {
+    min-height: 105px;
+    padding: 7px;
+  }
+}
