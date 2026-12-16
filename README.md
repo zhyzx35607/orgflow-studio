@@ -302,18 +302,18 @@ ORGFLOW_DB_PATH="$TMPDIR/time-off-demo.sqlite3" uvicorn app.main:app --app-dir b
 3. 切换为主管周牧野，在「经理收件箱」查看申请及同团队已批准的重叠休假预览；预览列出重叠日期和时段供审批参考，不会自动批准或拒绝。填写必填的「给员工的决定说明」，再点击「批准」或「拒绝」。
 4. 切回许星河，刷新浏览器，重新打开「休假与团队日历」→「我的申请」，确认决定状态及「经理说明」已保存。
 
-冲突预览的本地浏览器烟测会自行启动临时 FastAPI、Vite 和 SQLite，不需要 Docker 或外部服务。需要 Python 3、Node.js/npm、后端依赖及 Playwright；脚本要求 Chromium 缓存位于仓库内的 `.tmp/playwright-browsers`，已安装在其他位置时可复制到该目录复用：
+冲突预览的本地浏览器烟测会自行启动临时 FastAPI、Vite 和 SQLite，不需要 Docker 或外部服务。需要 Python 3、Node.js/npm、后端依赖、Playwright Python 依赖，以及本机已有的 Chromium 缓存。在仓库根目录、已启用的 Python 环境中安装项目依赖；保留已设置的 `PLAYWRIGHT_BROWSERS_PATH`，或将它指向现有的浏览器缓存（例如 `$HOME/.cache/ms-playwright`），无需安装或下载浏览器：
 
 ```bash
 python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
 npm ci
 export TMPDIR="${TMPDIR:-$PWD/.tmp}"
 mkdir -p "$TMPDIR"
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m playwright install chromium
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python examples/team_time_off/smoke.py
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+python scripts/smoke_timeoff_calendar_conflicts.py
 ```
 
-冒烟会启动隔离的临时数据库及前后端，覆盖员工提交、主管查看同团队重叠休假并审批，以及先停止再重新启动 API 与 Vite 后，由全新 Chromium 会话重新打开申请并确认批准状态和经理说明；之后再验证拒绝、取消、日历、导出和重启持久化。截图、逐阶段回放断言 JSON 与服务日志保存在 `$TMPDIR/time-off-browser-recovery/`，可用 `TIME_OFF_SMOKE_ARTIFACT_DIR` 指定其他证据目录。浏览器控制台错误、页面异常或 HTTP 5xx 均会使检查失败。已提交回放样例与证据说明见 `docs/reviews/time-off-browser-recovery/README.md`。休假日历和可用情况也可查看及导出。
+冒烟会启动隔离的临时数据库及前后端，覆盖员工提交、主管查看同团队重叠休假并审批，以及先停止再重新启动 API 与 Vite 后，由全新 Chromium 会话重新打开申请并确认批准状态和经理说明；之后再验证拒绝、取消、日历、导出和重启持久化。截图、逐阶段回放断言 JSON 与服务日志默认保存在 `$TMPDIR/time-off-browser-recovery/`，可用 `TIME_OFF_SMOKE_ARTIFACT_DIR` 指定其他证据目录。浏览器控制台错误、页面异常或 HTTP 5xx 均会使检查失败。休假日历和可用情况也可查看及导出。
 
 工作区目录搜索和组织关系导航可通过下列真实浏览器流程检查：
 

@@ -225,12 +225,14 @@ interface ConflictPreviewPanelProps {
   preview: LeaveConflictPreview;
   memberById: Map<string, WorkspaceMember>;
   personalHeading?: string;
+  personalEmptyMessage?: string;
 }
 
 const ConflictPreviewPanel: React.FC<ConflictPreviewPanelProps> = ({
   preview,
   memberById,
   personalHeading = '你已有的待审批或已批准重叠休假',
+  personalEmptyMessage = '所选日期内没有你自己的待审批或已批准重叠休假。',
 }) => {
   const renderLeaveOverlaps = (overlaps: LeaveDateOverlap[], emptyMessage: string) => (
     overlaps.length === 0 ? (
@@ -256,7 +258,7 @@ const ConflictPreviewPanel: React.FC<ConflictPreviewPanelProps> = ({
       <p className="leave-conflict-preview-note">以下仅供协调参考，不影响提交或审批。</p>
       <section className="leave-overlap-preview" aria-label="Personal overlapping absences">
         <strong>{personalHeading}</strong>
-        {renderLeaveOverlaps(preview.personalOverlaps, '所选日期内没有你自己的待审批或已批准重叠休假。')}
+        {renderLeaveOverlaps(preview.personalOverlaps, personalEmptyMessage)}
       </section>
       <section className="leave-overlap-preview" aria-label="Approved overlapping absences">
         <strong>同团队已批准的重叠休假</strong>
@@ -849,6 +851,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                       preview={preview}
                       memberById={memberById}
                       personalHeading="申请人已有的待审批或已批准重叠休假"
+                      personalEmptyMessage="申请人在所选日期内没有待审批或已批准的重叠休假。"
                     />
                     <label className="leave-decision-field">
                       <span>给员工的决定说明 <small>（必填）</small></span>

@@ -168,6 +168,73 @@ it('previews half-day conflicts in the request form without blocking submission'
   }));
 });
 
+it('shows the employee their own pending and approved overlapping leave', () => {
+  const requests = [
+    makeRequest({
+      id: 'leave_own_pending', employeeId: employee.id, employeeName: employee.name,
+      departmentId: employee.departmentId, startDate: '2027-03-10', endDate: '2027-03-10', status: 'pending',
+    }),
+    makeRequest({
+      id: 'leave_own_approved', employeeId: employee.id, employeeName: employee.name,
+      departmentId: employee.departmentId, startDate: '2027-03-12', endDate: '2027-03-12', status: 'approved',
+    }),
+  ];
+
+  render(
+    <LeaveCalendarView workspaceId="ws_team" members={[employee, manager]} departments={departments}
+      currentActor={employee} requests={requests} managers={[manager.id]}
+      onSubmit={vi.fn().mockResolvedValue(undefined)} onDecide={vi.fn().mockResolvedValue(undefined)} />,
+  );
+  fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2027-03-10' } });
+  fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2027-03-12' } });
+
+  const personalPreview = screen.getByLabelText('Personal overlapping absences');
+  expect(personalPreview.textContent).toContain('Alex Chen');
+  expect(personalPreview.textContent).toContain('2027年3月10日');
+  expect(personalPreview.textContent).toContain('2027年3月12日');
+  expect(personalPreview.textContent).not.toContain('没有你自己的待审批或已批准重叠休假');
+});
+
+it('previews clipped holiday dates and explains when there is no holiday overlap', () => {
+  render(
+    <LeaveCalendarView workspaceId="ws_team" members={[employee, manager]} departments={departments}
+      currentActor={employee} requests={[]} managers={[manager.id]}
+      onSubmit={vi.fn().mockResolvedValue(undefined)} onDecide={vi.fn().mockResolvedValue(undefined)} />,
+  );
+  fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-12-31' } });
+  fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2027-01-02' } });
+
+  const holidayPreview = screen.getByLabelText('Public holiday overlaps');
+  expect(holidayPreview.textContent).toContain('元旦');
+  expect(holidayPreview.textContent).toContain('2027年1月1日 至 2027年1月2日');
+  expect(holidayPreview.textContent).toContain('仅覆盖 2026–2027 年');
+
+  fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2027-03-10' } });
+  fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2027-03-12' } });
+  expect(holidayPreview.textContent).toContain('所选日期内没有覆盖到节假日参考日期。');
+});
+
+it('clips employee-form approved overlap to inclusive cross-month request dates', () => {
+  const requests = [makeRequest({
+    id: 'leave_cross_month', employeeId: colleague.id, employeeName: colleague.name,
+    departmentId: colleague.departmentId, startDate: '2027-01-29', endDate: '2027-02-05', status: 'approved',
+  })];
+
+  render(
+    <LeaveCalendarView workspaceId="ws_team" members={[employee, colleague, manager]} departments={departments}
+      currentActor={employee} requests={requests} managers={[manager.id]}
+      onSubmit={vi.fn().mockResolvedValue(undefined)} onDecide={vi.fn().mockResolvedValue(undefined)} />,
+  );
+  fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2027-01-31' } });
+  fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2027-02-02' } });
+
+  const teamPreview = screen.getByLabelText('Approved overlapping absences');
+  expect(teamPreview.textContent).toContain('Sam Rivera');
+  expect(teamPreview.textContent).toContain('2027年1月31日 至 2027年2月2日');
+  expect(teamPreview.textContent).not.toContain('2027年1月29日');
+  expect(teamPreview.textContent).not.toContain('2027年2月5日');
+});
+
 it('submits a request, records a manager decision, shows the employee note, and exports inclusive approved dates', async () => {
   const startDate = today();
   const endDate = nextDay(startDate);

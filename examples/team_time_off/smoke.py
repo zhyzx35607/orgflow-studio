@@ -69,11 +69,10 @@ def next_month_day(day: int) -> date:
 
 
 def browser_cache_path() -> Path:
+    configured_path = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
     browser_path = Path(
-        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
+        configured_path if configured_path else ROOT / ".tmp" / "playwright-browsers"
     ).expanduser().resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
     if not browser_path.is_dir():
         raise RuntimeError(f"Playwright browser cache does not exist: {browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
@@ -204,6 +203,12 @@ async def run_browser_flow(
             await employee_page.get_by_label("End date").fill(end_date.isoformat())
             await employee_page.get_by_label("Leave duration").select_option("am")
             await employee_page.get_by_label("Note").fill("Smoke half-day request.")
+            employee_overlap_preview = employee_page.get_by_label("Approved overlapping absences")
+            await employee_overlap_preview.get_by_text("同团队已批准的重叠休假", exact=True).wait_for()
+            await employee_overlap_preview.get_by_text("周牧野", exact=True).wait_for()
+            await employee_page.get_by_text("以下仅供协调参考，不影响提交或审批。", exact=True).wait_for()
+            if await employee_overlap_preview.count() != 1:
+                raise RuntimeError("The employee request form did not show exactly one approved-overlap preview")
             async with employee_page.expect_response(
                 lambda response: response.url.endswith(f"{workspace_path}/leave-requests")
                 and response.request.method == "POST"
@@ -227,6 +232,8 @@ async def run_browser_flow(
                 "result": "passed",
                 "requestId": request["id"],
                 "requestStatus": request["status"],
+                "overlapPreview": "周牧野 / 同团队已批准的重叠休假",
+                "previewDoesNotBlockSubmission": True,
                 "screenshot": "employee-submission.png",
             }
 
