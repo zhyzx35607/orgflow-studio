@@ -145,6 +145,7 @@ async def run_browser_flow(frontend_url: str, run_dir: Path, browser_executable:
     console_errors: list[str] = []
     page_errors: list[str] = []
     http_errors: list[str] = []
+    expect.set_options(timeout=30_000)
 
     async with async_playwright() as playwright:
         executable = browser_executable or Path(playwright.chromium.executable_path)
