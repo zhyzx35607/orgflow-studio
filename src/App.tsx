@@ -26,7 +26,7 @@ import { TeamDirectoryView } from './components/TeamDirectoryView';
 import { TimeEntriesView } from './components/TimeEntriesView';
 import { ProjectTimelineView } from './components/ProjectTimelineView';
 import { AssigneeWorkloadView } from './components/AssigneeWorkloadView';
-import { WeeklyWorkloadView } from './components/WeeklyWorkloadView';
+import { WeeklyWorkloadView, WorkloadAssignmentFilter } from './components/WeeklyWorkloadView';
 import { PersonalAgendaView } from './components/PersonalAgendaView';
 import { createTeamDirectoryProfiles } from './data/teamDirectory';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
@@ -88,6 +88,7 @@ export const App: React.FC = () => {
   const [workloadRefreshVersion, setWorkloadRefreshVersion] = useState(0);
   const [selectedWorkloadProjectId, setSelectedWorkloadProjectId] = useState('all');
   const [selectedWorkloadMemberId, setSelectedWorkloadMemberId] = useState('all');
+  const [workloadAssignmentFilter, setWorkloadAssignmentFilter] = useState<WorkloadAssignmentFilter>('all');
   const [selectedWorkloadWeekDate, setSelectedWorkloadWeekDate] = useState(() => localDateString(new Date()));
   const [activeActorId, setActiveActorId] = useState<string>(() =>
     window.localStorage.getItem(ACTIVE_ACTOR_KEY) ?? 'mem_lin',
@@ -154,6 +155,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     setSelectedWorkloadProjectId('all');
     setSelectedWorkloadMemberId('all');
+    setWorkloadAssignmentFilter('all');
   }, [currentWorkspaceId]);
 
   useEffect(() => {
@@ -651,7 +653,7 @@ export const App: React.FC = () => {
             selectedProjectId={selectedWorkloadProjectId}
             onSelectProject={setSelectedWorkloadProjectId}
             selectedMemberId={selectedWorkloadMemberId}
-            onSelectMember={setSelectedWorkloadMemberId}
+            onSelectMember={(memberId) => setSelectedWorkloadMemberId(memberId || 'all')}
             loading={workloadLoading}
             error={workloadError}
             onRefresh={() => setWorkloadRefreshVersion((version) => version + 1)}
@@ -669,6 +671,8 @@ export const App: React.FC = () => {
             onChangeAnchorDate={setSelectedWorkloadWeekDate}
             selectedProjectId={selectedWorkloadProjectId}
             onSelectProject={setSelectedWorkloadProjectId}
+            assignmentFilter={workloadAssignmentFilter}
+            onSelectAssignmentFilter={setWorkloadAssignmentFilter}
             selectedMemberId={selectedWorkloadMemberId}
             onSelectMember={setSelectedWorkloadMemberId}
             loading={workloadLoading}

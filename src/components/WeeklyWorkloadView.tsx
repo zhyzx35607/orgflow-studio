@@ -4,6 +4,8 @@ import { ProjectTask, WorkspaceMember } from '../types/domain';
 import { buildWeeklyWorkloads, getWeekRange, WeekRange } from './weeklyWorkload';
 import './WeeklyWorkloadView.css';
 
+export type WorkloadAssignmentFilter = 'all' | 'assigned' | 'unassigned';
+
 interface WeeklyWorkloadViewProps {
   members: WorkspaceMember[];
   tasks: ProjectTask[];
@@ -11,6 +13,8 @@ interface WeeklyWorkloadViewProps {
   onChangeAnchorDate(date: string): void;
   selectedProjectId: string;
   onSelectProject(id: string): void;
+  assignmentFilter: WorkloadAssignmentFilter;
+  onSelectAssignmentFilter(filter: WorkloadAssignmentFilter): void;
   selectedMemberId: string;
   onSelectMember(id: string): void;
   loading: boolean;
@@ -62,6 +66,8 @@ export const WeeklyWorkloadView: React.FC<WeeklyWorkloadViewProps> = ({
   onChangeAnchorDate,
   selectedProjectId,
   onSelectProject,
+  assignmentFilter,
+  onSelectAssignmentFilter,
   selectedMemberId,
   onSelectMember,
   loading,
@@ -124,11 +130,33 @@ export const WeeklyWorkloadView: React.FC<WeeklyWorkloadViewProps> = ({
             </select>
           </label>
           <label>
+            按分配状态筛选
+            <select
+              aria-label="按分配状态筛选"
+              data-testid="weekly-workload-assignment-filter"
+              value={assignmentFilter}
+              onChange={(event) => onSelectAssignmentFilter(event.target.value as WorkloadAssignmentFilter)}
+            >
+              <option value="all">全部</option>
+              <option value="assigned">已分配</option>
+              <option value="unassigned">未分配</option>
+            </select>
+          </label>
+          <label>
             按成员筛选
-            <select aria-label="按成员筛选" value={selectedMemberId} onChange={(event) => onSelectMember(event.target.value)}>
+            <select
+              aria-label="按成员筛选"
+              aria-describedby={assignmentFilter === 'unassigned' ? 'weekly-workload-member-filter-help' : undefined}
+              value={selectedMemberId}
+              onChange={(event) => onSelectMember(event.target.value)}
+              disabled={assignmentFilter === 'unassigned'}
+            >
               <option value="all">全部成员</option>
               {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
             </select>
+            {assignmentFilter === 'unassigned' && (
+              <small id="weekly-workload-member-filter-help" className="muted">未分配任务没有负责人，成员筛选已停用。</small>
+            )}
           </label>
           <button type="button" className="weekly-workload-refresh" onClick={onRefresh} disabled={loading} aria-label="刷新成员周负载">
             <RefreshCw size={15} />{loading ? '正在刷新…' : '刷新'}
@@ -160,7 +188,7 @@ export const WeeklyWorkloadView: React.FC<WeeklyWorkloadViewProps> = ({
         <div className="weekly-workload-empty panel" role="status">正在加载项目任务…</div>
       ) : (
         <>
-          {visibleWorkloads.length === 0 ? (
+          {assignmentFilter !== 'unassigned' && (visibleWorkloads.length === 0 ? (
             <div className="weekly-workload-empty panel" role="status">
               {members.length === 0 ? '当前工作区暂无成员。' : '未找到所选成员。'}
             </div>
@@ -198,23 +226,25 @@ export const WeeklyWorkloadView: React.FC<WeeklyWorkloadViewProps> = ({
                 </article>
               ))}
             </div>
-          )}
+          ))}
 
-          <section className="panel weekly-workload-unassigned" aria-label="未分配任务" data-testid="weekly-workload-unassigned">
-            <header>
-              <div>
-                <h3>未分配任务</h3>
-                <p className="muted">所选项目中的全部未完成未分配任务：{summary.unassignedTasks.length} 项</p>
-              </div>
-            </header>
-            {summary.unassignedTasks.length > 0 ? (
-              <ul className="weekly-workload-task-list" aria-label="未分配的未完成任务">
-                {summary.unassignedTasks.map((task) => renderTask(task))}
-              </ul>
-            ) : (
-              <p className="weekly-workload-empty-tasks">当前范围内没有未分配任务。</p>
-            )}
-          </section>
+          {assignmentFilter !== 'assigned' && (
+            <section className="panel weekly-workload-unassigned" aria-label="未分配任务" data-testid="weekly-workload-unassigned">
+              <header>
+                <div>
+                  <h3>未分配任务</h3>
+                  <p className="muted">所选项目中的未完成未分配任务：{summary.unassignedTasks.length} 项</p>
+                </div>
+              </header>
+              {summary.unassignedTasks.length > 0 ? (
+                <ul className="weekly-workload-task-list" aria-label="未分配的未完成任务">
+                  {summary.unassignedTasks.map((task) => renderTask(task))}
+                </ul>
+              ) : (
+                <p className="weekly-workload-empty-tasks">当前范围内没有未分配任务。</p>
+              )}
+            </section>
+          )}
         </>
       )}
     </section>
