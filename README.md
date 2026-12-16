@@ -302,16 +302,21 @@ ORGFLOW_DB_PATH="$TMPDIR/time-off-demo.sqlite3" uvicorn app.main:app --app-dir b
 3. 切换为主管周牧野，在「经理收件箱」查看申请，填写必填的「给员工的决定说明」，再点击「批准」。
 4. 切回许星河，刷新浏览器，重新打开「休假与团队日历」→「我的申请」，确认状态为「已批准」，且「经理说明」与主管填写的内容一致。
 
-在已启用的 Python 环境中安装浏览器依赖后，可从仓库根目录运行完整冒烟。脚本要求 Chromium 缓存位于仓库内的 `.tmp/playwright-browsers`；已有缓存位于其他目录时，可将其复制到此目录复用，无需重复下载：
+在已启用的 Python 环境中安装浏览器依赖后，可从仓库根目录运行完整真实浏览器冒烟。脚本会启动隔离的临时 SQLite 数据库、FastAPI 和 Vite，并在 Chromium 中实际操作员工与主管页面。Chromium 可复用 `PLAYWRIGHT_BROWSERS_PATH` 指定的已有缓存，无需复制；若未设置，默认使用仓库内的 `.tmp/playwright-browsers`。全新环境可将浏览器安装在 `$TMPDIR` 下：
 
 ```bash
 export TMPDIR="${TMPDIR:-$PWD/.tmp}"
 mkdir -p "$TMPDIR"
-python -m pip install -r examples/team_time_off/requirements.txt
-PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python examples/team_time_off/smoke.py
+python3 -m venv "$TMPDIR/venv"
+source "$TMPDIR/venv/bin/activate"
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+npm ci
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$TMPDIR/playwright-browsers}"
+python -m playwright install chromium
+python scripts/smoke_timeoff_ci_recovery.py
 ```
 
-冒烟会启动隔离的临时数据库及前后端，覆盖员工提交、经理查看重叠休假并审批、员工刷新页面后核对批准状态，以及拒绝、取消、日历、导出和重启持久化断言。截图、浏览器诊断 JSON 与服务日志保存在 `$TMPDIR/time-off-browser-recovery/`，可用 `TIME_OFF_SMOKE_ARTIFACT_DIR` 指定其他证据目录。浏览器控制台错误、页面异常或 HTTP 5xx 均会使检查失败。休假日历和可用情况也可查看及导出。
+若机器已有 Chromium 缓存（例如 `$HOME/.cache/ms-playwright`），直接将 `PLAYWRIGHT_BROWSERS_PATH` 设为该目录并跳过浏览器安装命令。若 Python Playwright 版本与缓存中的 Chromium 版本不匹配，可额外设置 `PLAYWRIGHT_EXECUTABLE_PATH`，指向缓存中已有的 `chrome` 可执行文件。烟测覆盖员工提交、主管审批、员工刷新确认结果，然后停止并重启 FastAPI 与 Vite，由全新 Chromium 会话重新打开申请并确认决定说明，最后再验证拒绝、取消、日历、导出和重启后的 SQLite 持久化。截图、浏览器诊断、逐阶段回放断言 JSON 及服务日志保存在 `$TMPDIR/time-off-browser-recovery/`，可用 `TIME_OFF_SMOKE_ARTIFACT_DIR` 指定其他证据目录。浏览器控制台错误、页面异常或 HTTP 5xx 均会使检查失败；任一流程失败都会以非零状态退出。CI 使用同一恢复入口；原有 `python examples/team_time_off/smoke.py` 命令仍可直接运行。故障运行及根因分类见[请假浏览器流程故障记录](docs/reviews/time-off-browser-recovery.md)。
 
 工作区目录搜索和组织关系导航可通过下列真实浏览器流程检查：
 
@@ -349,11 +354,11 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_timeoff_ci_recovery.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
-python examples/team_time_off/smoke.py
+python scripts/smoke_timeoff_ci_recovery.py
 python -m orgflow_studio.team_directory.smoke
 python scripts/smoke-meeting-finder.py
 python -m orgflow_studio.time_entries.smoke
@@ -366,7 +371,7 @@ python scripts/smoke_project_checklist_templates.py
 python -m orgflow_studio.personal_agenda.smoke
 ```
 
-浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境可放在 `$TMPDIR/venv`，浏览器缓存可放在工作区 `.tmp/playwright-browsers`。任务评论与附件流程使用临时数据库和本地前端服务。会议行动项的 CI 冒烟会重启 FastAPI 后再次验证持久化。
+浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境和新安装的浏览器缓存可放在 `$TMPDIR`，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 复用已有 Chromium 缓存。请假浏览器冒烟使用临时数据库和本地前后端服务，并在重启后验证申请状态与 SQLite 持久化。
 
 ## 项目结构
 
