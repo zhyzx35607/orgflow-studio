@@ -79,6 +79,27 @@ def _safe_csv_text(value: str) -> str:
     return value
 
 
+def _team_leave_calendar_record(request: dict[str, Any]) -> dict[str, Any]:
+    visible_fields = (
+        "id",
+        "workspaceId",
+        "employeeId",
+        "employeeName",
+        "departmentId",
+        "dayPart",
+        "startDate",
+        "endDate",
+        "inclusiveDays",
+        "durationDays",
+        "status",
+        "createdAt",
+        "updatedAt",
+        "overlapStartDate",
+        "overlapEndDate",
+    )
+    return {field: request[field] for field in visible_fields if field in request}
+
+
 class SubmitTicketPayload(BaseModel):
     formSchemaId: str
     workflowId: str
@@ -2362,6 +2383,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 "SELECT payload_json FROM leave_requests WHERE workspace_id = ? AND employee_id = ? ORDER BY created_at DESC",
                 (ws_id, employee_id),
             ).fetchall()
+            return [json.loads(row["payload_json"]) for row in rows]
         elif manager_id:
             verify_permission(manager_id, ws_id, "ticket:approve", db)
             manager = get_member_in_workspace(manager_id, ws_id, db)
@@ -2417,7 +2439,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 "SELECT payload_json FROM leave_requests WHERE workspace_id = ? AND json_extract(payload_json, '$.status') = 'approved' ORDER BY created_at DESC",
                 (ws_id,),
             ).fetchall()
-        return [json.loads(row["payload_json"]) for row in rows]
+        return [_team_leave_calendar_record(json.loads(row["payload_json"])) for row in rows]
 
     def approved_leave_requests_for_range(
         ws_id: str,
@@ -2450,7 +2472,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
         db: sqlite3.Connection = Depends(get_conn),
     ) -> list[dict[str, Any]]:
         ensure_workspace(ws_id, db)
-        return approved_leave_requests_for_range(ws_id, start_date, end_date, db)
+        return [
+            _team_leave_calendar_record(request)
+            for request in approved_leave_requests_for_range(ws_id, start_date, end_date, db)
+        ]
 
     @app.get("/api/workspaces/{ws_id}/leave-availability.ics")
     def export_leave_availability_ics(

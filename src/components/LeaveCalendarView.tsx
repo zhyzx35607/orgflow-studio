@@ -57,6 +57,10 @@ const isoToday = () => {
 };
 
 const monthStart = (date: Date) => new Date(date.getFullYear(), date.getMonth(), 1, 12);
+const monthForDate = (isoDate: string) => {
+  const [year, month] = isoDate.split('-').map(Number);
+  return new Date(year, month - 1, 1, 12);
+};
 const dateKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
@@ -141,6 +145,9 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
   const [notice, setNotice] = useState('');
   const [visibleMonth, setVisibleMonth] = useState(() => monthStart(new Date()));
   const [calendarDepartmentId, setCalendarDepartmentId] = useState('all');
+  const [calendarStartDate, setCalendarStartDate] = useState('');
+  const [calendarEndDate, setCalendarEndDate] = useState('');
+  const [selectedCalendarRequest, setSelectedCalendarRequest] = useState<LeaveRequest | null>(null);
 
   const isManager = managers.includes(currentActor.id);
   const workspaceMembers = useMemo(
@@ -202,12 +209,14 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
         date,
         inMonth: date.getMonth() === firstDay.getMonth(),
         requests: approvedRequests.filter((request) => request.startDate <= key && request.endDate >= key &&
+          (!calendarStartDate || key >= calendarStartDate) && (!calendarEndDate || key <= calendarEndDate) &&
           (calendarDepartmentId === 'all' || request.departmentId === calendarDepartmentId)),
         pending: calendarPendingRequests.filter((request) => request.startDate <= key && request.endDate >= key &&
+          (!calendarStartDate || key >= calendarStartDate) && (!calendarEndDate || key <= calendarEndDate) &&
           (calendarDepartmentId === 'all' || request.departmentId === calendarDepartmentId)),
       };
     });
-  }, [approvedRequests, calendarPendingRequests, calendarDepartmentId, visibleMonth]);
+  }, [approvedRequests, calendarPendingRequests, calendarDepartmentId, calendarEndDate, calendarStartDate, visibleMonth]);
 
   useEffect(() => {
     if (tab !== 'availability') return undefined;
@@ -293,6 +302,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
 
   const changeTab = (nextTab: ViewTab) => {
     setTab(nextTab);
+    setSelectedCalendarRequest(null);
     setError('');
     setNotice('');
   };
@@ -720,25 +730,73 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
               <h3 id="leave-calendar-heading">团队日历</h3>
               <span className="muted">已批准休假与待审批申请会分别标记；待审批申请不计入可用人数。</span>
             </div>
-            <label className="leave-calendar-filter">
-              <span>团队</span>
-              <select
-                aria-label="Filter team calendar"
-                value={calendarDepartmentId}
-                onChange={(event) => setCalendarDepartmentId(event.target.value)}
-              >
-                <option value="all">所有团队</option>
-                {workspaceDepartments.map((department) => (
-                  <option value={department.id} key={department.id}>{department.name}</option>
-                ))}
-              </select>
-            </label>
+            <div className="leave-calendar-filters">
+              <label className="leave-calendar-filter">
+                <span>团队</span>
+                <select
+                  aria-label="Filter team calendar"
+                  value={calendarDepartmentId}
+                  onChange={(event) => setCalendarDepartmentId(event.target.value)}
+                >
+                  <option value="all">所有团队</option>
+                  {workspaceDepartments.map((department) => (
+                    <option value={department.id} key={department.id}>{department.name}</option>
+                  ))}
+                </select>
+              </label>
+              <fieldset className="leave-calendar-date-filter">
+                <legend>日期范围（可选）</legend>
+                <label>
+                  <span>从</span>
+                  <input
+                    aria-label="日历开始日期"
+                    type="date"
+                    value={calendarStartDate}
+                    onChange={(event) => {
+                      const nextStartDate = event.target.value;
+                      setCalendarStartDate(nextStartDate);
+                      const focusDate = nextStartDate || calendarEndDate;
+                      if (focusDate) setVisibleMonth(monthForDate(focusDate));
+                    }}
+                  />
+                </label>
+                <label>
+                  <span>至</span>
+                  <input
+                    aria-label="日历结束日期"
+                    type="date"
+                    value={calendarEndDate}
+                    onChange={(event) => {
+                      const nextEndDate = event.target.value;
+                      setCalendarEndDate(nextEndDate);
+                      const focusDate = nextEndDate || calendarStartDate;
+                      if (focusDate) setVisibleMonth(monthForDate(focusDate));
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="leave-calendar-clear-filter"
+                  aria-label="清除日期范围"
+                  disabled={!calendarStartDate && !calendarEndDate}
+                  onClick={() => {
+                    setCalendarStartDate('');
+                    setCalendarEndDate('');
+                  }}
+                >
+                  清除
+                </button>
+              </fieldset>
+            </div>
             <div className="leave-month-controls">
               <button type="button" className="leave-calendar-arrow" aria-label="上个月" onClick={() => setVisibleMonth((date) => new Date(date.getFullYear(), date.getMonth() - 1, 1, 12))}><ChevronLeft size={17} /></button>
               <strong>{new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long' }).format(visibleMonth)}</strong>
               <button type="button" className="leave-calendar-arrow" aria-label="下个月" onClick={() => setVisibleMonth((date) => new Date(date.getFullYear(), date.getMonth() + 1, 1, 12))}><ChevronRight size={17} /></button>
             </div>
           </div>
+          {calendarStartDate && calendarEndDate && calendarEndDate < calendarStartDate && (
+            <p className="leave-calendar-range-error" role="status">结束日期不能早于开始日期，日历暂不显示休假事件。</p>
+          )}
           <div className="leave-calendar-grid" role="grid" aria-labelledby="leave-calendar-heading">
             {['日', '一', '二', '三', '四', '五', '六'].map((label) => <div className="leave-weekday" role="columnheader" key={label}>{label}</div>)}
             {calendarDays.map((day) => {
@@ -749,12 +807,23 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
               return (
                 <div className={`leave-calendar-day ${day.inMonth ? '' : 'outside-month'} ${day.key === isoToday() ? 'today' : ''}`} role="gridcell" key={day.key} aria-label={`${formatDate(day.key)}，${day.requests.length} 条已批准休假，${day.pending.length} 条待审批申请`}>
                   <span className="leave-day-number">{day.date.getDate()}</span>
-                  {events.slice(0, 2).map(({ request, status }) => (
-                    <span className={`leave-calendar-event ${status === 'pending' ? 'leave-calendar-event-pending' : ''}`} key={`${status}:${request.id}`} title={`${request.employeeName || memberById.get(request.employeeId)?.name || '团队成员'} · ${request.startDate} 至 ${request.endDate}`}>
-                      {request.employeeName || memberById.get(request.employeeId)?.name || '团队成员'} · {statusText[status]} · {request.dayPart === 'am' ? '上午半天' : request.dayPart === 'pm' ? '下午半天' : '全天'}
-                    </span>
-                  ))}
-                  {events.length > 2 && <span className="leave-calendar-more">+{events.length - 2} 更多</span>}
+                  {events.map(({ request, status }) => {
+                    const employeeName = request.employeeName || memberById.get(request.employeeId)?.name || '团队成员';
+                    const requestTitle = `${employeeName} · ${request.startDate} 至 ${request.endDate}`;
+                    return (
+                      <button
+                        type="button"
+                        className={`leave-calendar-event ${status === 'pending' ? 'leave-calendar-event-pending' : ''}`}
+                        key={`${status}:${request.id}`}
+                        title={requestTitle}
+                        aria-label={`打开休假记录：${employeeName}，${statusText[status]}，${request.startDate} 至 ${request.endDate}`}
+                        onClick={() => setSelectedCalendarRequest(request)}
+                      >
+                        <span className="leave-calendar-event-person">{employeeName} · {statusText[status]}</span>
+                        <span className="leave-calendar-event-date">{request.startDate} 至 {request.endDate}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               );
             })}
@@ -765,6 +834,36 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
             <span className="muted">· 当前团队已批准 {approvedRequests.filter((request) => calendarDepartmentId === 'all' || request.departmentId === calendarDepartmentId).length} 条</span>
           </div>
         </section>
+      )}
+
+      {tab === 'calendar' && selectedCalendarRequest && (
+        <div className="leave-record-backdrop" onClick={(event) => {
+          if (event.target === event.currentTarget) setSelectedCalendarRequest(null);
+        }}>
+          <section className="leave-record-dialog" role="dialog" aria-modal="true" aria-labelledby="leave-record-heading">
+            <header className="leave-record-header">
+              <div>
+                <p className="leave-eyebrow">休假记录</p>
+                <h3 id="leave-record-heading">{selectedCalendarRequest.employeeName || memberById.get(selectedCalendarRequest.employeeId)?.name || '团队成员'}</h3>
+              </div>
+              <button type="button" className="leave-calendar-arrow" aria-label="关闭休假记录" onClick={() => setSelectedCalendarRequest(null)}>
+                <X size={17} />
+              </button>
+            </header>
+            <dl className="leave-record-details">
+              <div><dt>申请编号</dt><dd>{selectedCalendarRequest.id}</dd></div>
+              <div><dt>所属团队</dt><dd>{departmentById.get(selectedCalendarRequest.departmentId) ?? '未设置'}</dd></div>
+              <div><dt>休假日期</dt><dd>{formatDate(selectedCalendarRequest.startDate)} 至 {formatDate(selectedCalendarRequest.endDate)}</dd></div>
+              <div><dt>休假时段</dt><dd>{dayPartText(selectedCalendarRequest.dayPart)}</dd></div>
+              <div>
+                <dt>审批状态</dt>
+                <dd><span className={`leave-status leave-status-${selectedCalendarRequest.status}`}>{statusText[selectedCalendarRequest.status]}</span></dd>
+              </div>
+              {selectedCalendarRequest.note && <div><dt>申请备注</dt><dd>{selectedCalendarRequest.note}</dd></div>}
+              {selectedCalendarRequest.decisionNote && <div><dt>审批说明</dt><dd>{selectedCalendarRequest.decisionNote}</dd></div>}
+            </dl>
+          </section>
+        </div>
       )}
 
       {tab === 'availability' && (
