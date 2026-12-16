@@ -121,7 +121,16 @@ jobs:
       - name: Exercise team absence calendar in Chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
-        run: python scripts/smoke_team_absence_calendar.py
+        run: |
+          set -o pipefail
+          python scripts/smoke_team_absence_calendar.py 2>&1 | tee "$RUNNER_TEMP/team-absence-calendar-smoke.log"
+      - name: Upload team absence calendar browser smoke log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: team-absence-calendar-browser-smoke-log
+          path: ${{ runner.temp }}/team-absence-calendar-smoke.log
+          if-no-files-found: ignore
       - name: Exercise team directory filters and org-chart navigation
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
