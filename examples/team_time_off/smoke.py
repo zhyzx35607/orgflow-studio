@@ -18,6 +18,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.error import URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,14 +68,54 @@ def next_month_day(day: int) -> date:
     return date(year, month, day)
 
 
+def browser_cache_path() -> Path:
+    browser_path = Path(
+        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
+    ).expanduser().resolve()
+    if not browser_path.is_relative_to(ROOT.resolve()):
+        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
+    if not browser_path.is_dir():
+        raise RuntimeError(f"Playwright browser cache does not exist: {browser_path}")
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
+    return browser_path
+
+
+def observe_browser_errors(page: Any, diagnostics: dict[str, list[dict[str, str]]]) -> None:
+    page.on(
+        "console",
+        lambda message: diagnostics["consoleErrors"].append({"message": message.text})
+        if message.type == "error"
+        else None,
+    )
+    page.on("pageerror", lambda error: diagnostics["pageErrors"].append({"message": str(error)}))
+    page.on(
+        "response",
+        lambda response: diagnostics["http5xx"].append(
+            {"status": str(response.status), "url": urlsplit(response.url)._replace(query="").geturl()}
+        )
+        if response.status >= 500
+        else None,
+    )
+
+
+def require_clean_browser(diagnostics: dict[str, list[dict[str, str]]]) -> None:
+    failures = {name: errors for name, errors in diagnostics.items() if errors}
+    if failures:
+        raise RuntimeError(f"Browser reported console, page, or HTTP errors: {json.dumps(failures)}")
+
+
 async def select_member(page: Any, member_id: str) -> None:
+    selector = page.get_by_label("当前成员")
+    if await selector.input_value() == member_id:
+        return
+
     request_query = "employeeId" if member_id == DEMO_EMPLOYEE_ID else "managerId"
     async with page.expect_response(
         lambda response: f"/leave-requests?{request_query}={member_id}" in response.url
         and response.status == 200,
         timeout=60_000,
     ):
-        await page.get_by_label("当前成员").select_option(member_id)
+        await selector.select_option(member_id)
 
 
 async def connect_as(page: Any, member_id: str) -> None:
@@ -83,7 +124,12 @@ async def connect_as(page: Any, member_id: str) -> None:
     await select_member(page, member_id)
 
 
-async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[str, str]]:
+async def run_browser_flow(
+    frontend_url: str,
+    api_port: int,
+    artifact_dir: Path,
+    diagnostics: dict[str, list[dict[str, str]]],
+) -> tuple[str, dict[str, str]]:
     try:
         from playwright.async_api import async_playwright
     except ImportError as exc:
@@ -91,12 +137,7 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             "Install examples/team_time_off/requirements.txt in the active Python environment"
         ) from exc
 
-    browser_path = Path(
-        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
-    ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
-    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
+    browser_path = browser_cache_path()
     start_date = next_month_day(10)
     end_date = start_date
     api_base = f"http://127.0.0.1:{api_port}/api"
@@ -128,15 +169,14 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
         try:
             browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         except Exception as exc:
-            raise RuntimeError(
-                "Chromium is missing. Install it with PLAYWRIGHT_BROWSERS_PATH set to "
-                f"{browser_path}: python -m playwright install chromium"
-            ) from exc
+            raise RuntimeError(f"Could not launch Chromium from the existing cache at {browser_path}: {exc}") from exc
 
         employee_context = await browser.new_context(accept_downloads=True)
         manager_context = await browser.new_context(accept_downloads=True)
         employee_page = await employee_context.new_page()
         manager_page = await manager_context.new_page()
+        observe_browser_errors(employee_page, diagnostics)
+        observe_browser_errors(manager_page, diagnostics)
         try:
             for page in (employee_page, manager_page):
                 page.set_default_timeout(60_000)
@@ -181,6 +221,7 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             assert request["dayPart"] == "am" and request["durationDays"] == 0.5, request
             assert request["note"] == "Smoke half-day request.", request
             await employee_page.get_by_text("待审批", exact=True).wait_for()
+            await employee_page.screenshot(path=str(artifact_dir / "employee-submission.png"), full_page=True)
 
             await select_member(manager_page, DEMO_EMPLOYEE_ID)
             await select_member(manager_page, DEMO_MANAGER_ID)
@@ -192,6 +233,7 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             await overlap_preview.get_by_text("周牧野", exact=True).wait_for()
             await overlap_preview.get_by_text("上午半天").wait_for()
             await manager_page.get_by_label("Decision note").fill("Coverage confirmed for the demo.")
+            await manager_page.screenshot(path=str(artifact_dir / "manager-approval.png"), full_page=True)
             async with manager_page.expect_response(
                 lambda response: response.url.endswith(f"/leave-requests/{request['id']}/decision")
                 and response.request.method == "POST"
@@ -203,6 +245,20 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             approved = next(row for row in employee_rows if row["id"] == request["id"])
             assert approved["status"] == "approved", approved
             assert approved["dayPart"] == "am" and approved["durationDays"] == 0.5, approved
+
+            async with employee_page.expect_response(
+                lambda response: f"/leave-requests?employeeId={DEMO_EMPLOYEE_ID}" in response.url
+                and response.status == 200
+            ):
+                await employee_page.reload(wait_until="domcontentloaded")
+            await employee_page.locator(".app-shell").wait_for()
+            await connect_as(employee_page, DEMO_EMPLOYEE_ID)
+            await employee_page.get_by_role("button", name="休假与团队日历").click()
+            await employee_page.get_by_role("button", name="My requests").click()
+            approved_row = employee_page.locator(".leave-request-row").filter(has_text="Smoke half-day request.")
+            await approved_row.get_by_text("已批准", exact=True).wait_for()
+            await approved_row.get_by_text("Coverage confirmed for the demo.").wait_for()
+            await employee_page.screenshot(path=str(artifact_dir / "employee-approved-after-reload.png"), full_page=True)
 
             await employee_page.get_by_role("button", name="New request").click()
             await employee_page.get_by_label("Start date").fill(start_date.isoformat())
@@ -371,17 +427,18 @@ async def run_browser_flow(frontend_url: str, api_port: int) -> tuple[str, dict[
             await browser.close()
 
 
-async def verify_persisted_history(frontend_url: str) -> None:
+async def verify_persisted_history(
+    frontend_url: str,
+    diagnostics: dict[str, list[dict[str, str]]],
+) -> None:
     from playwright.async_api import async_playwright
 
-    browser_path = Path(
-        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
-    ).resolve()
-    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
+    browser_cache_path()
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
         context = await browser.new_context()
         page = await context.new_page()
+        observe_browser_errors(page, diagnostics)
         page.set_default_timeout(60_000)
         page.set_default_navigation_timeout(60_000)
         try:
@@ -415,19 +472,45 @@ def stop(process: subprocess.Popen[bytes] | None) -> None:
 
 
 def main() -> int:
-    if not (ROOT / "node_modules" / "vite").is_dir():
-        print("Run npm ci before the browser smoke test", file=sys.stderr)
-        return 1
+    artifact_dir = Path(
+        os.environ.get(
+            "TIME_OFF_SMOKE_ARTIFACT_DIR",
+            Path(os.environ.get("TMPDIR", ROOT / ".tmp")) / "time-off-browser-recovery",
+        )
+    ).expanduser().resolve()
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    for name in (
+        "employee-submission.png",
+        "manager-approval.png",
+        "employee-approved-after-reload.png",
+        "api.log",
+        "vite.log",
+        "browser-results.json",
+    ):
+        (artifact_dir / name).unlink(missing_ok=True)
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR", ROOT / ".tmp")).expanduser().resolve()
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="team-time-off-", dir=temp_root))
     old_tempdir = tempfile.tempdir
+    old_tmpdir = os.environ.get("TMPDIR")
     tempfile.tempdir = str(run_dir)
     os.environ["TMPDIR"] = str(run_dir)
     api_process: subprocess.Popen[bytes] | None = None
     web_process: subprocess.Popen[bytes] | None = None
+    api_log: Path | None = None
+    web_log: Path | None = None
+    diagnostics: dict[str, list[dict[str, str]]] = {
+        "consoleErrors": [],
+        "pageErrors": [],
+        "http5xx": [],
+    }
+    exit_code = 1
+    error_message: str | None = None
     try:
+        if not (ROOT / "node_modules" / "vite").is_dir():
+            raise RuntimeError("Run npm ci before the browser smoke test")
+
         api_port = free_port()
         db_path = run_dir / "orgflow.sqlite3"
         api_log = run_dir / "api.log"
@@ -461,11 +544,11 @@ def main() -> int:
         web_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(web_url, web_process, web_log)
 
-        calendar, request_ids = asyncio.run(run_browser_flow(web_url, api_port))
+        calendar, request_ids = asyncio.run(run_browser_flow(web_url, api_port, artifact_dir, diagnostics))
 
         stop(api_process)
         api_process = None
-        with api_log.open("wb") as api_log_handle:
+        with api_log.open("ab") as api_log_handle:
             api_process = subprocess.Popen(
                 [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(api_port)],
                 cwd=ROOT / "backend",
@@ -496,7 +579,8 @@ def main() -> int:
         public_calendar = api_request(f"{api_base}{workspace_path}/leave-requests")
         if [row["id"] for row in public_calendar] != [request_ids["seededOverlapId"]]:
             raise RuntimeError("Only the remaining approved teammate absence should appear on the public calendar")
-        asyncio.run(verify_persisted_history(web_url))
+        asyncio.run(verify_persisted_history(web_url, diagnostics))
+        require_clean_browser(diagnostics)
 
         if f"UID:{request_ids['approvedId']}@orgflow-studio" not in calendar:
             raise RuntimeError("The downloaded ICS lost the approved half-day event after inspection")
@@ -518,15 +602,45 @@ def main() -> int:
             line for line in matching_event.splitlines()
             if line.startswith(("UID:", "DTSTART", "DTEND", "SUMMARY:", "X-ORGFlow-DAYPART:"))
         ))
-        return 0
+        exit_code = 0
     except Exception as exc:  # noqa: BLE001 - report browser and startup failures as a smoke-test result
+        error_message = str(exc)
         print(f"Team time-off browser smoke failed: {exc}", file=sys.stderr)
-        return 1
     finally:
-        stop(web_process)
-        stop(api_process)
-        tempfile.tempdir = old_tempdir
-        shutil.rmtree(run_dir, ignore_errors=True)
+        try:
+            stop(web_process)
+            stop(api_process)
+            for source, name in ((api_log, "api.log"), (web_log, "vite.log")):
+                if source is not None and source.is_file():
+                    shutil.copy2(source, artifact_dir / name)
+            result = {
+                "command": "python examples/team_time_off/smoke.py",
+                "exitCode": exit_code,
+                "result": "passed" if exit_code == 0 else "failed",
+                "error": error_message,
+                "browser": diagnostics,
+                "screenshots": [
+                    name
+                    for name in (
+                        "employee-submission.png",
+                        "manager-approval.png",
+                        "employee-approved-after-reload.png",
+                    )
+                    if (artifact_dir / name).is_file()
+                ],
+            }
+            (artifact_dir / "browser-results.json").write_text(
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            print(f"Browser smoke evidence: {artifact_dir}")
+        finally:
+            tempfile.tempdir = old_tempdir
+            if old_tmpdir is None:
+                os.environ.pop("TMPDIR", None)
+            else:
+                os.environ["TMPDIR"] = old_tmpdir
+            shutil.rmtree(run_dir, ignore_errors=True)
+    return exit_code
 
 
 if __name__ == "__main__":

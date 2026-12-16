@@ -1,0 +1,16 @@
+{
+  "command": "python examples/team_time_off/smoke.py",
+  "exitCode": 0,
+  "result": "passed",
+  "error": null,
+  "browser": {
+    "consoleErrors": [],
+    "pageErrors": [],
+    "http5xx": []
+  },
+  "screenshots": [
+    "employee-submission.png",
+    "manager-approval.png",
+    "employee-approved-after-reload.png"
+  ]
+}

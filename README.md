@@ -56,10 +56,10 @@ npm ci && npm run dev
 
 ### 前后端完整运行
 
-需要 Python 3、Node.js 和 npm。在仓库根目录创建 Python 环境并安装依赖。虚拟环境、浏览器缓存和临时数据均位于 Git 忽略的 `.tmp` 目录：
+需要 Python 3、Node.js 和 npm。在仓库根目录创建独立 Python 环境并安装依赖，避免与系统中已有的包混用。虚拟环境和临时数据使用 `TMPDIR`，未设置时使用 Git 忽略的 `.tmp` 目录：
 
 ```bash
-export TMPDIR="$PWD/.tmp"
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
 mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
@@ -285,7 +285,35 @@ PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright
 
 ## 其他演示与验证
 
-休假演示使用星云空间中的许星河和周牧野。成员可提交休假申请并跟进状态，具有审批权限的经理可批准或拒绝。休假日期日历和可用情况可查看及导出。工作区目录搜索和组织关系导航可通过下列真实浏览器流程检查：
+### 员工请假与主管审批
+
+请假演示使用「星云智造协同空间」中的虚构成员许星河和周牧野。先按“前后端完整运行”创建并启用独立 Python 环境，安装后端依赖和 npm 包。在仓库根目录启动后端，为演示指定临时数据库：
+
+```bash
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
+mkdir -p "$TMPDIR"
+ORGFLOW_DB_PATH="$TMPDIR/time-off-demo.sqlite3" uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
+
+另开终端，从仓库根目录运行 `npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`，然后在浏览器打开 `http://127.0.0.1:5173`：
+
+1. 在页面右上角选择「FastAPI 后端网关 (在线)」，选择「星云智造协同空间」和员工许星河。
+2. 打开「休假与团队日历」，点击「新建申请」，填写日期、时段和说明后提交。在自动打开的「我的申请」中确认状态为「待审批」。
+3. 切换为主管周牧野，在「经理收件箱」查看申请，填写必填的「给员工的决定说明」，再点击「批准」。
+4. 切回许星河，刷新浏览器，重新打开「休假与团队日历」→「我的申请」，确认状态为「已批准」，且「经理说明」与主管填写的内容一致。
+
+在已启用的 Python 环境中安装浏览器依赖后，可从仓库根目录运行完整冒烟。脚本要求 Chromium 缓存位于仓库内的 `.tmp/playwright-browsers`；已有缓存位于其他目录时，可将其复制到此目录复用，无需重复下载：
+
+```bash
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
+mkdir -p "$TMPDIR"
+python -m pip install -r examples/team_time_off/requirements.txt
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python examples/team_time_off/smoke.py
+```
+
+冒烟会启动隔离的临时数据库及前后端，覆盖员工提交、经理查看重叠休假并审批、员工刷新页面后核对批准状态，以及拒绝、取消、日历、导出和重启持久化断言。截图、浏览器诊断 JSON 与服务日志保存在 `$TMPDIR/time-off-browser-recovery/`，可用 `TIME_OFF_SMOKE_ARTIFACT_DIR` 指定其他证据目录。浏览器控制台错误、页面异常或 HTTP 5xx 均会使检查失败。休假日历和可用情况也可查看及导出。
+
+工作区目录搜索和组织关系导航可通过下列真实浏览器流程检查：
 
 ```bash
 python -m orgflow_studio.team_directory.smoke
