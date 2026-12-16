@@ -35,7 +35,7 @@ jobs:
           pip install -r backend/requirements.txt
           pip install ruff
       - run: ruff check backend --ignore B008,B023,TRY004,F841
-      - run: ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py
+      - run: ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py scripts/smoke_task_calendar.py
       - name: Run pytest
         run: pytest backend/tests -v
       - name: Run Meeting Actions persistence and export tests
@@ -114,6 +114,19 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python -m playwright install --with-deps chromium
+      - name: Exercise task calendar in Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
+        run: |
+          set -o pipefail
+          python scripts/smoke_task_calendar.py 2>&1 | tee "$RUNNER_TEMP/task-calendar-browser-smoke.log"
+      - name: Upload task calendar browser smoke log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task-calendar-browser-smoke-log
+          path: ${{ runner.temp }}/task-calendar-browser-smoke.log
+          if-no-files-found: ignore
       - name: Exercise employee and manager time-off flows
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers

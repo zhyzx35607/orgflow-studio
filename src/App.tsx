@@ -28,6 +28,7 @@ import { ProjectTimelineView } from './components/ProjectTimelineView';
 import { AssigneeWorkloadView } from './components/AssigneeWorkloadView';
 import { WeeklyWorkloadView, WorkloadAssignmentFilter } from './components/WeeklyWorkloadView';
 import { PersonalAgendaView } from './components/PersonalAgendaView';
+import { TaskDueCalendarView } from './components/TaskDueCalendarView';
 import { createTeamDirectoryProfiles } from './data/teamDirectory';
 import { hasWorkspacePermission } from './engine/workspaceEngine';
 import { defaultGateway, GatewayMode, WorkspaceSnapshot } from './services/gateway';
@@ -37,6 +38,7 @@ type ActiveTab =
   | 'form-studio'
   | 'workflow-center'
   | 'meeting-actions'
+  | 'task-calendar'
   | 'project-timeline'
   | 'personal-agenda'
   | 'assignee-workload'
@@ -83,6 +85,9 @@ export const App: React.FC = () => {
   const [agendaTasks, setAgendaTasks] = useState<ProjectTask[]>([]);
   const [agendaLoading, setAgendaLoading] = useState(false);
   const [agendaError, setAgendaError] = useState('');
+  const [taskCalendarTasks, setTaskCalendarTasks] = useState<ProjectTask[]>([]);
+  const [taskCalendarLoading, setTaskCalendarLoading] = useState(false);
+  const [taskCalendarError, setTaskCalendarError] = useState('');
   const [workloadLoading, setWorkloadLoading] = useState(false);
   const [workloadError, setWorkloadError] = useState('');
   const [workloadRefreshVersion, setWorkloadRefreshVersion] = useState(0);
@@ -197,6 +202,24 @@ export const App: React.FC = () => {
       current = false;
     };
   }, [activeTab, activeActorId, currentWorkspaceId, gatewayMode]);
+
+  useEffect(() => {
+    if (activeTab !== 'task-calendar') return;
+    let current = true;
+    setTaskCalendarTasks([]);
+    setTaskCalendarLoading(true);
+    setTaskCalendarError('');
+    void defaultGateway.listProjectTasks(currentWorkspaceId).then((tasks) => {
+      if (current) setTaskCalendarTasks(tasks);
+    }).catch((error) => {
+      if (current) setTaskCalendarError(error instanceof Error ? error.message : String(error));
+    }).finally(() => {
+      if (current) setTaskCalendarLoading(false);
+    });
+    return () => {
+      current = false;
+    };
+  }, [activeTab, currentWorkspaceId, gatewayMode]);
 
   useEffect(() => {
     let mounted = true;
@@ -327,6 +350,13 @@ export const App: React.FC = () => {
             onClick={() => setActiveTab('project-timeline')}
           >
             <CalendarDays size={16} /> 项目日历
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'task-calendar' ? 'active' : ''}
+            onClick={() => setActiveTab('task-calendar')}
+          >
+            <CalendarDays size={16} /> 任务日历
           </button>
           <button
             type="button"
@@ -622,6 +652,18 @@ export const App: React.FC = () => {
             onOpenProject={(meetingId) => {
               setOriginalTaskFocus({ taskId: '' });
               setFocusedMeetingId(meetingId);
+              setActiveTab('meeting-actions');
+            }}
+          />
+        )}
+        {activeTab === 'task-calendar' && (
+          <TaskDueCalendarView
+            tasks={taskCalendarTasks}
+            loading={taskCalendarLoading}
+            error={taskCalendarError}
+            onOpenTask={(taskId) => {
+              setFocusedMeetingId('');
+              setOriginalTaskFocus({ taskId });
               setActiveTab('meeting-actions');
             }}
           />
