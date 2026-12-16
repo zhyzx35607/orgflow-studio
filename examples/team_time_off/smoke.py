@@ -129,6 +129,7 @@ async def run_browser_flow(
     api_port: int,
     artifact_dir: Path,
     diagnostics: dict[str, list[dict[str, str]]],
+    replay_evidence: dict[str, Any],
 ) -> tuple[str, dict[str, str]]:
     try:
         from playwright.async_api import async_playwright
@@ -222,6 +223,12 @@ async def run_browser_flow(
             assert request["note"] == "Smoke half-day request.", request
             await employee_page.get_by_text("待审批", exact=True).wait_for()
             await employee_page.screenshot(path=str(artifact_dir / "employee-submission.png"), full_page=True)
+            replay_evidence["employeeSubmission"] = {
+                "result": "passed",
+                "requestId": request["id"],
+                "requestStatus": request["status"],
+                "screenshot": "employee-submission.png",
+            }
 
             await select_member(manager_page, DEMO_EMPLOYEE_ID)
             await select_member(manager_page, DEMO_MANAGER_ID)
@@ -245,6 +252,14 @@ async def run_browser_flow(
             approved = next(row for row in employee_rows if row["id"] == request["id"])
             assert approved["status"] == "approved", approved
             assert approved["dayPart"] == "am" and approved["durationDays"] == 0.5, approved
+            replay_evidence["managerConflictReviewAndApproval"] = {
+                "result": "passed",
+                "requestId": request["id"],
+                "overlapPreview": "周牧野 / 上午半天",
+                "decision": approved["status"],
+                "decisionNote": approved["decisionNote"],
+                "screenshot": "manager-approval.png",
+            }
 
             async with employee_page.expect_response(
                 lambda response: f"/leave-requests?employeeId={DEMO_EMPLOYEE_ID}" in response.url
@@ -388,38 +403,12 @@ async def run_browser_flow(
             if "Smoke half-day request." in csv_text or "Smoke afternoon decline request." in csv_text:
                 raise RuntimeError("The exported availability CSV exposed a private request note")
 
-            await employee_page.get_by_role("button", name="My requests").click()
-            request_row = employee_page.locator(".leave-request-row").filter(has_text="Smoke half-day request.")
-            async with employee_page.expect_response(
-                lambda response: response.url.endswith(f"/leave-requests/{request['id']}?employeeId={DEMO_EMPLOYEE_ID}")
-                and response.request.method == "DELETE"
-                and response.status == 200
-            ):
-                await request_row.get_by_role("button", name="取消休假").click()
-
-            cancelled = next(row for row in api_request(requests_url) if row["id"] == request["id"])
-            assert cancelled["status"] == "cancelled", cancelled
-            await employee_page.get_by_text("已取消", exact=True).wait_for()
-
-            await select_member(manager_page, DEMO_EMPLOYEE_ID)
-            await select_member(manager_page, DEMO_MANAGER_ID)
-            await manager_page.get_by_role("button", name="Team calendar", exact=True).click()
-            await manager_page.get_by_label("Filter team calendar").select_option(request["departmentId"])
-            await manager_page.get_by_role("button", name="下个月").click()
-            remaining_xu_events = await manager_page.locator(".leave-calendar-event").filter(has_text="许星河").count()
-            remaining_zhou_events = await manager_page.locator(".leave-calendar-event").filter(has_text="周牧野").count()
-            if remaining_xu_events != 0 or remaining_zhou_events != 1:
-                raise RuntimeError(
-                    "After cancellation only the seeded approved leave should remain "
-                    f"(许星河={remaining_xu_events}, 周牧野={remaining_zhou_events})"
-                )
-
             return calendar, {
                 "approvedId": request["id"],
                 "declinedId": afternoon["id"],
-                "cancelledId": cancelled["id"],
                 "seededOverlapId": seed["id"],
-                "status": cancelled["status"],
+                "departmentId": request["departmentId"],
+                "status": request["status"],
             }
         finally:
             await employee_context.close()
@@ -460,6 +449,87 @@ async def verify_persisted_history(
             await browser.close()
 
 
+async def verify_approved_after_cold_start(
+    frontend_url: str,
+    api_port: int,
+    request_ids: dict[str, str],
+    artifact_dir: Path,
+    diagnostics: dict[str, list[dict[str, str]]],
+    replay_evidence: dict[str, Any],
+) -> str:
+    from playwright.async_api import async_playwright
+
+    browser_cache_path()
+    api_base = f"http://127.0.0.1:{api_port}/api"
+    workspace_path = f"/workspaces/{DEMO_WORKSPACE_ID}"
+    requests_url = f"{api_base}{workspace_path}/leave-requests?employeeId={DEMO_EMPLOYEE_ID}"
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        context = await browser.new_context(accept_downloads=True)
+        page = await context.new_page()
+        observe_browser_errors(page, diagnostics)
+        page.set_default_timeout(60_000)
+        page.set_default_navigation_timeout(60_000)
+        try:
+            await page.goto(frontend_url, wait_until="domcontentloaded")
+            await page.locator(".app-shell").wait_for()
+            await connect_as(page, DEMO_EMPLOYEE_ID)
+            await page.get_by_role("button", name="休假与团队日历").click()
+            await page.get_by_role("button", name="My requests").click()
+            approved_row = page.locator(".leave-request-row").filter(has_text="Smoke half-day request.")
+            await approved_row.get_by_text("已批准", exact=True).wait_for()
+            await approved_row.get_by_text("Coverage confirmed for the demo.").wait_for()
+            persisted = next(row for row in api_request(requests_url) if row["id"] == request_ids["approvedId"])
+            if persisted["status"] != "approved" or persisted["decisionNote"] != "Coverage confirmed for the demo.":
+                raise RuntimeError(f"Approved status did not survive the cold application restart: {persisted}")
+            await page.screenshot(
+                path=str(artifact_dir / "employee-approved-after-cold-start.png"),
+                full_page=True,
+            )
+            replay_evidence["coldStartEmployeeReopen"] = {
+                "result": "passed",
+                "freshChromiumContext": True,
+                "requestId": request_ids["approvedId"],
+                "requestStatus": persisted["status"],
+                "decisionNoteVisible": True,
+                "screenshot": "employee-approved-after-cold-start.png",
+            }
+
+            async with page.expect_response(
+                lambda response: response.url.endswith(
+                    f"/leave-requests/{request_ids['approvedId']}?employeeId={DEMO_EMPLOYEE_ID}"
+                )
+                and response.request.method == "DELETE"
+                and response.status == 200
+            ):
+                await approved_row.get_by_role("button", name="取消休假").click()
+            cancelled = next(row for row in api_request(requests_url) if row["id"] == request_ids["approvedId"])
+            if cancelled["status"] != "cancelled":
+                raise RuntimeError(f"Employee cancellation did not persist: {cancelled}")
+            await page.get_by_text("已取消", exact=True).wait_for()
+            replay_evidence["postColdStartCancellation"] = {
+                "result": "passed",
+                "requestId": request_ids["approvedId"],
+                "requestStatus": cancelled["status"],
+            }
+
+            await select_member(page, DEMO_MANAGER_ID)
+            await page.get_by_role("button", name="Team calendar", exact=True).click()
+            await page.get_by_label("Filter team calendar").select_option(request_ids["departmentId"])
+            await page.get_by_role("button", name="下个月").click()
+            remaining_xu_events = await page.locator(".leave-calendar-event").filter(has_text="许星河").count()
+            remaining_zhou_events = await page.locator(".leave-calendar-event").filter(has_text="周牧野").count()
+            if remaining_xu_events != 0 or remaining_zhou_events != 1:
+                raise RuntimeError(
+                    "After cancellation only the seeded approved leave should remain "
+                    f"(许星河={remaining_xu_events}, 周牧野={remaining_zhou_events})"
+                )
+            return cancelled["status"]
+        finally:
+            await context.close()
+            await browser.close()
+
+
 def stop(process: subprocess.Popen[bytes] | None) -> None:
     if process is None or process.poll() is not None:
         return
@@ -483,6 +553,7 @@ def main() -> int:
         "employee-submission.png",
         "manager-approval.png",
         "employee-approved-after-reload.png",
+        "employee-approved-after-cold-start.png",
         "api.log",
         "vite.log",
         "browser-results.json",
@@ -507,6 +578,7 @@ def main() -> int:
     }
     exit_code = 1
     error_message: str | None = None
+    replay_evidence: dict[str, Any] = {}
     try:
         if not (ROOT / "node_modules" / "vite").is_dir():
             raise RuntimeError("Run npm ci before the browser smoke test")
@@ -544,8 +616,12 @@ def main() -> int:
         web_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(web_url, web_process, web_log)
 
-        calendar, request_ids = asyncio.run(run_browser_flow(web_url, api_port, artifact_dir, diagnostics))
+        calendar, request_ids = asyncio.run(
+            run_browser_flow(web_url, api_port, artifact_dir, diagnostics, replay_evidence)
+        )
 
+        stop(web_process)
+        web_process = None
         stop(api_process)
         api_process = None
         with api_log.open("ab") as api_log_handle:
@@ -556,19 +632,43 @@ def main() -> int:
                 stdout=api_log_handle,
                 stderr=subprocess.STDOUT,
             )
+        with web_log.open("ab") as web_log_handle:
+            web_process = subprocess.Popen(
+                ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(web_port), "--strictPort"],
+                cwd=ROOT,
+                env=env,
+                stdout=web_log_handle,
+                stderr=subprocess.STDOUT,
+            )
         api_base = f"http://127.0.0.1:{api_port}/api"
         workspace_path = f"/workspaces/{DEMO_WORKSPACE_ID}"
         wait_for_server(f"{api_base}/health", api_process, api_log)
+        wait_for_server(f"http://127.0.0.1:{web_port}", web_process, web_log)
+        replay_evidence["coldStartServices"] = {
+            "result": "passed",
+            "apiRestarted": True,
+            "viteRestarted": True,
+        }
+        cancelled_status = asyncio.run(
+            verify_approved_after_cold_start(
+                web_url,
+                api_port,
+                request_ids,
+                artifact_dir,
+                diagnostics,
+                replay_evidence,
+            )
+        )
         history = api_request(f"{api_base}{workspace_path}/leave-requests?employeeId={DEMO_EMPLOYEE_ID}")
         history_by_id = {row["id"]: row for row in history}
         required_history = {
-            request_ids["cancelledId"]: "cancelled",
+            request_ids["approvedId"]: "cancelled",
             request_ids["declinedId"]: "declined",
         }
         for request_id, expected_status in required_history.items():
             if request_id not in history_by_id or history_by_id[request_id]["status"] != expected_status:
                 raise RuntimeError(f"Request history did not persist after the API restart: {request_id}")
-        persisted_approved = history_by_id[request_ids["cancelledId"]]
+        persisted_approved = history_by_id[request_ids["approvedId"]]
         persisted_declined = history_by_id[request_ids["declinedId"]]
         if persisted_approved["durationDays"] != 0.5 or persisted_approved["dayPart"] != "am":
             raise RuntimeError("The approved half-day details did not persist through cancellation and restart")
@@ -585,9 +685,11 @@ def main() -> int:
         if f"UID:{request_ids['approvedId']}@orgflow-studio" not in calendar:
             raise RuntimeError("The downloaded ICS lost the approved half-day event after inspection")
         print(
-            "Verified real profile-to-manager navigation, AM/PM half-day behavior, approval overlap review, "
-            "decline, cancellation, and employee history after an API restart."
+            "Verified real employee submission, manager conflict review and approval, then employee status "
+            "confirmation in a fresh Chromium session after restarting both API and Vite."
         )
+        print(f"The employee reopened the request after cold start and later cancelled it: {cancelled_status}.")
+        print("Also verified decline, cancellation, API-restart persistence, and employee history.")
         print("The filtered ICS contained only the approved team events; ICS and CSV contained no request notes.")
         print(
             f"Request IDs: approved then cancelled={request_ids['approvedId']}, "
@@ -619,12 +721,14 @@ def main() -> int:
                 "result": "passed" if exit_code == 0 else "failed",
                 "error": error_message,
                 "browser": diagnostics,
+                "replay": replay_evidence,
                 "screenshots": [
                     name
                     for name in (
                         "employee-submission.png",
                         "manager-approval.png",
                         "employee-approved-after-reload.png",
+                        "employee-approved-after-cold-start.png",
                     )
                     if (artifact_dir / name).is_file()
                 ],
