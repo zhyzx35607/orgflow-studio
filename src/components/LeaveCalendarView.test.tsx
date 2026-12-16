@@ -104,3 +104,100 @@ it('submits a request, records a manager decision, shows the employee note, and 
   expect(calendar).toContain('SUMMARY:Alex Chen 休假');
   expect(calendar).not.toContain('Family visit');
 });
+
+it('shows future date-range matches immediately while retaining team and status filters and record details', () => {
+  const futureYear = new Date().getFullYear() + 1;
+  const startDate = `${futureYear}-04-15`;
+  let laterDate = startDate;
+  for (let dayIndex = 0; dayIndex < 5; dayIndex += 1) laterDate = nextDay(laterDate);
+  const pending: LeaveRequest = {
+    id: 'leave_pending', workspaceId: 'ws_team', employeeId: employee.id,
+    employeeName: employee.name, departmentId: employee.departmentId,
+    startDate, endDate: startDate, note: 'Waiting for review', status: 'pending',
+    createdAt: startDate, updatedAt: startDate,
+  };
+  const approved: LeaveRequest = {
+    ...pending, id: 'leave_approved', employeeId: manager.id, employeeName: manager.name,
+    startDate: laterDate, endDate: laterDate, note: 'Coverage arranged', status: 'approved',
+  };
+  const otherTeamMember: WorkspaceMember = {
+    ...employee, id: 'mem_operations', departmentId: 'dept_operations', name: 'Jamie Park',
+  };
+  const otherTeamRequest: LeaveRequest = {
+    ...approved, id: 'leave_operations', employeeId: otherTeamMember.id,
+    employeeName: otherTeamMember.name, departmentId: otherTeamMember.departmentId,
+  };
+  const otherDepartment: DepartmentNode = {
+    id: 'dept_operations', workspaceId: 'ws_team', name: 'Operations', code: 'OPS', parentId: null,
+  };
+  const declined: LeaveRequest = { ...pending, id: 'leave_declined', status: 'declined' };
+  const cancelled: LeaveRequest = { ...pending, id: 'leave_cancelled', status: 'cancelled' };
+  render(
+    <LeaveCalendarView workspaceId="ws_team" members={[employee, manager, otherTeamMember]} departments={[...departments, otherDepartment]}
+      currentActor={employee} requests={[pending, approved, otherTeamRequest, declined, cancelled]} managers={[manager.id]}
+      onSubmit={vi.fn().mockResolvedValue(undefined)} onDecide={vi.fn().mockResolvedValue(undefined)} />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Team calendar' }));
+  fireEvent.change(screen.getByLabelText('Filter team calendar'), { target: { value: employee.departmentId } });
+  fireEvent.change(screen.getByLabelText('日历开始日期'), { target: { value: startDate } });
+  fireEvent.change(screen.getByLabelText('日历结束日期'), { target: { value: startDate } });
+  expect(screen.getByText(`${futureYear}年4月`)).toBeTruthy();
+  const pendingEvent = `打开休假记录：${employee.name}，待审批，${startDate} 至 ${startDate}`;
+  const approvedEvent = `打开休假记录：${manager.name}，已批准，${laterDate} 至 ${laterDate}`;
+  expect(screen.getByRole('button', { name: pendingEvent })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: approvedEvent })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: pendingEvent }));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(screen.getByText(pending.id)).toBeTruthy();
+  expect(screen.getByText('Waiting for review')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '关闭休假记录' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  fireEvent.change(screen.getByLabelText('日历结束日期'), { target: { value: laterDate } });
+  expect(screen.getByRole('button', { name: approvedEvent })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('日历开始日期'), { target: { value: laterDate } });
+  expect(screen.queryByRole('button', { name: pendingEvent })).toBeNull();
+  expect(screen.getByRole('button', { name: approvedEvent })).toBeTruthy();
+  expect((screen.getByLabelText('Filter team calendar') as HTMLSelectElement).value).toBe(employee.departmentId);
+  expect(screen.queryByRole('button', { name: new RegExp(otherTeamMember.name) })).toBeNull();
+  expect(screen.queryByRole('button', { name: /已拒绝|已取消/ })).toBeNull();
+});
+
+it('locates an end-only date range and retains manual month navigation and range clearing', () => {
+  const futureYear = new Date().getFullYear() + 1;
+  const requestDate = `${futureYear}-06-15`;
+  const approved: LeaveRequest = {
+    id: 'leave_future', workspaceId: 'ws_team', employeeId: employee.id,
+    employeeName: employee.name, departmentId: employee.departmentId,
+    startDate: requestDate, endDate: requestDate, note: '', status: 'approved',
+    createdAt: requestDate, updatedAt: requestDate,
+  };
+  render(
+    <LeaveCalendarView workspaceId="ws_team" members={[employee, manager]} departments={departments}
+      currentActor={employee} requests={[approved]} managers={[manager.id]}
+      onSubmit={vi.fn().mockResolvedValue(undefined)} onDecide={vi.fn().mockResolvedValue(undefined)} />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Team calendar' }));
+  const approvedEvent = `打开休假记录：${employee.name}，已批准，${requestDate} 至 ${requestDate}`;
+  expect(screen.queryByRole('button', { name: approvedEvent })).toBeNull();
+  fireEvent.change(screen.getByLabelText('日历结束日期'), { target: { value: requestDate } });
+  expect(screen.getByText(`${futureYear}年6月`)).toBeTruthy();
+  expect(screen.getByRole('button', { name: approvedEvent })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '下个月' }));
+  expect(screen.getByText(`${futureYear}年7月`)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: approvedEvent })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '上个月' }));
+  expect(screen.getByRole('button', { name: approvedEvent })).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText('日历开始日期'), { target: { value: nextDay(requestDate) } });
+  expect(screen.getByText('结束日期不能早于开始日期，日历暂不显示休假事件。')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: approvedEvent })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '清除日期范围' }));
+  expect((screen.getByLabelText('日历开始日期') as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText('日历结束日期') as HTMLInputElement).value).toBe('');
+  expect(screen.getByRole('button', { name: approvedEvent })).toBeTruthy();
+});

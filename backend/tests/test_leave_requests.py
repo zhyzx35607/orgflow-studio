@@ -102,18 +102,40 @@ def test_leave_list_shows_team_approved_absences_but_protects_pending_requests(t
     client = TestClient(create_app(str(tmp_path / "leave.sqlite3")))
     created = client.post(
         "/api/workspaces/ws_nebula/leave-requests",
-        json={"employeeId": "mem_xu", "startDate": "2026-12-24", "endDate": "2026-12-24", "note": "Appointment"},
+        json={"employeeId": "mem_xu", "startDate": "2026-12-24", "endDate": "2026-12-24", "note": "Private appointment details"},
     ).json()
     assert client.get("/api/workspaces/ws_nebula/leave-requests").json() == []
     assert client.get("/api/workspaces/ws_nebula/leave-requests?managerId=mem_xu").status_code == 403
     assert len(client.get("/api/workspaces/ws_nebula/leave-requests?managerId=mem_zhou").json()) == 1
     client.post(
         f"/api/workspaces/ws_nebula/leave-requests/{created['id']}/decision",
-        json={"managerId": "mem_zhou", "decision": "approved", "decisionNote": "Approved"},
+        json={"managerId": "mem_zhou", "decision": "approved", "decisionNote": "Private manager note"},
     )
     team_calendar = client.get("/api/workspaces/ws_nebula/leave-requests").json()
     assert len(team_calendar) == 1
     assert team_calendar[0]["status"] == "approved"
+    assert team_calendar[0]["workspaceId"] == "ws_nebula"
+    assert team_calendar[0]["employeeId"] == "mem_xu"
+    assert team_calendar[0]["employeeName"] == "许星河"
+    assert team_calendar[0]["createdAt"] == created["createdAt"]
+    assert team_calendar[0]["updatedAt"]
+    assert "note" not in team_calendar[0]
+    assert "decisionNote" not in team_calendar[0]
+    availability = client.get(
+        "/api/workspaces/ws_nebula/leave-availability?startDate=2026-12-24&endDate=2026-12-24"
+    ).json()
+    assert len(availability) == 1
+    assert availability[0]["workspaceId"] == "ws_nebula"
+    assert availability[0]["employeeId"] == "mem_xu"
+    assert availability[0]["overlapStartDate"] == "2026-12-24"
+    assert "note" not in availability[0]
+    assert "decisionNote" not in availability[0]
+    owner_history = client.get("/api/workspaces/ws_nebula/leave-requests?employeeId=mem_xu").json()
+    assert owner_history[0]["note"] == "Private appointment details"
+    assert owner_history[0]["decisionNote"] == "Private manager note"
+    manager_history = client.get("/api/workspaces/ws_nebula/leave-requests?managerId=mem_zhou").json()
+    assert manager_history[0]["note"] == "Private appointment details"
+    assert manager_history[0]["decisionNote"] == "Private manager note"
 
 
 def test_optional_note_owner_cancellation_and_terminal_states(tmp_path: Path) -> None:
