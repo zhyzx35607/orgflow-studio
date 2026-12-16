@@ -35,6 +35,34 @@ interface LeaveCancellationInput {
   employeeId: string;
 }
 
+interface LeavePeriod {
+  id?: string;
+  employeeId: string;
+  departmentId: string;
+  startDate: string;
+  endDate: string;
+  dayPart?: LeaveDayPart;
+}
+
+interface LeaveDateOverlap {
+  request: LeaveRequest;
+  overlapStartDate: string;
+  overlapEndDate: string;
+  effectiveDayPart: LeaveDayPart;
+}
+
+interface HolidayDateOverlap {
+  name: string;
+  startDate: string;
+  endDate: string;
+}
+
+interface LeaveConflictPreview {
+  personalOverlaps: LeaveDateOverlap[];
+  approvedOverlaps: LeaveDateOverlap[];
+  holidayOverlaps: HolidayDateOverlap[];
+}
+
 interface LeaveCalendarViewProps {
   workspaceId: string;
   members: WorkspaceMember[];
@@ -109,6 +137,153 @@ const statusText: Record<LeaveRequest['status'], string> = {
   approved: '已批准',
   declined: '已拒绝',
   cancelled: '已取消',
+};
+
+const chinesePublicHolidayRanges = [
+  { name: '元旦', startDate: '2026-01-01', endDate: '2026-01-03' },
+  { name: '春节', startDate: '2026-02-15', endDate: '2026-02-23' },
+  { name: '清明节', startDate: '2026-04-04', endDate: '2026-04-06' },
+  { name: '劳动节', startDate: '2026-05-01', endDate: '2026-05-05' },
+  { name: '端午节', startDate: '2026-06-19', endDate: '2026-06-21' },
+  { name: '中秋节', startDate: '2026-09-25', endDate: '2026-09-27' },
+  { name: '国庆节', startDate: '2026-10-01', endDate: '2026-10-07' },
+  { name: '元旦', startDate: '2027-01-01', endDate: '2027-01-03' },
+  { name: '春节', startDate: '2027-02-05', endDate: '2027-02-13' },
+  { name: '清明节', startDate: '2027-04-03', endDate: '2027-04-05' },
+  { name: '劳动节', startDate: '2027-05-01', endDate: '2027-05-05' },
+  { name: '端午节', startDate: '2027-06-09', endDate: '2027-06-09' },
+  { name: '中秋节', startDate: '2027-09-15', endDate: '2027-09-15' },
+  { name: '国庆节', startDate: '2027-10-01', endDate: '2027-10-07' },
+];
+
+const holidayCoverageText = '仅覆盖 2026–2027 年中国大陆国务院办公厅公布的放假安排；各单位实际安排可能不同，需每年按最新通知更新。';
+
+const leavePartOnDate = (period: LeavePeriod, date: string): LeaveDayPart =>
+  period.startDate === period.endDate && date === period.startDate ? period.dayPart ?? 'full' : 'full';
+
+const overlappingLeavePart = (first: LeaveDayPart, second: LeaveDayPart): LeaveDayPart | null => {
+  if (first === 'full') return second;
+  if (second === 'full' || first === second) return first;
+  return null;
+};
+
+const getLeaveOverlap = (first: LeavePeriod, second: LeavePeriod) => {
+  if (!first.startDate || !first.endDate || !second.startDate || !second.endDate) return null;
+  const startDate = first.startDate > second.startDate ? first.startDate : second.startDate;
+  const endDate = first.endDate < second.endDate ? first.endDate : second.endDate;
+  if (startDate > endDate) return null;
+
+  let overlapStartDate = '';
+  let overlapEndDate = '';
+  let effectiveDayPart: LeaveDayPart = 'full';
+  for (let date = startDate; date <= endDate; date = addOneDay(date)) {
+    const overlapDayPart = overlappingLeavePart(leavePartOnDate(first, date), leavePartOnDate(second, date));
+    if (!overlapDayPart) continue;
+    if (!overlapStartDate) {
+      overlapStartDate = date;
+      effectiveDayPart = overlapDayPart;
+    }
+    overlapEndDate = date;
+  }
+
+  return overlapStartDate ? { overlapStartDate, overlapEndDate, effectiveDayPart } : null;
+};
+
+const getLeaveConflictPreview = (
+  request: LeavePeriod,
+  requests: LeaveRequest[],
+  excludeRequestId = request.id,
+): LeaveConflictPreview => {
+  const candidates = requests.filter((candidate) => candidate.id !== excludeRequestId && candidate.id !== request.id);
+  const toLeaveOverlap = (candidate: LeaveRequest): LeaveDateOverlap | null => {
+    const overlap = getLeaveOverlap(request, candidate);
+    return overlap ? { request: candidate, ...overlap } : null;
+  };
+
+  const personalOverlaps = candidates
+    .filter((candidate) => candidate.employeeId === request.employeeId &&
+      (candidate.status === 'pending' || candidate.status === 'approved'))
+    .map(toLeaveOverlap)
+    .filter((overlap): overlap is LeaveDateOverlap => overlap !== null);
+  const approvedOverlaps = candidates
+    .filter((candidate) => candidate.employeeId !== request.employeeId &&
+      candidate.departmentId === request.departmentId && candidate.status === 'approved')
+    .map(toLeaveOverlap)
+    .filter((overlap): overlap is LeaveDateOverlap => overlap !== null);
+  const holidayOverlaps = chinesePublicHolidayRanges
+    .filter((holiday) => holiday.startDate <= request.endDate && holiday.endDate >= request.startDate)
+    .map((holiday) => ({
+      name: holiday.name,
+      startDate: holiday.startDate > request.startDate ? holiday.startDate : request.startDate,
+      endDate: holiday.endDate < request.endDate ? holiday.endDate : request.endDate,
+    }));
+
+  return { personalOverlaps, approvedOverlaps, holidayOverlaps };
+};
+
+interface ConflictPreviewPanelProps {
+  preview: LeaveConflictPreview;
+  memberById: Map<string, WorkspaceMember>;
+  personalHeading?: string;
+}
+
+const ConflictPreviewPanel: React.FC<ConflictPreviewPanelProps> = ({
+  preview,
+  memberById,
+  personalHeading = '你已有的待审批或已批准重叠休假',
+}) => {
+  const renderLeaveOverlaps = (overlaps: LeaveDateOverlap[], emptyMessage: string) => (
+    overlaps.length === 0 ? (
+      <p>{emptyMessage}</p>
+    ) : (
+      <ul>
+        {overlaps.map((overlap) => (
+          <li key={`${overlap.request.id}:${overlap.overlapStartDate}`}>
+            <span>{overlap.request.employeeName || memberById.get(overlap.request.employeeId)?.name || '团队成员'}</span>
+            <span>
+              {formatDate(overlap.overlapStartDate)}
+              {overlap.overlapEndDate !== overlap.overlapStartDate && ` 至 ${formatDate(overlap.overlapEndDate)}`}
+              {' · '}{dayPartText(overlap.effectiveDayPart)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    )
+  );
+
+  return (
+    <div className="leave-conflict-preview">
+      <p className="leave-conflict-preview-note">以下仅供协调参考，不影响提交或审批。</p>
+      <section className="leave-overlap-preview" aria-label="Personal overlapping absences">
+        <strong>{personalHeading}</strong>
+        {renderLeaveOverlaps(preview.personalOverlaps, '所选日期内没有你自己的待审批或已批准重叠休假。')}
+      </section>
+      <section className="leave-overlap-preview" aria-label="Approved overlapping absences">
+        <strong>同团队已批准的重叠休假</strong>
+        {renderLeaveOverlaps(preview.approvedOverlaps, '所选日期内没有同团队已批准的重叠休假。')}
+      </section>
+      <section className="leave-overlap-preview" aria-label="Public holiday overlaps">
+        <strong>节假日安排重叠（参考）</strong>
+        {preview.holidayOverlaps.length === 0 ? (
+          <p>所选日期内没有覆盖到节假日参考日期。</p>
+        ) : (
+          <ul>
+            {preview.holidayOverlaps.map((holiday) => (
+              <li key={`${holiday.name}:${holiday.startDate}`}>
+                <span>{holiday.name}</span>
+                <span>
+                  {formatDate(holiday.startDate)}
+                  {holiday.endDate !== holiday.startDate && ` 至 ${formatDate(holiday.endDate)}`}
+                  {' · 全天'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="leave-holiday-coverage">{holidayCoverageText}</p>
+      </section>
+    </div>
+  );
 };
 
 export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
@@ -274,22 +449,22 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     overlapEndDate: request.overlapEndDate || (request.endDate < availabilityEndDate ? request.endDate : availabilityEndDate),
   })), [availabilityRequests, availabilityStartDate, availabilityEndDate, memberById]);
 
-  const inboxRows = useMemo(() => pendingRequests.map((request) => {
-    const overlappingApproved = request.overlappingApproved ?? approvedRequests
-      .filter((approved) => {
-        const sameTeam = approved.departmentId === request.departmentId;
-        const dateOverlaps = approved.startDate <= request.endDate && approved.endDate >= request.startDate;
-        const bothHalfDay = request.dayPart && request.dayPart !== 'full' &&
-          approved.dayPart && approved.dayPart !== 'full';
-        return sameTeam && dateOverlaps && (!bothHalfDay || request.dayPart === approved.dayPart);
-      })
-      .map((approved) => ({
-        ...approved,
-        overlapStartDate: approved.startDate > request.startDate ? approved.startDate : request.startDate,
-        overlapEndDate: approved.endDate < request.endDate ? approved.endDate : request.endDate,
-      }));
-    return { request, overlappingApproved };
-  }), [pendingRequests, approvedRequests]);
+  const requestConflictPreview = useMemo(() => {
+    const requestEndDate = dayPart === 'full' ? endDate : startDate;
+    if (!startDate || !requestEndDate || requestEndDate < startDate) return null;
+    return getLeaveConflictPreview({
+      employeeId: currentActor.id,
+      departmentId: currentActor.departmentId,
+      startDate,
+      endDate: requestEndDate,
+      dayPart,
+    }, workspaceRequests);
+  }, [currentActor.id, currentActor.departmentId, dayPart, endDate, startDate, workspaceRequests]);
+
+  const inboxRows = useMemo(() => pendingRequests.map((request) => ({
+    request,
+    preview: getLeaveConflictPreview(request, workspaceRequests, request.id),
+  })), [pendingRequests, workspaceRequests]);
 
   const changeTab = (nextTab: ViewTab) => {
     setTab(nextTab);
@@ -571,6 +746,9 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                 ? `共 ${dayCount(startDate, endDate)} 个自然日，开始和结束日期均计入申请。`
                 : `${dayPartText(dayPart)}，申请日期为 ${formatDate(startDate)}。`}
             </p>
+            {requestConflictPreview && (
+              <ConflictPreviewPanel preview={requestConflictPreview} memberById={memberById} />
+            )}
             <div className="leave-form-actions">
               <button className="btn btn-primary" type="submit" disabled={busyId === 'new-request'}>
                 <CalendarDays size={15} /> {busyId === 'new-request' ? '正在提交…' : '提交申请'}
@@ -647,7 +825,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
             <div className="leave-empty"><Check size={22} /><p>收件箱已清空，没有待处理申请。</p></div>
           ) : (
             <div className="leave-inbox-list">
-              {inboxRows.map(({ request, overlappingApproved }) => {
+              {inboxRows.map(({ request, preview }) => {
                 const employee = memberById.get(request.employeeId);
                 const decisionNote = decisionNotes[request.id] ?? '';
                 const busy = busyId === request.id;
@@ -667,25 +845,11 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                       <span className="muted">· {requestDurationText(request)} · {dayPartText(request.dayPart)}</span>
                     </div>
                     {request.note && <p className="leave-employee-note">“{request.note}”</p>}
-                    <div className="leave-overlap-preview" aria-label="Approved overlapping absences">
-                      <strong>同团队已批准的重叠休假</strong>
-                      {overlappingApproved.length === 0 ? (
-                        <p>所选日期内没有同团队已批准的重叠休假。</p>
-                      ) : (
-                        <ul>
-                          {overlappingApproved.map((overlap) => (
-                            <li key={overlap.id}>
-                              <span>{overlap.employeeName || memberById.get(overlap.employeeId)?.name || '团队成员'}</span>
-                              <span>
-                                {formatDate(overlap.overlapStartDate)}
-                                {overlap.overlapEndDate !== overlap.overlapStartDate && ` 至 ${formatDate(overlap.overlapEndDate)}`}
-                                {' · '}{dayPartText(overlap.dayPart)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
+                    <ConflictPreviewPanel
+                      preview={preview}
+                      memberById={memberById}
+                      personalHeading="申请人已有的待审批或已批准重叠休假"
+                    />
                     <label className="leave-decision-field">
                       <span>给员工的决定说明 <small>（必填）</small></span>
                       <textarea

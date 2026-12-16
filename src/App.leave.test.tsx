@@ -22,6 +22,14 @@ const tomorrow = (value: string) => {
 
 it('runs the seeded employee-to-manager flow through the app and downloads the approved event', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline demo')));
+  const existingLeaveStart = today();
+  localStorage.setItem('orgflow_studio_leave_requests_v1', JSON.stringify([{
+    id: 'leave_zhou_approved', workspaceId: 'ws_nebula', employeeId: 'mem_zhou',
+    employeeName: '周牧野', departmentId: 'dept_nb_rd', startDate: existingLeaveStart,
+    endDate: tomorrow(existingLeaveStart), dayPart: 'full', note: '', status: 'approved',
+    managerId: 'mem_lin', managerName: '林知夏', decisionNote: '已安排交接。',
+    createdAt: existingLeaveStart, updatedAt: existingLeaveStart,
+  }]));
   render(<App />);
   await screen.findByRole('button', { name: /休假与团队日历/ });
   fireEvent.change(screen.getByLabelText('当前成员'), { target: { value: 'mem_xu' } });
@@ -43,13 +51,19 @@ it('runs the seeded employee-to-manager flow through the app and downloads the a
   fireEvent.change(screen.getByLabelText('当前成员'), { target: { value: 'mem_zhou' } });
   fireEvent.click(await screen.findByRole('button', { name: 'Manager inbox' }));
   await screen.findByText('许星河');
+  const overlapPreview = screen.getByLabelText('Approved overlapping absences');
+  expect(overlapPreview.textContent).toContain('周牧野');
+  expect(overlapPreview.textContent).toContain('全天');
   fireEvent.change(screen.getByLabelText('Decision note'), { target: { value: 'Coverage confirmed.' } });
-  fireEvent.click(screen.getByRole('button', { name: '批准' }));
+  const approveButton = screen.getByRole('button', { name: '批准' }) as HTMLButtonElement;
+  expect(approveButton.disabled).toBe(false);
+  fireEvent.click(approveButton);
   await screen.findByText('申请已批准。');
 
   fireEvent.change(screen.getByLabelText('当前成员'), { target: { value: 'mem_xu' } });
   fireEvent.click(await screen.findByRole('button', { name: 'My requests' }));
   await waitFor(() => expect(screen.getByText('已批准')).toBeTruthy());
+  expect(screen.getByText('审批人：周牧野')).toBeTruthy();
   expect(screen.getByText('Coverage confirmed.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Team calendar' }));
   expect(screen.getAllByTitle(`许星河 · ${start} 至 ${end}`)).toHaveLength(2);

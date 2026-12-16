@@ -294,6 +294,16 @@
   white-space: pre-wrap;
 }
 
+.leave-conflict-preview {
+  margin-top: 14px;
+}
+
+.leave-conflict-preview-note {
+  margin: 0 0 8px;
+  color: var(--leave-muted);
+  font-size: 11px;
+}
+
 .leave-overlap-preview {
   margin-top: 12px;
   padding: 11px 12px;

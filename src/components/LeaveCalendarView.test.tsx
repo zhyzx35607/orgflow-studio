@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LeaveCalendarView } from './LeaveCalendarView';
 import { DepartmentNode, LeaveRequest, WorkspaceMember } from '../types/domain';
@@ -19,7 +19,22 @@ const manager: WorkspaceMember = {
 };
 const departments: DepartmentNode[] = [
   { id: 'dept_team', workspaceId: 'ws_team', name: 'Product', code: 'PROD', parentId: null },
+  { id: 'dept_other', workspaceId: 'ws_team', name: 'Finance', code: 'FIN', parentId: null },
 ];
+const colleague: WorkspaceMember = {
+  id: 'mem_colleague', workspaceId: 'ws_team', departmentId: 'dept_team',
+  name: 'Sam Rivera', title: 'Designer', email: 'sam@example.test', roleIds: ['staff'],
+};
+const otherDepartmentMember: WorkspaceMember = {
+  id: 'mem_other', workspaceId: 'ws_team', departmentId: 'dept_other',
+  name: 'Taylor Kim', title: 'Analyst', email: 'taylor@example.test', roleIds: ['staff'],
+};
+const makeRequest = (request: Pick<LeaveRequest,
+  'id' | 'employeeId' | 'employeeName' | 'departmentId' | 'startDate' | 'endDate' | 'status'> &
+  Partial<LeaveRequest>): LeaveRequest => ({
+  workspaceId: 'ws_team', note: '', createdAt: '2027-01-01', updatedAt: '2027-01-01',
+  ...request,
+});
 const today = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -29,6 +44,129 @@ const nextDay = (date: string) => {
   const next = new Date(year, month - 1, day + 1);
   return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
 };
+
+it('shows only same-team approved absence sources and clips a cross-month overlap to the request dates', () => {
+  const pending = makeRequest({
+    id: 'leave_pending', employeeId: employee.id, employeeName: employee.name,
+    departmentId: employee.departmentId, startDate: '2027-01-31', endDate: '2027-02-02', status: 'pending',
+  });
+  const requests = [
+    pending,
+    makeRequest({
+      id: 'leave_overlap', employeeId: colleague.id, employeeName: colleague.name,
+      departmentId: colleague.departmentId, startDate: '2027-01-29', endDate: '2027-02-05', status: 'approved',
+    }),
+    makeRequest({
+      id: 'leave_other_team', employeeId: otherDepartmentMember.id, employeeName: otherDepartmentMember.name,
+      departmentId: otherDepartmentMember.departmentId, startDate: '2027-01-31', endDate: '2027-02-02', status: 'approved',
+    }),
+    makeRequest({
+      id: 'leave_outside_dates', employeeId: otherDepartmentMember.id, employeeName: 'Outside dates',
+      departmentId: employee.departmentId, startDate: '2027-02-03', endDate: '2027-02-04', status: 'approved',
+    }),
+    makeRequest({
+      id: 'leave_pending_overlap', employeeId: otherDepartmentMember.id, employeeName: 'Pending colleague',
+      departmentId: employee.departmentId, startDate: '2027-01-31', endDate: '2027-02-02', status: 'pending',
+    }),
+  ];
+
+  render(
+    <LeaveCalendarView workspaceId="ws_team" members={[employee, manager, colleague, otherDepartmentMember]}
+      departments={departments} currentActor={manager} requests={requests} managers={[manager.id]}
+      onSubmit={vi.fn().mockResolvedValue(undefined)} onDecide={vi.fn().mockResolvedValue(undefined)} />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Manager inbox' }));
+
+  const employeeCard = screen.getByRole('heading', { name: employee.name }).closest('article');
+  expect(employeeCard).not.toBeNull();
+  const preview = within(employeeCard as HTMLElement).getByLabelText('Approved overlapping absences');
+  expect(preview.textContent).toContain('Sam Rivera');
+  expect(preview.textContent).toContain('2027年1月31日');
+  expect(preview.textContent).toContain('2027年2月2日');
+  expect(preview.textContent).not.toContain('Taylor Kim');
+  expect(preview.textContent).not.toContain('Outside dates');
+  expect(preview.textContent).not.toContain('Pending colleague');
+});
+
+it('shows an empty conflict preview with no approved history and still allows the manager to decide', async () => {
+  const pending = makeRequest({
+    id: 'leave_new', employeeId: employee.id, employeeName: employee.name,
+    departmentId: employee.departmentId, startDate: '2027-03-10', endDate: '2027-03-11', status: 'pending',
+  });
+  const onDecide = vi.fn().mockResolvedValue(undefined);
+  render(
+    <LeaveCalendarView workspaceId="ws_team" members={[employee, manager]} departments={departments}
+      currentActor={manager} requests={[pending]} managers={[manager.id]}
+      onSubmit={vi.fn().mockResolvedValue(undefined)} onDecide={onDecide} />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Manager inbox' }));
+
+  const preview = screen.getByLabelText('Approved overlapping absences');
+  expect(preview.textContent).toContain('所选日期内没有同团队已批准的重叠休假。');
+  fireEvent.change(screen.getByLabelText('Decision note'), { target: { value: 'Coverage is arranged.' } });
+  const approveButton = screen.getByRole('button', { name: '批准' }) as HTMLButtonElement;
+  expect(approveButton.disabled).toBe(false);
+  fireEvent.click(approveButton);
+  await waitFor(() => expect(onDecide).toHaveBeenCalledWith({
+    requestId: pending.id, decision: 'approved', managerId: manager.id,
+    decisionNote: 'Coverage is arranged.',
+  }));
+});
+
+it('previews half-day conflicts in the request form without blocking submission', async () => {
+  const requestDate = '2027-03-10';
+  const requests = [
+    makeRequest({
+      id: 'leave_own_am', employeeId: employee.id, employeeName: employee.name,
+      departmentId: employee.departmentId, startDate: requestDate, endDate: requestDate,
+      dayPart: 'am', status: 'approved',
+    }),
+    makeRequest({
+      id: 'leave_colleague_am', employeeId: colleague.id, employeeName: colleague.name,
+      departmentId: colleague.departmentId, startDate: requestDate, endDate: requestDate,
+      dayPart: 'am', status: 'approved',
+    }),
+    makeRequest({
+      id: 'leave_colleague_pm', employeeId: colleague.id, employeeName: colleague.name,
+      departmentId: colleague.departmentId, startDate: requestDate, endDate: requestDate,
+      dayPart: 'pm', status: 'approved',
+    }),
+    makeRequest({
+      id: 'leave_other_team_pm', employeeId: otherDepartmentMember.id, employeeName: otherDepartmentMember.name,
+      departmentId: otherDepartmentMember.departmentId, startDate: requestDate, endDate: requestDate,
+      dayPart: 'pm', status: 'approved',
+    }),
+  ];
+  const onSubmit = vi.fn().mockResolvedValue(undefined);
+
+  render(
+    <LeaveCalendarView workspaceId="ws_team" members={[employee, manager, colleague, otherDepartmentMember]}
+      departments={departments} currentActor={employee} requests={requests} managers={[manager.id]}
+      onSubmit={onSubmit} onDecide={vi.fn().mockResolvedValue(undefined)} />,
+  );
+  fireEvent.change(screen.getByLabelText('Start date'), { target: { value: requestDate } });
+  fireEvent.change(screen.getByLabelText('Leave duration'), { target: { value: 'pm' } });
+
+  const personalPreview = screen.getByLabelText('Personal overlapping absences');
+  expect(personalPreview.textContent).toContain('所选日期内没有你自己的待审批或已批准重叠休假。');
+  const teamPreview = screen.getByLabelText('Approved overlapping absences');
+  expect(teamPreview.textContent).toContain('Sam Rivera');
+  expect(teamPreview.textContent).toContain('下午半天');
+  expect(teamPreview.textContent).not.toContain('上午半天');
+  expect(teamPreview.textContent).not.toContain('Taylor Kim');
+  expect(screen.getByText('以下仅供协调参考，不影响提交或审批。')).toBeTruthy();
+
+  const submitButton = screen.getByRole('button', { name: '提交申请' }) as HTMLButtonElement;
+  expect(submitButton.disabled).toBe(false);
+  fireEvent.click(submitButton);
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
+    employeeId: employee.id,
+    startDate: requestDate,
+    endDate: requestDate,
+    dayPart: 'pm',
+    note: '',
+  }));
+});
 
 it('submits a request, records a manager decision, shows the employee note, and exports inclusive approved dates', async () => {
   const startDate = today();

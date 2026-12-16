@@ -202,6 +202,59 @@ def test_range_availability_includes_both_date_boundaries_and_exports_csv(tmp_pa
     assert client.get("/api/workspaces/ws_nebula/leave-availability?startDate=2026-12-26&endDate=2026-12-24").status_code == 422
 
 
+def test_employee_availability_is_department_scoped_and_hides_leave_notes(tmp_path: Path) -> None:
+    client = TestClient(create_app(str(tmp_path / "leave.sqlite3")))
+
+    def approve(employee_id: str, manager_id: str, note: str) -> dict[str, str]:
+        request = client.post(
+            "/api/workspaces/ws_nebula/leave-requests",
+            json={"employeeId": employee_id, "startDate": "2026-12-24", "endDate": "2026-12-24", "note": note},
+        ).json()
+        client.post(
+            f"/api/workspaces/ws_nebula/leave-requests/{request['id']}/decision",
+            json={"managerId": manager_id, "decision": "approved", "decisionNote": "Sensitive review note"},
+        )
+        return request
+
+    team_request = approve("mem_zhou", "mem_lin", "Team member's private reason")
+    other_department_request = approve("mem_su", "mem_lin", "Another department's reason")
+
+    response = client.get(
+        "/api/workspaces/ws_nebula/leave-availability?startDate=2026-12-24&endDate=2026-12-24&employeeId=mem_xu"
+    )
+
+    assert response.status_code == 200
+    availability = response.json()
+    assert [row["id"] for row in availability] == [team_request["id"]]
+    assert availability[0]["employeeName"] == "周牧野"
+    assert availability[0]["overlapStartDate"] == "2026-12-24"
+    assert "note" not in availability[0]
+    assert "decisionNote" not in availability[0]
+    assert other_department_request["id"] not in {row["id"] for row in availability}
+    admin_availability = client.get(
+        "/api/workspaces/ws_nebula/leave-availability?startDate=2026-12-24&endDate=2026-12-24&employeeId=mem_lin"
+    ).json()
+    assert {row["id"] for row in admin_availability} == {
+        team_request["id"],
+        other_department_request["id"],
+    }
+
+
+def test_employee_availability_requires_leave_submission_permission(tmp_path: Path) -> None:
+    db_path = tmp_path / "leave.sqlite3"
+    client = TestClient(create_app(str(db_path)))
+    db = sqlite3.connect(db_path)
+    db.execute("UPDATE roles SET permissions_json = '[\"schema:view\"]' WHERE id = 'role_nb_staff'")
+    db.commit()
+    db.close()
+
+    response = client.get(
+        "/api/workspaces/ws_nebula/leave-availability?startDate=2026-12-24&endDate=2026-12-24&employeeId=mem_xu"
+    )
+
+    assert response.status_code == 403
+
+
 def test_cancellation_requires_existing_submission_permission(tmp_path: Path) -> None:
     db_path = tmp_path / "leave.sqlite3"
     client = TestClient(create_app(str(db_path)))

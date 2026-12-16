@@ -2447,10 +2447,51 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ws_id: str,
         start_date: date = Query(alias="startDate"),
         end_date: date = Query(alias="endDate"),
+        employee_id: str | None = Query(default=None, alias="employeeId"),
         db: sqlite3.Connection = Depends(get_conn),
     ) -> list[dict[str, Any]]:
         ensure_workspace(ws_id, db)
-        return approved_leave_requests_for_range(ws_id, start_date, end_date, db)
+        employee = None
+        is_admin = False
+        if employee_id:
+            employee = get_member_in_workspace(employee_id, ws_id, db)
+            verify_permission(employee_id, ws_id, "ticket:submit", db)
+            role_rows = db.execute(
+                "SELECT id, permissions_json FROM roles WHERE workspace_id = ?",
+                (ws_id,),
+            ).fetchall()
+            permissions = {
+                permission
+                for role in role_rows
+                if role["id"] in employee["roleIds"]
+                for permission in json.loads(role["permissions_json"])
+            }
+            is_admin = "org:admin" in permissions
+        requests = approved_leave_requests_for_range(ws_id, start_date, end_date, db)
+        if employee is None:
+            return requests
+        return [
+            {
+                key: request[key]
+                for key in (
+                    "id",
+                    "workspaceId",
+                    "employeeId",
+                    "employeeName",
+                    "departmentId",
+                    "dayPart",
+                    "startDate",
+                    "endDate",
+                    "inclusiveDays",
+                    "durationDays",
+                    "status",
+                    "overlapStartDate",
+                    "overlapEndDate",
+                )
+            }
+            for request in requests
+            if is_admin or request["departmentId"] == employee["departmentId"]
+        ]
 
     @app.get("/api/workspaces/{ws_id}/leave-availability.ics")
     def export_leave_availability_ics(
