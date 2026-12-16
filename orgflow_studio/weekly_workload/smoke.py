@@ -6,7 +6,6 @@ import asyncio
 import os
 import shutil
 import signal
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -25,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE_ID = "ws_nebula"
 
 
-def create_example_project(api_url: str, database_path: Path) -> tuple[str, dict[str, str], dict[str, str]]:
+def create_example_project(api_url: str) -> tuple[str, dict[str, str], dict[str, str]]:
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     project_title = f"成员周负载冒烟项目 {stamp}"
     titles = {
@@ -57,7 +56,6 @@ def create_example_project(api_url: str, database_path: Path) -> tuple[str, dict
         "reschedule": "mem_lin",
         "next_week": "mem_lin",
         "zhou": "mem_zhou",
-        "unassigned": "mem_lin",
     }
     created = api_request(api_url, f"/workspaces/{WORKSPACE_ID}/meetings/{meeting['id']}/tasks", "POST", {
         "actorId": "mem_lin",
@@ -68,17 +66,34 @@ def create_example_project(api_url: str, database_path: Path) -> tuple[str, dict
                 "dueDate": due_dates[key],
                 "sourcePassage": passages[key],
             }
-            for key in titles
+            for key in assignments
         ],
     })
-    task_ids = {key: task["id"] for key, task in zip(titles, created["created"], strict=True)}
-
-    # 项目任务创建 API 要求负责人。保留真实 API 创建过程，再为冒烟场景清空一条负责人。
-    with sqlite3.connect(database_path) as connection:
-        connection.execute(
-            "UPDATE project_tasks SET assignee_id = '', assignee_name = '' WHERE workspace_id = ? AND id = ?",
-            (WORKSPACE_ID, task_ids["unassigned"]),
-        )
+    task_ids = {key: task["id"] for key, task in zip(assignments, created["created"], strict=True)}
+    template = api_request(api_url, f"/workspaces/{WORKSPACE_ID}/project-checklist-templates", "POST", {
+        "actorId": "mem_lin",
+        "name": f"{project_title}未分配模板",
+        "projectId": meeting["id"],
+        "taskIds": [task_ids["reassign"]],
+    })
+    unassigned = api_request(
+        api_url,
+        f"/workspaces/{WORKSPACE_ID}/project-checklist-templates/{template['id']}/apply",
+        "POST",
+        {
+            "actorId": "mem_lin",
+            "projectId": meeting["id"],
+            "projectStartDate": week_start.isoformat(),
+            "tasks": [{
+                "id": template["tasks"][0]["id"],
+                "title": titles["unassigned"],
+                "sourcePassage": passages["unassigned"],
+                "assigneeId": "",
+                "dueDateOffsetDays": 6,
+            }],
+        },
+    )
+    task_ids["unassigned"] = unassigned["created"][0]["id"]
 
     return meeting["id"], task_ids, titles
 
@@ -89,6 +104,7 @@ async def run_browser_flow(
     project_id: str,
     task_ids: dict[str, str],
     titles: dict[str, str],
+    browser_temp_dir: Path,
 ) -> None:
     try:
         from playwright.async_api import async_playwright, expect
@@ -98,20 +114,35 @@ async def run_browser_flow(
         ) from exc
 
     browser_path = Path(
-        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
-    ).resolve()
+        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", Path.home() / ".cache" / "ms-playwright")
+    ).expanduser().resolve()
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
+        executable = Path(playwright.chromium.executable_path)
+        if not executable.is_file():
+            candidates = sorted(browser_path.glob("chromium-*/chrome-linux*/chrome"), reverse=True)
+            candidates.extend(sorted(
+                browser_path.glob("chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"),
+                reverse=True,
+            ))
+            if candidates:
+                executable = candidates[0]
         try:
-            browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+            context = await playwright.chromium.launch_persistent_context(
+                user_data_dir=str(browser_temp_dir),
+                executable_path=str(executable),
+                headless=True,
+                args=["--no-sandbox"],
+                env={**os.environ, "TMPDIR": str(browser_temp_dir)},
+            )
         except Exception as exc:
             raise RuntimeError(
-                "未找到可用 Chromium。请运行 `python -m playwright install chromium`，"
-                "或将 PLAYWRIGHT_BROWSERS_PATH 指向工作区内的浏览器缓存。"
+                f"无法从现有 Playwright 浏览器缓存启动 Chromium：{browser_path}。"
+                "请将 PLAYWRIGHT_BROWSERS_PATH 指向已安装浏览器的缓存目录；此冒烟不会下载浏览器。"
+                f"启动详情：{exc}"
             ) from exc
 
-        context = await browser.new_context()
         page = await context.new_page()
         page.set_default_timeout(60_000)
         page.set_default_navigation_timeout(60_000)
@@ -119,12 +150,9 @@ async def run_browser_flow(
         page.on("console", lambda message: diagnostics.append(f"console.{message.type}: {message.text}")
                 if message.type == "error" else None)
         page.on("pageerror", lambda error: diagnostics.append(f"pageerror: {error}"))
-        page.on("requestfailed", lambda request: diagnostics.append(
-            f"requestfailed: {request.method} {request.url} ({request.failure})"
-        ))
         page.on("response", lambda response: diagnostics.append(
             f"response.{response.status}: {response.request.method} {response.url}"
-        ) if response.status >= 400 else None)
+        ) if response.status >= 500 else None)
 
         async def workload_member(member_name: str):
             return page.get_by_test_id("weekly-workload-member").filter(has_text=member_name)
@@ -162,6 +190,32 @@ async def run_browser_flow(
             unassigned = page.get_by_test_id("weekly-workload-unassigned")
             await expect(unassigned).to_contain_text(titles["unassigned"])
 
+            assignment_filter = page.get_by_label("按分配状态筛选")
+            member_filter = page.get_by_label("按成员筛选")
+            await member_filter.select_option("mem_zhou")
+            await assignment_filter.select_option("assigned")
+            await expect(page.get_by_test_id("weekly-workload-member")).to_have_count(1)
+            await expect(page.get_by_test_id("weekly-workload-member")).to_contain_text("周牧野")
+            await expect(page.get_by_test_id("weekly-workload-unassigned")).to_have_count(0)
+            await assignment_filter.select_option("unassigned")
+            await expect(page.get_by_test_id("weekly-workload-member")).to_have_count(0)
+            await expect(member_filter).to_be_disabled()
+            await expect(member_filter).to_have_value("mem_zhou")
+            await expect(page.get_by_test_id("weekly-workload-unassigned")).to_contain_text(titles["unassigned"])
+            await assignment_filter.select_option("all")
+            await expect(member_filter).to_be_enabled()
+            await expect(page.get_by_test_id("weekly-workload-member")).to_have_count(1)
+            await expect(page.get_by_test_id("weekly-workload-member")).to_contain_text("周牧野")
+
+            await member_filter.select_option("mem_lin")
+            await expect(page.get_by_test_id("weekly-workload-member")).to_have_count(1)
+            await expect(page.get_by_test_id("weekly-workload-member")).to_contain_text("林知夏")
+            await expect(page.get_by_test_id("weekly-workload-member")).not_to_contain_text("周牧野")
+            await member_filter.select_option("mem_zhou")
+            await expect(page.get_by_test_id("weekly-workload-member")).to_have_count(1)
+            await expect(page.get_by_test_id("weekly-workload-member")).to_contain_text("周牧野")
+            await member_filter.select_option("all")
+
             await page.get_by_role("button", name="下一周").click()
             await expect(lin).to_contain_text("本周 1 项待办")
             await expect(lin).to_contain_text(titles["next_week"])
@@ -180,8 +234,16 @@ async def run_browser_flow(
 
             await page.get_by_role("button", name="返回成员周负载查看最新统计").click()
             await expect(page.get_by_label("按项目筛选")).to_have_value(project_id)
+            await expect(page.get_by_label("按分配状态筛选")).to_have_value("all")
             lin = await workload_member("林知夏")
             zhou = await workload_member("周牧野")
+            async with page.expect_response(
+                lambda response: response.request.method == "GET"
+                and response.url.endswith(f"/workspaces/{WORKSPACE_ID}/tasks"),
+            ) as refreshed_response:
+                await page.get_by_role("button", name="刷新成员周负载").click()
+            if (await refreshed_response.value).status != 200:
+                raise RuntimeError("改派后刷新成员周负载失败。")
             await expect(lin).to_contain_text("本周 1 项待办")
             await expect(zhou).to_contain_text("本周 2 项待办")
             await expect(zhou).to_contain_text(titles["reassign"])
@@ -222,6 +284,9 @@ async def run_browser_flow(
             lin = await workload_member("林知夏")
             await expect(lin).to_contain_text("本周 2 项待办")
             await expect(lin).to_contain_text(titles["reschedule"])
+
+            if diagnostics:
+                raise RuntimeError("浏览器出现 console.error、pageerror 或 HTTP 5xx：\n" + "\n".join(diagnostics))
         except Exception:
             print("Chromium 浏览器诊断日志：", file=sys.stderr)
             print("\n".join(diagnostics) or "（无浏览器诊断事件）", file=sys.stderr)
@@ -229,9 +294,8 @@ async def run_browser_flow(
         finally:
             await page.close()
             await context.close()
-            await browser.close()
 
-    print("已验证成员周负载、周次切换、未分配任务、负责人改派、截止日期调整与刷新后的持久化结果。")
+    print("已验证成员周负载、成员与分配状态筛选、周次切换、未分配任务、任务改派与改期后刷新持久化。")
 
 
 def main() -> int:
@@ -239,9 +303,22 @@ def main() -> int:
         print("请先在仓库根目录运行 npm ci", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
+    temp_root = Path(os.environ.get("TMPDIR") or tempfile.gettempdir()).expanduser().resolve()
     temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="weekly-workload-", dir=temp_root))
+    for index in range(256):
+        browser_temp_dir = temp_root / f"b{index:x}"
+        try:
+            browser_temp_dir.mkdir(mode=0o700)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise RuntimeError(f"无法在临时目录分配 Chromium 配置目录：{temp_root}")
+    old_tmpdir = os.environ.get("TMPDIR")
+    old_tempfile_tempdir = tempfile.tempdir
+    os.environ["TMPDIR"] = str(run_dir)
+    tempfile.tempdir = str(run_dir)
     api_process: subprocess.Popen[bytes] | None = None
     web_process: subprocess.Popen[bytes] | None = None
     try:
@@ -250,12 +327,14 @@ def main() -> int:
         database_path = run_dir / "orgflow.sqlite3"
         api_env = os.environ.copy()
         api_env["ORGFLOW_DB_PATH"] = str(database_path)
+        api_env["PYTHONDONTWRITEBYTECODE"] = "1"
         python_paths = [str(ROOT)]
         if api_env.get("PYTHONPATH"):
             python_paths.append(api_env["PYTHONPATH"])
         api_env["PYTHONPATH"] = os.pathsep.join(python_paths)
         web_env = os.environ.copy()
         web_env["ORGFLOW_API_TARGET"] = f"http://127.0.0.1:{api_port}"
+        web_env["PYTHONDONTWRITEBYTECODE"] = "1"
 
         with api_log.open("wb") as log_handle:
             api_process = subprocess.Popen(
@@ -270,7 +349,7 @@ def main() -> int:
             )
         api_url = f"http://127.0.0.1:{api_port}"
         wait_for_server(f"{api_url}/api/health", api_process, api_log)
-        project_id, task_ids, titles = create_example_project(api_url, database_path)
+        project_id, task_ids, titles = create_example_project(api_url)
 
         with web_log.open("wb") as log_handle:
             web_process = subprocess.Popen(
@@ -287,10 +366,10 @@ def main() -> int:
         frontend_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(frontend_url, web_process, web_log)
         wait_for_server(f"{frontend_url}/api/health", web_process, web_log)
-        asyncio.run(run_browser_flow(frontend_url, api_url, project_id, task_ids, titles))
+        asyncio.run(run_browser_flow(frontend_url, api_url, project_id, task_ids, titles, browser_temp_dir))
         print(
             "PASS 真实端到端冒烟：FastAPI/SQLite + Vite + Chromium；按周查看多成员负载，"
-            "改派负责人和截止日期并验证统计与刷新结果。"
+            "按成员和分配状态筛选、改派负责人和截止日期并验证刷新结果。"
         )
         return 0
     except Exception as exc:  # noqa: BLE001 - report startup and real-browser failures
@@ -312,6 +391,12 @@ def main() -> int:
         else:
             stop(web_process)
         stop(api_process)
+        if old_tmpdir is None:
+            os.environ.pop("TMPDIR", None)
+        else:
+            os.environ["TMPDIR"] = old_tmpdir
+        tempfile.tempdir = old_tempfile_tempdir
+        shutil.rmtree(browser_temp_dir, ignore_errors=True)
         shutil.rmtree(run_dir, ignore_errors=True)
 
 

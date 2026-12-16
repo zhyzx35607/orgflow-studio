@@ -23,8 +23,8 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 - **项目工时与周报**：会议作为项目、会议行动项作为任务。成员在任务详情中开始或停止计时，也可补录历史记录，并修改或删除本人记录。计时状态会保存，刷新后仍可继续。负责人可从项目导航按自然周和成员查看项目、成员及任务汇总，下载 CSV，并从汇总行打开原任务。沿用项目所在空间的可见范围，工时只记录实际投入，不用于推断绩效，也不涉及考勤或薪资。
 - **任务评论与附件**：在任务详情中按时间查看讨论、补充说明和决策，评论显示作者与时间，只有作者可以编辑或删除自己的评论；可上传常见文档和图片，查看附件数量并下载，只有上传者可以删除自己上传的附件。刷新后评论和附件仍保留；项目任务列表显示评论数、最近评论更新时间和未读数，点击讨论入口可直接打开对应任务。
 - **项目任务日历**：按周或月查看有截止日期的项目任务，展示标题、负责人和截止日期，并醒目标记已逾期或三天内到期的未完成任务。可按项目和负责人筛选，在日历中调整排期，或打开任务侧栏修改截止日期；若新日期超出当前视图，日历会自动切换到对应日期，并可跳转到原任务详情。
-- **项目成员任务负载**：从顶栏按项目和成员查看未完成任务数，以及已逾期和未来 14 天内到期的任务；可筛选成员并从任务链接打开现有详情，调整负责人或状态后查看更新后的负载。
-- **成员周负载**：按周一至周日查看项目成员的任务负载、本周截止任务和逾期数量，并单独列出所选项目范围内全部未分配的未完成任务；可打开任务详情调整负责人或截止日期，保存后立即查看最新统计。
+- **项目成员任务负载**：从顶栏按项目和成员查看未完成任务数，以及已逾期和未来 14 天内到期的任务；可从任务链接打开现有详情，调整负责人或状态后刷新负载。任务数量不代表工时或成员实际容量。
+- **成员周负载**：按周一至周日查看项目成员的本周未完成任务数、本周截止任务和逾期数量，可按项目、成员和分配状态筛选，并单独列出所选项目范围内全部未分配的未完成任务；可打开任务详情调整负责人或截止日期，保存后刷新统计。任务数量不代表工时或成员实际容量。
 - **个人今日清单**：从顶栏集中查看当前成员在多个项目中的逾期、今日和未来 14 天内到期任务，可直接完成任务、调整截止日期，或打开所属项目任务。
 - **项目任务清单模板**：在真实项目详情中勾选任务即可另存为模板，模板保留任务分组、描述、检查清单、顺序和前置依赖。新建项目时可选择模板并预览将生成的任务，确认后一次创建整套可编辑任务。新任务从初始状态开始，默认不分配人员、不复制日期，也不会带入评论、工时或运行记录；来源项目、模板和新项目彼此独立。模板支持改名、复制和删除。
 - **单项任务模板**可从真实任务保存可复用字段，在其他项目的任务创建流程中预览、编辑并套用。模板按组织空间管理，生成任务的项目状态独立维护。
@@ -168,9 +168,9 @@ PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.
 
 ## 项目成员任务负载
 
-打开顶栏的「成员任务负载」，可查看当前工作区各项目成员的未完成任务数量和近期到期任务，成员按未完成任务数从高到低排列。未完成数量统计所有未完成任务；近期任务列表只显示有截止日期、已逾期或未来 14 天内到期的未完成任务，因此没有截止日期的任务仍计入数量。可按项目和成员筛选，也可选择「全部项目」或「全部成员」对比分配情况。
+打开顶栏的「成员任务负载」，可查看当前工作区各项目成员的未完成任务数量和近期到期任务，成员按未完成任务数从高到低排列。未完成数量统计所有未完成任务；近期任务列表只显示有截止日期、已逾期或未来 14 天内到期的未完成任务，因此没有截止日期的任务仍计入数量。可按项目和成员筛选，也可选择「全部项目」或「全部成员」对比分配情况。这里的任务数量不代表工时或成员实际容量。
 
-点击任务标题会打开现有任务详情。可在详情中调整负责人或任务状态并保存；返回成员任务负载后会按最新任务数据立即重新统计，改派的任务计入新负责人成员，已完成的任务从未完成统计和近期到期列表中移除。
+点击任务标题会打开现有任务详情。可在详情中调整负责人或任务状态并保存；返回成员任务负载后会重新读取任务数据，也可点击「刷新」主动更新，改派的任务计入新负责人成员，已完成的任务从未完成统计和近期到期列表中移除。
 
 真实浏览器冒烟会启动临时后端和前端，创建示例项目与任务，按成员检查未完成数量和近期任务，通过任务链接修改负责人及状态，再验证筛选和视图更新：
 
@@ -189,14 +189,16 @@ PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.
 
 ## 成员周负载
 
-从顶栏打开「成员周负载」，可按项目或成员筛选，并用「上一周」「下一周」切换自然周（周一至周日）。成员卡片显示本周相关的未完成任务数、本周截止任务数、全部未完成任务数和当前周内的逾期数量，同时列出相关任务的项目及截止日期。截止日在所选周内，或项目时间线排期与所选周相交的未完成任务会计入本周负载；逾期数量仅在查看当前周时显示。
+从顶栏打开「成员周负载」，可按项目、成员或分配状态筛选，并用「上一周」「下一周」切换自然周（周一至周日）。成员卡片显示本周未完成任务数、本周截止任务数和全部未完成任务数，同时列出相关任务的项目及截止日期。截止日在所选周内，或项目时间线排期与所选周相交的未完成任务会计入本周负载；查看当前周时还会显示全部已逾期未完成任务的数量，不限于本周截止的任务。负载以任务数量统计，不代表工时或成员实际容量。
 
-「未分配任务」列表汇总所选项目范围内没有有效负责人的未完成任务，不受周次筛选限制，也包含没有截止日期的任务。点击成员卡片或未分配列表中的任务会打开原有任务详情，可修改负责人或截止日期。保存后点击「返回成员周负载查看最新统计」，视图会保留项目、成员和周次筛选，并重新读取任务数据；改派会同步调整相关成员的待办数，改期会将任务计入新日期对应的周。
+分配状态可选「全部」「已分配」「未分配」：「全部」同时展示成员汇总和未分配任务，「已分配」仅展示成员汇总，「未分配」仅展示未分配列表并停用成员筛选。成员筛选只作用于成员卡片，不影响未分配列表。「未分配任务」列表汇总所选项目范围内没有有效负责人的未完成任务，不受周次筛选限制，也包含没有截止日期的任务。
 
-真实浏览器冒烟会使用临时后端、前端和数据库创建多成员项目及跨日期任务，再验证周次查看、未分配任务、任务改派和统计刷新。按仓库前述说明准备 Python、npm 与 Playwright/Chromium 环境后运行：
+点击成员汇总或未分配列表中的任务会打开原有任务详情，可修改负责人、截止日期或任务状态。保存后点击「返回成员周负载查看最新统计」，视图会保留项目、成员、分配状态和周次筛选并重新读取任务数据，也可点击「刷新」主动更新；改派会同步调整相关成员的待办数，已完成的任务不再计入负载，改期后按更新的截止日期和时间线排期重新计算各周负载。
+
+真实浏览器冒烟会使用临时后端、前端和数据库创建多成员项目及跨日期任务，再验证成员与分配状态筛选、周次查看、未分配任务、任务改派与改期后的刷新和持久化。按仓库前述说明准备 Python、npm 与 Playwright/Chromium 环境后运行：
 
 ```bash
-PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.weekly_workload.smoke
+PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" python scripts/smoke_team_capacity.py
 ```
 
 ## 个人今日清单
@@ -368,7 +370,7 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_timeoff_ci_recovery.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_org_chart_export.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
@@ -380,7 +382,7 @@ python -m orgflow_studio.project_calendar.smoke
 python -m orgflow_studio.task_dependencies.smoke
 python -m orgflow_studio.task_comments_attachments.smoke
 python -m orgflow_studio.assignee_workload.smoke
-python -m orgflow_studio.weekly_workload.smoke
+python scripts/smoke_team_capacity.py
 python scripts/smoke_project_checklist_templates.py
 python -m orgflow_studio.personal_agenda.smoke
 ```
