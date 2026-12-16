@@ -567,6 +567,13 @@ def stop(process: subprocess.Popen[bytes] | None) -> None:
         process.wait(timeout=5)
 
 
+def runtime_temp_root() -> Path:
+    temp_root = Path(tempfile.gettempdir()).expanduser().resolve()
+    if os.name == "posix" and len(str(temp_root)) > 32 and Path("/tmp").is_dir():
+        return Path("/tmp")
+    return temp_root
+
+
 def main(command: str = "python examples/team_time_off/smoke.py") -> int:
     artifact_dir = Path(
         os.environ.get(
@@ -586,7 +593,7 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
     ):
         (artifact_dir / name).unlink(missing_ok=True)
 
-    temp_root = Path(os.environ.get("TMPDIR", ROOT / ".tmp")).expanduser().resolve()
+    temp_root = runtime_temp_root()
     temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="team-time-off-", dir=temp_root))
     old_tempdir = tempfile.tempdir
