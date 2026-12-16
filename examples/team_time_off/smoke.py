@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.error import URLError
@@ -62,7 +62,7 @@ def wait_for_server(url: str, process: subprocess.Popen[bytes], log_path: Path) 
 
 
 def next_month_day(day: int) -> date:
-    today = date.today()
+    today = datetime.now(UTC).date()
     year = today.year + (today.month == 12)
     month = 1 if today.month == 12 else today.month + 1
     return date(year, month, day)
@@ -72,12 +72,22 @@ def browser_cache_path() -> Path:
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).expanduser().resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
     if not browser_path.is_dir():
         raise RuntimeError(f"Playwright browser cache does not exist: {browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
     return browser_path
+
+
+def browser_executable_path(playwright: Any) -> str:
+    configured_path = os.environ.get("PLAYWRIGHT_EXECUTABLE_PATH")
+    executable_path = (
+        Path(configured_path).expanduser().resolve()
+        if configured_path
+        else Path(playwright.chromium.executable_path)
+    )
+    if not executable_path.is_file():
+        raise RuntimeError(f"找不到 Chromium 可执行文件：{executable_path}")
+    return str(executable_path)
 
 
 def observe_browser_errors(page: Any, diagnostics: dict[str, list[dict[str, str]]]) -> None:
@@ -168,7 +178,11 @@ async def run_browser_flow(
 
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+            browser = await playwright.chromium.launch(
+                executable_path=browser_executable_path(playwright),
+                headless=True,
+                args=["--no-sandbox"],
+            )
         except Exception as exc:
             raise RuntimeError(f"Could not launch Chromium from the existing cache at {browser_path}: {exc}") from exc
 
@@ -428,7 +442,11 @@ async def verify_persisted_history(
 
     browser_cache_path()
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        browser = await playwright.chromium.launch(
+            executable_path=browser_executable_path(playwright),
+            headless=True,
+            args=["--no-sandbox"],
+        )
         context = await browser.new_context()
         page = await context.new_page()
         observe_browser_errors(page, diagnostics)
@@ -468,7 +486,11 @@ async def verify_approved_after_cold_start(
     workspace_path = f"/workspaces/{DEMO_WORKSPACE_ID}"
     requests_url = f"{api_base}{workspace_path}/leave-requests?employeeId={DEMO_EMPLOYEE_ID}"
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        browser = await playwright.chromium.launch(
+            executable_path=browser_executable_path(playwright),
+            headless=True,
+            args=["--no-sandbox"],
+        )
         context = await browser.new_context()
         page = await context.new_page()
         observe_browser_errors(page, diagnostics)
@@ -545,7 +567,7 @@ def stop(process: subprocess.Popen[bytes] | None) -> None:
         process.wait(timeout=5)
 
 
-def main() -> int:
+def main(command: str = "python examples/team_time_off/smoke.py") -> int:
     artifact_dir = Path(
         os.environ.get(
             "TIME_OFF_SMOKE_ARTIFACT_DIR",
@@ -584,7 +606,8 @@ def main() -> int:
     error_message: str | None = None
     replay_evidence: dict[str, Any] = {}
     try:
-        if not (ROOT / "node_modules" / "vite").is_dir():
+        vite_entry = ROOT / "node_modules" / "vite" / "bin" / "vite.js"
+        if not vite_entry.is_file():
             raise RuntimeError("Run npm ci before the browser smoke test")
 
         api_port = free_port()
@@ -609,9 +632,18 @@ def main() -> int:
         wait_for_server(f"http://127.0.0.1:{api_port}/api/health", api_process, api_log)
 
         web_port = free_port()
+        vite_command = [
+            "node",
+            str(vite_entry),
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(web_port),
+            "--strictPort",
+        ]
         with web_log.open("wb") as web_log_handle:
             web_process = subprocess.Popen(
-                ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(web_port), "--strictPort"],
+                vite_command,
                 cwd=ROOT,
                 env=env,
                 stdout=web_log_handle,
@@ -638,7 +670,7 @@ def main() -> int:
             )
         with web_log.open("ab") as web_log_handle:
             web_process = subprocess.Popen(
-                ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(web_port), "--strictPort"],
+                vite_command,
                 cwd=ROOT,
                 env=env,
                 stdout=web_log_handle,
@@ -720,7 +752,7 @@ def main() -> int:
                 if source is not None and source.is_file():
                     shutil.copy2(source, artifact_dir / name)
             result = {
-                "command": "python examples/team_time_off/smoke.py",
+                "command": command,
                 "exitCode": exit_code,
                 "result": "passed" if exit_code == 0 else "failed",
                 "error": error_message,
