@@ -12,6 +12,13 @@ interface MeetingFinderViewProps {
   organizer: Pick<WorkspaceMember, 'id' | 'name' | 'email'>;
 }
 
+interface ConfirmedInvitation {
+  proposalKey: string;
+  meetingId?: string;
+  meetingDate: string;
+  invitation?: string;
+}
+
 function dateInputValue(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -107,6 +114,7 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
   const [selectedSlotKey, setSelectedSlotKey] = useState('');
   const [shareStatus, setShareStatus] = useState('');
   const [downloadingInvitation, setDownloadingInvitation] = useState(false);
+  const [confirmedInvitation, setConfirmedInvitation] = useState<ConfirmedInvitation | null>(null);
   const organizerTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const selectedAttendees = useMemo(
@@ -138,6 +146,15 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
   const slots = search && 'slots' in search ? search.slots : [];
   const selectedSlot = slots.find((slot) => `${slot.startUtc}/${slot.endUtc}` === selectedSlotKey) ?? slots[0];
   const proposalAttendees = selectedAttendees;
+  const proposalKey = selectedSlot ? JSON.stringify({
+    startUtc: selectedSlot.startUtc,
+    endUtc: selectedSlot.endUtc,
+    durationMinutes,
+    organizerId: organizer.id,
+    organizerTimeZone,
+    attendees: selectedAttendees.map(({ id, name, email, timezone }) => ({ id, name, email, timezone })),
+  }) : '';
+  const existingInvitation = confirmedInvitation?.proposalKey === proposalKey ? confirmedInvitation : null;
   const toggleId = (id: string, values: string[], setValues: React.Dispatch<React.SetStateAction<string[]>>) => {
     setValues(values.includes(id) ? values.filter((value) => value !== id) : [...values, id]);
     setSelectedSlotKey('');
@@ -161,24 +178,31 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
 
     try {
       if (defaultGateway.getMode() === 'fastapi') {
-        const meeting = await defaultGateway.createMeeting(workspaceId, {
-          title: 'Meeting proposal',
-          meetingDate: dateInTimeZone(selectedSlot.startUtc, organizerTimeZone),
-          notes: message,
-          createdBy: organizer.id,
-          startUtc: selectedSlot.startUtc,
-          endUtc: selectedSlot.endUtc,
-          organizerTimeZone,
-          attendees: selectedSlot.attendeeTimes.map((time) => ({
-            id: time.attendeeId,
-            name: time.attendeeName,
-            email: selectedAttendees.find((profile) => profile.id === time.attendeeId)?.email,
-            timeZone: time.timezone,
-            excludedFromScoring: !time.includedInSearch,
-          })),
-        });
+        const meeting = existingInvitation?.meetingId
+          ? { id: existingInvitation.meetingId, meetingDate: existingInvitation.meetingDate }
+          : await defaultGateway.createMeeting(workspaceId, {
+            title: 'Meeting proposal',
+            meetingDate: dateInTimeZone(selectedSlot.startUtc, organizerTimeZone),
+            notes: message,
+            createdBy: organizer.id,
+            startUtc: selectedSlot.startUtc,
+            endUtc: selectedSlot.endUtc,
+            organizerTimeZone,
+            attendees: selectedSlot.attendeeTimes.map((time) => ({
+              id: time.attendeeId,
+              name: time.attendeeName,
+              email: selectedAttendees.find((profile) => profile.id === time.attendeeId)?.email,
+              timeZone: time.timezone,
+              excludedFromScoring: !time.includedInSearch,
+            })),
+          });
+        if (!existingInvitation?.meetingId) {
+          setConfirmedInvitation({ proposalKey, meetingId: meeting.id, meetingDate: meeting.meetingDate });
+        }
         const invitation = await defaultGateway.exportMeetingIcs(workspaceId, meeting.id);
         downloadCalendar(invitation, `meeting-proposal-${meeting.meetingDate}.ics`);
+      } else if (existingInvitation?.invitation) {
+        downloadCalendar(existingInvitation.invitation, `meeting-proposal-${existingInvitation.meetingDate}.ics`);
       } else {
         const attendeeLines = selectedAttendees.map((attendee) =>
           `ATTENDEE;CN=${escapeIcs(attendee.name)};RSVP=TRUE:mailto:${attendee.email}`,
@@ -203,7 +227,9 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
           'END:VCALENDAR',
           '',
         ].map(foldIcsLine).join('\r\n');
-        downloadCalendar(invitation, `meeting-proposal-${selectedSlot.startUtc.slice(0, 10)}.ics`);
+        const meetingDate = selectedSlot.startUtc.slice(0, 10);
+        setConfirmedInvitation({ proposalKey, meetingDate, invitation });
+        downloadCalendar(invitation, `meeting-proposal-${meetingDate}.ics`);
       }
       setShareStatus('Invitation downloaded');
     } catch (error) {
@@ -343,7 +369,7 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
             {selectedSlot && (
               <div className="meeting-proposal-actions">
                 <button className="btn btn-primary" type="button" onClick={() => void downloadInvitation()} disabled={downloadingInvitation}>
-                  <Download size={16} /> Download ICS invitation
+                  <Download size={16} /> {existingInvitation ? 'Re-download ICS invitation' : 'Download ICS invitation'}
                 </button>
                 <button className="btn btn-outline" type="button" onClick={() => void copyMessage()}>
                   Copy invitation message

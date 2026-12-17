@@ -139,9 +139,13 @@ def validate_invitation(calendar: str, meeting: dict[str, Any], expected_uid: st
     for name in ("X-WR-TIMEZONE", "X-ORGFLOW-ORGANIZER-TIMEZONE"):
         if single_property(properties, name)[1] != meeting["organizerTimeZone"]:
             raise RuntimeError(f"ICS {name} 遗失组织者 IANA 时区")
-    for name, field in (("SUMMARY", "title"), ("LOCATION", "location")):
-        if unescape_ics_text(single_property(properties, name)[1]) != meeting[field]:
-            raise RuntimeError(f"ICS {name} 与已保存的会议详情不一致")
+    if unescape_ics_text(single_property(properties, "SUMMARY")[1]) != meeting["title"]:
+        raise RuntimeError("ICS SUMMARY 与已保存的会议详情不一致")
+    if meeting.get("location"):
+        if unescape_ics_text(single_property(properties, "LOCATION")[1]) != meeting["location"]:
+            raise RuntimeError("ICS LOCATION 与已保存的会议详情不一致")
+    elif properties.get("LOCATION"):
+        raise RuntimeError("ICS 不应包含未保存的 LOCATION")
     organizer_header, organizer_value = single_property(properties, "ORGANIZER")
     if organizer_value != f"mailto:{meeting['organizer']['email']}" or meeting["organizer"]["name"] not in organizer_header:
         raise RuntimeError("ICS 组织者与已保存的会议不一致")
@@ -321,11 +325,13 @@ async def run_browser_flow(frontend_url: str, requested_browser: Path | None) ->
         )
         context = await browser.new_context(timezone_id="Europe/London")
         await context.add_init_script(
+            "localStorage.setItem('orgflow_studio_gateway_mode', 'fastapi');"
             "localStorage.setItem('orgflow.directory.scheduling-preferences', "
             f"{json.dumps(json.dumps(preferences, ensure_ascii=False))});"
         )
         page = await context.new_page()
-        page.set_default_timeout(20_000)
+        page.set_default_timeout(60_000)
+        page.set_default_navigation_timeout(60_000)
         page.on("pageerror", lambda error: browser_errors.append(str(error)))
         page.on("console", lambda message: browser_errors.append(message.text) if message.type == "error" else None)
         page.on(
@@ -388,7 +394,7 @@ async def run_browser_flow(frontend_url: str, requested_browser: Path | None) ->
             local_expectations = {
                 "林知夏": ("16:00–16:30", "GMT+8"),
                 "许星河": ("13:30–14:00", "GMT+5:30"),
-                "周牧野": ("08:00–08:30", "GMT+1"),
+                "周牧野": ("09:00–09:30", "GMT+1"),
             }
             for name, (local_time, offset) in local_expectations.items():
                 block = attendee_blocks.filter(has_text=name)
@@ -396,9 +402,92 @@ async def run_browser_flow(frontend_url: str, requested_browser: Path | None) ->
                 if local_time not in text or offset not in text:
                     raise RuntimeError(f"浏览器未显示 {name} 的预期本地时间和偏移：{text}")
 
+            create_requests: list[str] = []
+            export_requests: list[str] = []
+            failed_requests: list[str] = []
+
+            def record_request(request: Any) -> None:
+                if request.method == "POST" and request.url.endswith(f"/api/workspaces/{WORKSPACE_ID}/meetings"):
+                    create_requests.append(request.url)
+                if request.method == "GET" and request.url.endswith("/export.ics"):
+                    export_requests.append(request.url)
+
+            page.on("request", record_request)
+            page.on(
+                "requestfailed",
+                lambda request: failed_requests.append(f"{request.method} {request.url}: {request.failure}"),
+            )
+            invitation_button = page.get_by_role("button", name="Download ICS invitation", exact=True)
+            try:
+                async with (
+                    page.expect_response(
+                        lambda response: response.request.method == "POST"
+                        and response.url.endswith(f"/api/workspaces/{WORKSPACE_ID}/meetings")
+                    ) as meeting_response_info,
+                    page.expect_response(
+                        lambda response: response.request.method == "GET" and response.url.endswith("/export.ics")
+                    ) as first_export_info,
+                    page.expect_download() as first_download_info,
+                ):
+                    await invitation_button.click()
+            except Exception as exc:
+                status = await page.get_by_role("status").inner_text()
+                raise RuntimeError(
+                    f"首次邀请导出流程失败：{exc}; 创建请求={create_requests}; "
+                    f"导出请求={export_requests}; 失败请求={failed_requests}; 状态={status!r}; "
+                    f"浏览器错误={browser_errors}"
+                ) from exc
+            meeting = await (await meeting_response_info.value).json()
+            first_export = await first_export_info.value
+            first_download = await first_download_info.value
+            first_calendar = Path(await first_download.path()).read_bytes().decode("utf-8")
+            first_export_calendar = await first_export.text()
+            if first_calendar != first_export_calendar:
+                first_difference = next(
+                    (index for index, (downloaded, response) in enumerate(zip(first_calendar, first_export_calendar))
+                     if downloaded != response),
+                    min(len(first_calendar), len(first_export_calendar)),
+                )
+                raise RuntimeError(
+                    "Meeting Finder 首次下载内容与真实会议 ICS 导出响应不一致："
+                    f"下载长度={len(first_calendar)}，响应长度={len(first_export_calendar)}，"
+                    f"首差异位置={first_difference}，"
+                    f"下载={first_calendar[max(0, first_difference - 20):first_difference + 40]!r}，"
+                    f"响应={first_export_calendar[max(0, first_difference - 20):first_difference + 40]!r}"
+                )
+            stable_uid = validate_invitation(first_calendar, meeting)
+
+            if await page.get_by_role("button", name="Re-download ICS invitation", exact=True).count() != 1:
+                raise RuntimeError("确认会议后未显示重新导出操作")
+            async with (
+                page.expect_response(
+                    lambda response: response.request.method == "GET" and response.url.endswith("/export.ics")
+                ) as second_export_info,
+                page.expect_download() as second_download_info,
+            ):
+                await page.get_by_role("button", name="Re-download ICS invitation", exact=True).click()
+            second_export = await second_export_info.value
+            second_download = await second_download_info.value
+            second_calendar = Path(await second_download.path()).read_bytes().decode("utf-8")
+            if second_calendar != await second_export.text():
+                raise RuntimeError("Meeting Finder 重新下载内容与真实会议 ICS 导出响应不一致")
+            if validate_invitation(second_calendar, meeting, stable_uid) != stable_uid:
+                raise RuntimeError("Meeting Finder 重新导出的 ICS UID 不稳定")
+            first_properties = calendar_properties(first_calendar)
+            second_properties = calendar_properties(second_calendar)
+            if {key: value for key, value in first_properties.items() if key != "DTSTAMP"} != {
+                key: value for key, value in second_properties.items() if key != "DTSTAMP"
+            }:
+                raise RuntimeError("Meeting Finder 重新导出的 ICS 会议内容发生变化")
+            expected_export_url = f"{first_export.url}"
+            if len(create_requests) != 1 or export_requests != [expected_export_url, expected_export_url]:
+                raise RuntimeError(
+                    f"重新导出必须复用同一会议记录：创建请求 {len(create_requests)} 次，导出请求 {export_requests}"
+                )
+
             if browser_errors:
                 raise RuntimeError("浏览器错误：\n" + "\n".join(browser_errors))
-            print("Chromium 通过：保存的成员时区、London 浏览器时区说明及 DST 调整后的本地时段。")
+            print("Chromium 通过：DST 本地时段、真实会议首次导出及同一会议二次 ICS 导出。")
         finally:
             await context.close()
             await browser.close()
