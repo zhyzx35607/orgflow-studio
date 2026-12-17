@@ -291,6 +291,21 @@ export interface Meeting {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  startUtc?: string | null;
+  endUtc?: string | null;
+  organizerTimeZone?: string | null;
+  organizer?: { id?: string; name: string; email: string } | null;
+  attendees?: MeetingInvitationAttendee[];
+  location?: string;
+  description?: string;
+}
+
+export interface MeetingInvitationAttendee {
+  id: string;
+  name?: string;
+  email?: string;
+  timeZone?: string;
+  excludedFromScoring?: boolean;
 }
 
 export interface MeetingAction {

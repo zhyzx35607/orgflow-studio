@@ -75,8 +75,6 @@ async def run_browser_flow(frontend_url: str, api_url: str, run_dir: Path) -> No
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Playwright 浏览器目录须位于工作区内：{browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
@@ -472,8 +470,8 @@ def main() -> int:
         print("请先在仓库根目录运行 npm ci", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR") or tempfile.gettempdir()).resolve()
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="task-timeline-", dir=temp_root))
     web_process: subprocess.Popen[bytes] | None = None
     api_process: subprocess.Popen[bytes] | None = None

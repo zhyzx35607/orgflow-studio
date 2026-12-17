@@ -2,13 +2,14 @@ import React, { useMemo, useState } from 'react';
 import { CalendarClock, Check, Clock3, Download, UsersRound } from 'lucide-react';
 import { TeamDirectoryProfile } from '../data/teamDirectory';
 import { findMeetingSlots, MeetingSlot } from '../engine/meetingFinder';
+import { defaultGateway } from '../services/gateway';
 import { WorkspaceMember } from '../types/domain';
 import './MeetingFinderView.css';
 
 interface MeetingFinderViewProps {
   workspaceId: string;
   profiles: TeamDirectoryProfile[];
-  organizer: Pick<WorkspaceMember, 'name' | 'email'>;
+  organizer: Pick<WorkspaceMember, 'id' | 'name' | 'email'>;
 }
 
 function dateInputValue(date: Date): string {
@@ -26,6 +27,17 @@ function addDays(date: Date, days: number): Date {
 
 function formatUtc(date: string): string {
   return new Date(date).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+function dateInTimeZone(date: string, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(date));
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
 }
 
 function escapeIcs(value: string): string {
@@ -94,6 +106,8 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
   const [endDate, setEndDate] = useState(() => dateInputValue(addDays(new Date(), 14)));
   const [selectedSlotKey, setSelectedSlotKey] = useState('');
   const [shareStatus, setShareStatus] = useState('');
+  const [downloadingInvitation, setDownloadingInvitation] = useState(false);
+  const organizerTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const selectedAttendees = useMemo(
     () => attendees.filter((profile) => selectedIds.includes(profile.id)),
@@ -111,7 +125,7 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
         })),
         startDate,
         endDate,
-        organizerTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        organizerTimeZone,
         durationMinutes,
         limit: 8,
         excludedAttendeeIds: excludedIds.filter((id) => selectedIds.includes(id)),
@@ -119,7 +133,7 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
     } catch (error) {
       return { error: error instanceof Error ? error.message : 'Unable to calculate meeting times.' };
     }
-  }, [selectedAttendees, startDate, endDate, durationMinutes, excludedIds, selectedIds]);
+  }, [selectedAttendees, startDate, endDate, durationMinutes, excludedIds, selectedIds, organizerTimeZone]);
 
   const slots = search && 'slots' in search ? search.slots : [];
   const selectedSlot = slots.find((slot) => `${slot.startUtc}/${slot.endUtc}` === selectedSlotKey) ?? slots[0];
@@ -130,38 +144,73 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
     setShareStatus('');
   };
 
-  const downloadInvitation = () => {
-    if (!selectedSlot) return;
-    const attendeeLines = selectedAttendees.map((attendee) =>
-      `ATTENDEE;CN=${escapeIcs(attendee.name)};RSVP=TRUE:mailto:${attendee.email}`,
-    );
-    const message = makeInvitationMessage(selectedSlot, selectedAttendees, durationMinutes);
-    const invitation = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'PRODID:-//OrgFlow Studio//Meeting Finder//EN',
-      'CALSCALE:GREGORIAN',
-      'METHOD:REQUEST',
-      'BEGIN:VEVENT',
-      `UID:${crypto.randomUUID()}@orgflow-studio`,
-      `DTSTAMP:${formatUtc(new Date().toISOString())}`,
-      `DTSTART:${formatUtc(selectedSlot.startUtc)}`,
-      `DTEND:${formatUtc(selectedSlot.endUtc)}`,
-      `ORGANIZER;CN=${escapeIcs(organizer.name)}:mailto:${organizer.email}`,
-      `SUMMARY:${escapeIcs('Meeting proposal')}`,
-      `DESCRIPTION:${escapeIcs(message)}`,
-      'STATUS:TENTATIVE',
-      ...attendeeLines,
-      'END:VEVENT',
-      'END:VCALENDAR',
-      '',
-    ].map(foldIcsLine).join('\r\n');
+  const downloadCalendar = (invitation: string, fileName: string) => {
     const url = URL.createObjectURL(new Blob([invitation], { type: 'text/calendar;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `meeting-proposal-${selectedSlot.startUtc.slice(0, 10)}.ics`;
+    link.download = fileName;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const downloadInvitation = async () => {
+    if (!selectedSlot || downloadingInvitation) return;
+    setDownloadingInvitation(true);
+    setShareStatus('');
+    const message = makeInvitationMessage(selectedSlot, selectedAttendees, durationMinutes);
+
+    try {
+      if (defaultGateway.getMode() === 'fastapi') {
+        const meeting = await defaultGateway.createMeeting(workspaceId, {
+          title: 'Meeting proposal',
+          meetingDate: dateInTimeZone(selectedSlot.startUtc, organizerTimeZone),
+          notes: message,
+          createdBy: organizer.id,
+          startUtc: selectedSlot.startUtc,
+          endUtc: selectedSlot.endUtc,
+          organizerTimeZone,
+          attendees: selectedSlot.attendeeTimes.map((time) => ({
+            id: time.attendeeId,
+            name: time.attendeeName,
+            email: selectedAttendees.find((profile) => profile.id === time.attendeeId)?.email,
+            timeZone: time.timezone,
+            excludedFromScoring: !time.includedInSearch,
+          })),
+        });
+        const invitation = await defaultGateway.exportMeetingIcs(workspaceId, meeting.id);
+        downloadCalendar(invitation, `meeting-proposal-${meeting.meetingDate}.ics`);
+      } else {
+        const attendeeLines = selectedAttendees.map((attendee) =>
+          `ATTENDEE;CN=${escapeIcs(attendee.name)};RSVP=TRUE:mailto:${attendee.email}`,
+        );
+        const invitation = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//OrgFlow Studio//Meeting Finder//EN',
+          'CALSCALE:GREGORIAN',
+          'METHOD:REQUEST',
+          'BEGIN:VEVENT',
+          `UID:${crypto.randomUUID()}@orgflow-studio`,
+          `DTSTAMP:${formatUtc(new Date().toISOString())}`,
+          `DTSTART:${formatUtc(selectedSlot.startUtc)}`,
+          `DTEND:${formatUtc(selectedSlot.endUtc)}`,
+          `ORGANIZER;CN=${escapeIcs(organizer.name)}:mailto:${organizer.email}`,
+          `SUMMARY:${escapeIcs('Meeting proposal')}`,
+          `DESCRIPTION:${escapeIcs(message)}`,
+          'STATUS:TENTATIVE',
+          ...attendeeLines,
+          'END:VEVENT',
+          'END:VCALENDAR',
+          '',
+        ].map(foldIcsLine).join('\r\n');
+        downloadCalendar(invitation, `meeting-proposal-${selectedSlot.startUtc.slice(0, 10)}.ics`);
+      }
+      setShareStatus('Invitation downloaded');
+    } catch (error) {
+      setShareStatus(error instanceof Error ? error.message : 'Unable to download meeting invitation.');
+    } finally {
+      setDownloadingInvitation(false);
+    }
   };
 
   const copyMessage = async () => {
@@ -282,7 +331,7 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
                         <div className={time.includedInSearch ? '' : 'is-excluded'} key={time.attendeeId}>
                           <span>{time.attendeeName}</span>
                           <strong>{localRange(slot, time.attendeeId)}</strong>
-                          <small>{time.start.zoneLabel}{time.includedInSearch ? '' : ' · excluded from match'}</small>
+                          <small>{time.start.zoneLabel} · {time.timezone}{time.includedInSearch ? '' : ' · excluded from match'}</small>
                         </div>
                       ))}
                     </div>
@@ -293,7 +342,7 @@ export const MeetingFinderView: React.FC<MeetingFinderViewProps> = ({ workspaceI
 
             {selectedSlot && (
               <div className="meeting-proposal-actions">
-                <button className="btn btn-primary" type="button" onClick={downloadInvitation}>
+                <button className="btn btn-primary" type="button" onClick={() => void downloadInvitation()} disabled={downloadingInvitation}>
                   <Download size={16} /> Download ICS invitation
                 </button>
                 <button className="btn btn-outline" type="button" onClick={() => void copyMessage()}>

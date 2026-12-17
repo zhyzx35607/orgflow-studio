@@ -90,8 +90,10 @@ npm run dev
 要在真实 FastAPI HTTP 服务中验证审批工单的实际下一步负责人、权限限制、会签流转和重启持久化，可先准备 Python 3 及后端依赖：
 
 ```bash
-python -m venv .tmp/venv
-. .tmp/venv/bin/activate
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
+mkdir -p "$TMPDIR"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
 python -m pip install -r backend/requirements.txt
 ```
 
@@ -102,6 +104,51 @@ python scripts/smoke_flow_next_action.py --clean
 ```
 
 脚本会自动选择随机本地端口，启动隔离的 FastAPI 后端和临时 SQLite 数据库，通过真实 HTTP API 创建并提交低金额采购工单，读取接口返回的实际下一步负责人，验证非负责人被拒、负责人初审、实际会签人依次审批、审计记录以及后端重启后的持久化。权限验证使用后端成员和角色授权校验，不涉及登录或 Bearer token。`--clean` 会在结束时删除临时数据库和日志；不带该参数且运行成功时，会保留 `.tmp/flow-next-action-*` 现场。失败时可查看现场目录中的 `backend-first-run.log` 和 `backend-after-restart.log`。
+
+## 时区配置与会议查找
+
+在仓库根目录运行 `docker compose up --build`，构建完成后打开 `http://localhost:8000`，即可使用会议查找。本地依赖安装、离线演示及前后端启动步骤见[快速运行](#快速运行)。
+
+### 配置成员时区与工作时间
+
+1. 在页面右上角选择组织空间，打开 `Team Directory`（团队目录），点击需要配置的成员。
+2. 在成员详情的 `Scheduling preferences` 中填写 `Timezone`，使用有效的 IANA 时区标识，例如 `Asia/Shanghai`、`Europe/London` 或 `America/New_York`。
+3. 在 `Weekly working hours` 中勾选工作日，并为每天设置当地时间的开始与结束时刻。取消勾选表示当天休息。
+4. 点击 `Save scheduling preferences` 保存，再为其他参会成员完成配置。
+
+默认时区为 `Asia/Shanghai`，默认工作时间为周一至周五 `09:00–17:00`。配置按组织空间和成员分别保存在当前浏览器的 LocalStorage 中，刷新后可继续使用。
+
+### 查找跨时区会议时间
+
+1. 从顶栏打开 `Meeting Finder`，在 `Attendees` 中勾选当前空间的参会成员。
+2. 在 `Meeting duration` 中选择会议时长，支持 30、45、60、90 或 120 分钟。
+3. 设置 `Start date` 和 `End date`，结束日期应晚于或等于开始日期。日期范围按当前浏览器的时区解释，页面会显示所用时区。
+4. 在自动更新的 `Suggested times` 中查看并选择候选时间。每个候选项会显示各位参会人的当地日期、起止时间和时区偏移，换算会根据会议日期处理夏令时。
+
+`Working-hour match` 表示会议完整落在参与工作时间匹配的成员各自的工作时段内。没有共同工作时段时，页面会提示并列出 `Off-hours compromise`（非工作时间折中方案）。候选时间依据成员资料中的工作时间计算，实际日历空闲情况需由参会人确认。
+
+如需放宽某位成员的工作时间约束，可勾选其姓名下的 `Exclude working hours`。搜索会使用其余成员的工作时间，该成员仍会显示当地时间并保留在邀请名单中。
+
+### 导出与分享邀请
+
+选择候选时间后，可使用页面下方的两个按钮。
+
+- `Download ICS invitation` 下载 `.ics` 日历邀请，可导入支持 iCalendar 的日历应用。文件以当前成员身份作为组织者，包含全部已选参会人、UTC 起止时间和暂定状态（`TENTATIVE`）。
+- `Copy invitation message` 复制纯文本邀请，包含会议时长、每位参会人的当地日期与时间、时区信息，以及工作时间匹配排除标记，可粘贴到邮件或聊天中请参会人确认。
+
+### 浏览器冒烟验证
+
+在已激活的 Python 虚拟环境中，从仓库根目录安装依赖并运行验证。虚拟环境的创建步骤见[前后端完整运行](#前后端完整运行)。
+
+```bash
+npm ci
+python -m pip install -r backend/requirements.txt -r examples/meeting_finder/requirements.txt
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers"
+python -m playwright install chromium
+python scripts/smoke-meeting-finder.py
+```
+
+脚本会自动启动 Vite 和真实 Chromium，验证三个时区的成员配置、刷新持久化、夏令时切换前后的时间匹配、工作时间排除，以及 ICS 下载和邀请文本复制。
 
 ## 组织图 SVG 导出
 
@@ -135,7 +182,7 @@ python scripts/smoke_org_chart_export.py
 要在真实应用中验证开始与停止计时、刷新恢复、历史补录、本人修改和删除，以及周次与成员筛选、CSV 下载，可安装浏览器冒烟依赖并运行：
 
 ```bash
-export TMPDIR="$PWD/.tmp"
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
 mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
@@ -157,7 +204,7 @@ python -m orgflow_studio.time_entries.smoke
 要在真实 Chromium 浏览器中创建三条项目任务、拖动改期、刷新核对日期，并检查只读成员权限，可安装浏览器依赖后运行：
 
 ```bash
-export TMPDIR="$PWD/.tmp"
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
 mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
@@ -191,7 +238,7 @@ python scripts/smoke_task_calendar.py
 真实浏览器冒烟会启动临时后端和前端，创建示例项目与任务，按成员检查未完成数量和近期任务，通过任务链接修改负责人及状态，再验证筛选和视图更新：
 
 ```bash
-export TMPDIR="$PWD/.tmp"
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
 mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
@@ -359,7 +406,7 @@ python -m orgflow_studio.team_directory.smoke
 会议行动项 API 的持久化与导出检查需先启动 FastAPI。使用临时数据库和默认地址可运行：
 
 ```bash
-export TMPDIR="$PWD/.tmp"
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
 mkdir -p "$TMPDIR"
 ORGFLOW_DB_PATH="$TMPDIR/orgflow-meetings.sqlite3" uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
