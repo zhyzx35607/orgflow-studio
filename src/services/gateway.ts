@@ -13,6 +13,7 @@ import {
   LeaveRequest,
   KnowledgeDocCard,
   Meeting,
+  MeetingAgendaItem,
   MeetingActionSuggestion,
   MeetingAction,
   ProjectTask,
@@ -224,6 +225,7 @@ function createDefaultMeetingStore(): MeetingStore {
 type NewMeeting = Pick<Meeting, 'title' | 'meetingDate' | 'notes' | 'createdBy'> &
   Partial<Pick<Meeting, 'startUtc' | 'endUtc' | 'organizerTimeZone' | 'attendees' | 'location' | 'description'>>;
 type MeetingEdits = Pick<Meeting, 'title' | 'meetingDate' | 'notes'>;
+type MeetingAgendaItemInput = Pick<MeetingAgendaItem, 'title' | 'ownerId' | 'estimatedMinutes'>;
 type NewMeetingAction = Pick<MeetingAction, 'title' | 'assigneeId' | 'dueDate' | 'sourcePassage'> & {
   actorId: string;
 };
@@ -380,22 +382,26 @@ export class OrgFlowGateway {
     if (this.mode === 'fastapi') {
       const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/meetings`);
       if (!res.ok) throw new Error('无法读取会议纪要。');
-      return (await res.json()) as Meeting[];
+      const meetings = (await res.json()) as Meeting[];
+      return meetings.map((meeting) => ({ ...meeting, agendaItems: meeting.agendaItems ?? [] }));
     }
-    return loadMeetingStore().meetings.filter((meeting) => meeting.workspaceId === workspaceId);
+    return loadMeetingStore().meetings
+      .filter((meeting) => meeting.workspaceId === workspaceId)
+      .map((meeting) => ({ ...meeting, agendaItems: meeting.agendaItems ?? [] }));
   }
 
   public async getMeeting(workspaceId: string, meetingId: string): Promise<Meeting> {
     if (this.mode === 'fastapi') {
       const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}`);
       if (!res.ok) throw new Error('Failed to load meeting');
-      return (await res.json()) as Meeting;
+      const meeting = (await res.json()) as Meeting;
+      return { ...meeting, agendaItems: meeting.agendaItems ?? [] };
     }
     const meeting = loadMeetingStore().meetings.find(
       (item) => item.id === meetingId && item.workspaceId === workspaceId,
     );
     if (!meeting) throw new Error('Meeting not found');
-    return meeting;
+    return { ...meeting, agendaItems: meeting.agendaItems ?? [] };
   }
 
   public async createMeeting(workspaceId: string, meeting: NewMeeting): Promise<Meeting> {
@@ -416,6 +422,7 @@ export class OrgFlowGateway {
       workspaceId,
       createdAt: now,
       updatedAt: now,
+      agendaItems: [],
     };
     saveMeetingStore({ ...store, meetings: [created, ...store.meetings] });
     return created;
@@ -457,6 +464,210 @@ export class OrgFlowGateway {
       meetings: store.meetings.map((meeting) => meeting.id === meetingId ? updated : meeting),
     });
     return updated;
+  }
+
+  public async listMeetingAgendaItems(
+    workspaceId: string,
+    meetingId: string,
+  ): Promise<MeetingAgendaItem[]> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/agenda-items`,
+      );
+      if (!response.ok) throw new Error('无法读取会议议程。');
+      return (await response.json()) as MeetingAgendaItem[];
+    }
+    const meeting = await this.getMeeting(workspaceId, meetingId);
+    return [...(meeting.agendaItems ?? [])].sort((left, right) => left.position - right.position);
+  }
+
+  public async createMeetingAgendaItem(
+    workspaceId: string,
+    meetingId: string,
+    input: MeetingAgendaItemInput,
+  ): Promise<MeetingAgendaItem> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/agenda-items`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        },
+      );
+      if (!response.ok) throw new Error('添加议题失败。');
+      return (await response.json()) as MeetingAgendaItem;
+    }
+
+    const store = loadMeetingStore();
+    const meeting = store.meetings.find(
+      (item) => item.id === meetingId && item.workspaceId === workspaceId,
+    );
+    if (!meeting) throw new Error('未找到会议。');
+    const members = loadLocalBundle().members;
+    const owner = input.ownerId
+      ? members.find((member) => member.id === input.ownerId && member.workspaceId === workspaceId)
+      : null;
+    if (input.ownerId && !owner) throw new Error('请选择当前空间内的负责人。');
+    const agendaItems = meeting.agendaItems ?? [];
+    const created: MeetingAgendaItem = {
+      ...input,
+      title: input.title.trim(),
+      id: `agenda_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      ownerName: owner?.name ?? null,
+      position: agendaItems.length,
+    };
+    const updatedMeeting = { ...meeting, agendaItems: [...agendaItems, created], updatedAt: new Date().toISOString() };
+    saveMeetingStore({
+      ...store,
+      meetings: store.meetings.map((item) => item.id === meetingId ? updatedMeeting : item),
+    });
+    return created;
+  }
+
+  public async updateMeetingAgendaItem(
+    workspaceId: string,
+    meetingId: string,
+    agendaItemId: string,
+    edits: MeetingAgendaItemInput,
+  ): Promise<MeetingAgendaItem> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/agenda-items/${agendaItemId}`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(edits),
+        },
+      );
+      if (!response.ok) throw new Error('保存议题失败。');
+      return (await response.json()) as MeetingAgendaItem;
+    }
+
+    const store = loadMeetingStore();
+    const meeting = store.meetings.find(
+      (item) => item.id === meetingId && item.workspaceId === workspaceId,
+    );
+    const existing = meeting?.agendaItems?.find((item) => item.id === agendaItemId);
+    if (!meeting || !existing) throw new Error('未找到议题。');
+    const members = loadLocalBundle().members;
+    const owner = edits.ownerId
+      ? members.find((member) => member.id === edits.ownerId && member.workspaceId === workspaceId)
+      : null;
+    if (edits.ownerId && !owner) throw new Error('请选择当前空间内的负责人。');
+    const updated: MeetingAgendaItem = {
+      ...existing,
+      ...edits,
+      title: edits.title.trim(),
+      ownerName: owner?.name ?? null,
+    };
+    const updatedMeeting = {
+      ...meeting,
+      agendaItems: meeting.agendaItems?.map((item) => item.id === agendaItemId ? updated : item),
+      updatedAt: new Date().toISOString(),
+    };
+    saveMeetingStore({
+      ...store,
+      meetings: store.meetings.map((item) => item.id === meetingId ? updatedMeeting : item),
+    });
+    return updated;
+  }
+
+  public async deleteMeetingAgendaItem(
+    workspaceId: string,
+    meetingId: string,
+    agendaItemId: string,
+  ): Promise<void> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/agenda-items/${agendaItemId}`,
+        { method: 'DELETE' },
+      );
+      if (!response.ok) throw new Error('删除议题失败。');
+      return;
+    }
+
+    const store = loadMeetingStore();
+    const meeting = store.meetings.find(
+      (item) => item.id === meetingId && item.workspaceId === workspaceId,
+    );
+    if (!meeting) throw new Error('未找到会议。');
+    const agendaItems = (meeting.agendaItems ?? [])
+      .filter((item) => item.id !== agendaItemId)
+      .map((item, position) => ({ ...item, position }));
+    const updatedMeeting = { ...meeting, agendaItems, updatedAt: new Date().toISOString() };
+    saveMeetingStore({
+      ...store,
+      meetings: store.meetings.map((item) => item.id === meetingId ? updatedMeeting : item),
+    });
+  }
+
+  public async reorderMeetingAgendaItems(
+    workspaceId: string,
+    meetingId: string,
+    itemIds: string[],
+  ): Promise<void> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/agenda-items/reorder`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ itemIds }),
+        },
+      );
+      if (!response.ok) throw new Error('更新议题顺序失败。');
+      return;
+    }
+
+    const store = loadMeetingStore();
+    const meeting = store.meetings.find(
+      (item) => item.id === meetingId && item.workspaceId === workspaceId,
+    );
+    if (!meeting) throw new Error('未找到会议。');
+    const currentItems = meeting.agendaItems ?? [];
+    if (itemIds.length !== currentItems.length || new Set(itemIds).size !== currentItems.length) {
+      throw new Error('议题顺序无效。');
+    }
+    const itemsById = new Map(currentItems.map((item) => [item.id, item]));
+    const agendaItems = itemIds.map((id, position) => {
+      const item = itemsById.get(id);
+      if (!item) throw new Error('议题顺序无效。');
+      return { ...item, position };
+    });
+    const updatedMeeting = { ...meeting, agendaItems, updatedAt: new Date().toISOString() };
+    saveMeetingStore({
+      ...store,
+      meetings: store.meetings.map((item) => item.id === meetingId ? updatedMeeting : item),
+    });
+  }
+
+  public async exportMeetingAgendaMarkdown(workspaceId: string, meetingId: string): Promise<string> {
+    if (this.mode === 'fastapi') {
+      const response = await fetch(
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/export/agenda.md`,
+      );
+      if (!response.ok) throw new Error('导出会议议程失败。');
+      return response.text();
+    }
+    const meeting = await this.getMeeting(workspaceId, meetingId);
+    const agendaItems = await this.listMeetingAgendaItems(workspaceId, meetingId);
+    return [
+      `# ${meeting.title}`,
+      '',
+      `Date: ${meeting.meetingDate}`,
+      '',
+      '## Agenda',
+      '',
+      ...(agendaItems.length
+        ? agendaItems.map((item) => {
+          const owner = item.ownerName ? ` — ${item.ownerName}` : '';
+          const duration = item.estimatedMinutes !== null ? ` (${item.estimatedMinutes} min)` : '';
+          return `- ${item.title}${owner}${duration}`;
+        })
+        : ['暂无议题']),
+      '',
+    ].join('\n');
   }
 
   public async createMeetingAction(

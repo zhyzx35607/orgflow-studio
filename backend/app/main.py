@@ -166,6 +166,16 @@ class CreateMeetingActionPayload(BaseModel):
     actorId: str
 
 
+class MeetingAgendaItemPayload(BaseModel):
+    title: str = Field(min_length=1)
+    ownerId: str | None = None
+    estimatedMinutes: int | None = Field(default=None, ge=0)
+
+
+class ReorderMeetingAgendaPayload(BaseModel):
+    itemIds: list[str]
+
+
 class ConfirmProjectTaskPayload(BaseModel):
     title: str = Field(min_length=1)
     assigneeId: str
@@ -330,6 +340,17 @@ def meeting_action_from_row(row: sqlite3.Row) -> dict[str, Any]:
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
         "completedAt": row["completed_at"],
+    }
+
+
+def meeting_agenda_item_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "ownerId": row["owner_id"],
+        "ownerName": row["owner_name"] or "",
+        "estimatedMinutes": row["estimated_minutes"],
+        "position": row["position"],
     }
 
 
@@ -979,6 +1000,21 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ).fetchall()
         return [meeting_action_from_row(row) for row in rows]
 
+    def meeting_agenda_items_for_meeting(
+        ws_id: str,
+        meeting_id: str,
+        db: sqlite3.Connection,
+    ) -> list[dict[str, Any]]:
+        rows = db.execute(
+            """
+            SELECT * FROM meeting_agenda_items
+            WHERE workspace_id = ? AND meeting_id = ?
+            ORDER BY position, id
+            """,
+            (ws_id, meeting_id),
+        ).fetchall()
+        return [meeting_agenda_item_from_row(row) for row in rows]
+
     def meeting_with_actions(
         ws_id: str,
         meeting_id: str,
@@ -993,6 +1029,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         return {
             **meeting_from_row(row),
             "actions": meeting_actions_for_meeting(ws_id, meeting_id, db),
+            "agendaItems": meeting_agenda_items_for_meeting(ws_id, meeting_id, db),
         }
 
     def normalize_meeting_invitation(
@@ -1276,6 +1313,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             {
                 **meeting_from_row(row),
                 "actions": meeting_actions_for_meeting(ws_id, row["id"], db),
+                "agendaItems": meeting_agenda_items_for_meeting(ws_id, row["id"], db),
             }
             for row in rows
         ]
@@ -1338,6 +1376,178 @@ def create_app(db_path: str | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         ensure_workspace(ws_id, db)
         return meeting_with_actions(ws_id, meeting_id, db)
+
+    @app.get("/api/workspaces/{ws_id}/meetings/{meeting_id}/agenda-items")
+    def list_meeting_agenda_items(
+        ws_id: str,
+        meeting_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict[str, Any]]:
+        ensure_workspace(ws_id, db)
+        meeting_with_actions(ws_id, meeting_id, db)
+        return meeting_agenda_items_for_meeting(ws_id, meeting_id, db)
+
+    @app.post(
+        "/api/workspaces/{ws_id}/meetings/{meeting_id}/agenda-items",
+        status_code=201,
+    )
+    def create_meeting_agenda_item(
+        ws_id: str,
+        meeting_id: str,
+        body: MeetingAgendaItemPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        meeting_with_actions(ws_id, meeting_id, db)
+        title = body.title.strip()
+        if not title:
+            raise HTTPException(status_code=422, detail="议题标题不能为空。")
+
+        owner = get_member_in_workspace(body.ownerId, ws_id, db) if body.ownerId else None
+        position_row = db.execute(
+            """
+            SELECT COALESCE(MAX(position), -1) + 1 AS next_position
+            FROM meeting_agenda_items
+            WHERE workspace_id = ? AND meeting_id = ?
+            """,
+            (ws_id, meeting_id),
+        ).fetchone()
+        now = utc_now_iso()
+        item_id = f"agenda_{uuid.uuid4().hex[:12]}"
+        db.execute(
+            """
+            INSERT INTO meeting_agenda_items
+                (id, workspace_id, meeting_id, title, owner_id, owner_name,
+                 estimated_minutes, position, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                item_id,
+                ws_id,
+                meeting_id,
+                title,
+                owner["id"] if owner else None,
+                owner["name"] if owner else "",
+                body.estimatedMinutes,
+                position_row["next_position"],
+                now,
+                now,
+            ),
+        )
+        db.commit()
+        row = db.execute(
+            "SELECT * FROM meeting_agenda_items WHERE workspace_id = ? AND meeting_id = ? AND id = ?",
+            (ws_id, meeting_id, item_id),
+        ).fetchone()
+        return meeting_agenda_item_from_row(row)
+
+    @app.put("/api/workspaces/{ws_id}/meetings/{meeting_id}/agenda-items/reorder")
+    def reorder_meeting_agenda_items(
+        ws_id: str,
+        meeting_id: str,
+        body: ReorderMeetingAgendaPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict[str, Any]]:
+        ensure_workspace(ws_id, db)
+        meeting_with_actions(ws_id, meeting_id, db)
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            current_items = meeting_agenda_items_for_meeting(ws_id, meeting_id, db)
+            current_ids = [item["id"] for item in current_items]
+            if len(body.itemIds) != len(set(body.itemIds)) or set(body.itemIds) != set(current_ids):
+                raise HTTPException(
+                    status_code=422,
+                    detail="排序列表必须完整且仅包含当前会议的议题。",
+                )
+            for position, item_id in enumerate(body.itemIds):
+                db.execute(
+                    """
+                    UPDATE meeting_agenda_items
+                    SET position = ?, updated_at = ?
+                    WHERE workspace_id = ? AND meeting_id = ? AND id = ?
+                    """,
+                    (position, utc_now_iso(), ws_id, meeting_id, item_id),
+                )
+            db.commit()
+        except HTTPException:
+            db.rollback()
+            raise
+        except Exception:
+            db.rollback()
+            raise
+        return meeting_agenda_items_for_meeting(ws_id, meeting_id, db)
+
+    @app.put("/api/workspaces/{ws_id}/meetings/{meeting_id}/agenda-items/{item_id}")
+    def update_meeting_agenda_item(
+        ws_id: str,
+        meeting_id: str,
+        item_id: str,
+        body: MeetingAgendaItemPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        meeting_with_actions(ws_id, meeting_id, db)
+        existing = db.execute(
+            """
+            SELECT id FROM meeting_agenda_items
+            WHERE workspace_id = ? AND meeting_id = ? AND id = ?
+            """,
+            (ws_id, meeting_id, item_id),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="在当前会议中找不到这项议题。")
+
+        title = body.title.strip()
+        if not title:
+            raise HTTPException(status_code=422, detail="议题标题不能为空。")
+        owner = get_member_in_workspace(body.ownerId, ws_id, db) if body.ownerId else None
+        db.execute(
+            """
+            UPDATE meeting_agenda_items
+            SET title = ?, owner_id = ?, owner_name = ?, estimated_minutes = ?, updated_at = ?
+            WHERE workspace_id = ? AND meeting_id = ? AND id = ?
+            """,
+            (
+                title,
+                owner["id"] if owner else None,
+                owner["name"] if owner else "",
+                body.estimatedMinutes,
+                utc_now_iso(),
+                ws_id,
+                meeting_id,
+                item_id,
+            ),
+        )
+        db.commit()
+        row = db.execute(
+            "SELECT * FROM meeting_agenda_items WHERE workspace_id = ? AND meeting_id = ? AND id = ?",
+            (ws_id, meeting_id, item_id),
+        ).fetchone()
+        return meeting_agenda_item_from_row(row)
+
+    @app.delete(
+        "/api/workspaces/{ws_id}/meetings/{meeting_id}/agenda-items/{item_id}",
+        status_code=204,
+    )
+    def delete_meeting_agenda_item(
+        ws_id: str,
+        meeting_id: str,
+        item_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> Response:
+        ensure_workspace(ws_id, db)
+        meeting_with_actions(ws_id, meeting_id, db)
+        cursor = db.execute(
+            """
+            DELETE FROM meeting_agenda_items
+            WHERE workspace_id = ? AND meeting_id = ? AND id = ?
+            """,
+            (ws_id, meeting_id, item_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="在当前会议中找不到这项议题。")
+        db.commit()
+        return Response(status_code=204)
 
     @app.post("/api/workspaces/{ws_id}/meetings/find")
     def find_meetings(
@@ -2497,6 +2707,38 @@ def create_app(db_path: str | None = None) -> FastAPI:
             content,
             media_type="text/calendar; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="meeting-{meeting_id}.ics"'},
+        )
+
+    @app.get("/api/workspaces/{ws_id}/meetings/{meeting_id}/export/agenda.md")
+    def export_meeting_agenda_markdown(
+        ws_id: str,
+        meeting_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> Response:
+        ensure_workspace(ws_id, db)
+        meeting = meeting_with_actions(ws_id, meeting_id, db)
+        lines = [
+            f"# {meeting['title']}",
+            "",
+            f"Date: {meeting['meetingDate']}",
+            "",
+            "## Agenda",
+            "",
+        ]
+        if meeting["agendaItems"]:
+            for item in meeting["agendaItems"]:
+                line = f"- {item['title']}"
+                if item["ownerName"]:
+                    line += f" — {item['ownerName']}"
+                if item["estimatedMinutes"] is not None:
+                    line += f" ({item['estimatedMinutes']} min)"
+                lines.append(line)
+        else:
+            lines.append("暂无议题")
+        return Response(
+            "\n".join(lines) + "\n",
+            media_type="text/markdown",
+            headers={"Content-Disposition": f'attachment; filename="meeting-{meeting_id}-agenda.md"'},
         )
 
     @app.post("/api/workspaces/{ws_id}/docs", status_code=201)

@@ -121,9 +121,117 @@
   gap: 8px;
 }
 
+.meeting-agenda-header-actions,
+.meeting-agenda-item-actions,
+.meeting-agenda-form-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.meeting-agenda-items {
+  display: grid;
+  gap: 8px;
+}
+
+.meeting-agenda-empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--border-color);
+  border-radius: 8px;
+  text-align: center;
+}
+
+.meeting-agenda-item {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.meeting-agenda-item-content {
+  min-width: 0;
+}
+
+.meeting-agenda-item-content h4 {
+  margin: 0;
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.meeting-agenda-item-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.meeting-agenda-item-actions .icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.meeting-agenda-form {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: minmax(180px, 2fr) minmax(160px, 1fr) minmax(130px, 0.8fr);
+  align-items: end;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.meeting-agenda-new-form {
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--surface-muted, #f7f8fa);
+}
+
+.meeting-agenda-form label {
+  display: grid;
+  gap: 5px;
+  color: var(--text-secondary, #586174);
+  font-size: 12px;
+}
+
+.meeting-agenda-form input,
+.meeting-agenda-form select {
+  min-width: 0;
+  min-height: 36px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  padding: 7px 9px;
+  color: var(--text-main);
+  background: #fff;
+  font: inherit;
+}
+
+.meeting-agenda-form-actions {
+  grid-column: 1 / -1;
+}
+
 @media (max-width: 640px) {
   .meeting-task-schedule {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .meeting-agenda-header-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .meeting-agenda-form {
+    grid-template-columns: 1fr;
   }
 }

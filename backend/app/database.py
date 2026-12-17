@@ -150,6 +150,19 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             description TEXT NOT NULL DEFAULT ''
         );
 
+        CREATE TABLE IF NOT EXISTS meeting_agenda_items (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            meeting_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            owner_id TEXT,
+            owner_name TEXT NOT NULL DEFAULT '',
+            estimated_minutes INTEGER,
+            position INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS project_tasks (
             id TEXT PRIMARY KEY,
             workspace_id TEXT NOT NULL,
@@ -243,6 +256,8 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             ON meeting_actions (workspace_id, assignee_id, status, due_date);
         CREATE INDEX IF NOT EXISTS meeting_actions_workspace_meeting
             ON meeting_actions (workspace_id, meeting_id, status, due_date);
+        CREATE INDEX IF NOT EXISTS meeting_agenda_items_workspace_meeting_position
+            ON meeting_agenda_items (workspace_id, meeting_id, position, id);
         CREATE INDEX IF NOT EXISTS project_tasks_workspace_assignee
             ON project_tasks (workspace_id, assignee_id, status, due_date);
         CREATE INDEX IF NOT EXISTS project_tasks_workspace_meeting
