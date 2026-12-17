@@ -16,7 +16,7 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 - **动态表单与安全公式**：使用 JSON Schema 定义表单，支持联动显隐、跨字段校验、明细行聚合和确定性 AST 公式计算。前后端均不使用动态代码执行。
 - **审批工作流**：通过 DAG 配置串行审批、并行会签、条件路由、退回、转交、撤销和审计轨迹，并可检查 SLA 超时。
 - **组织空间与知识卡片**：内置星云智造协同空间和海港生科研究院。角色权限和业务数据按空间隔离，知识卡片可关联表单和流程。
-- **会议行动项**：记录会议、整理会议纪要、将选中文本分派为有负责人和截止日期的行动项，并导出会议摘要。
+- **会议纪要、议程与行动项**：记录会议、整理会议纪要、维护按顺序排列且注明负责人和预计时长的议题，并将选中文本分派为有负责人和截止日期的行动项。会议纪要、议程和日历邀请可分别导出。
 - **会议时间建议**：依据成员资料中的时区与每周工作时间，查找多人可参加的时间，并导出日历邀请或本地时间说明。
 - **休假与团队日历**：成员可提交全天或半天休假申请，具备现有审批权限的经理可审批。月历按团队展示已批准休假和待审批申请；日期可用情况按所选区间统计已批准休假、全天可用人数和半天休假，并可导出 iCalendar 与 CSV。
 - **团队目录**：搜索成员、查看汇报关系与团队资料，并通过链接打开相应团队筛选；可将当前筛选结果的组织图导出为独立 SVG，用于文档与汇报分享。
@@ -35,7 +35,7 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 
 ### 一键启动完整应用
 
-确保 Docker Engine 已启动并安装 Docker Compose v2 后，在仓库根目录运行：
+确保 Docker 引擎（Docker Engine）已启动并安装 Docker Compose v2 后，在仓库根目录运行：
 
 ```bash
 docker compose up --build
@@ -85,7 +85,7 @@ npm run dev
 
 在页面右上角切换到 FastAPI 后端模式。SQLite 默认数据库位于 `backend/data/orgflow.sqlite3`。测试或临时运行时，可通过 `ORGFLOW_DB_PATH` 指定数据库文件，例如 `ORGFLOW_DB_PATH="$TMPDIR/orgflow.sqlite3"`。
 
-### 审批工作流下一步负责人 smoke
+### 审批工作流下一步负责人冒烟验证
 
 要在真实 FastAPI HTTP 服务中验证审批工单的实际下一步负责人、权限限制、会签流转和重启持久化，可先准备 Python 3 及后端依赖：
 
@@ -103,7 +103,7 @@ python -m pip install -r backend/requirements.txt
 python scripts/smoke_flow_next_action.py --clean
 ```
 
-脚本会自动选择随机本地端口，启动隔离的 FastAPI 后端和临时 SQLite 数据库，通过真实 HTTP API 创建并提交低金额采购工单，读取接口返回的实际下一步负责人，验证非负责人被拒、负责人初审、实际会签人依次审批、审计记录以及后端重启后的持久化。权限验证使用后端成员和角色授权校验，不涉及登录或 Bearer token。`--clean` 会在结束时删除临时数据库和日志；不带该参数且运行成功时，会保留 `.tmp/flow-next-action-*` 现场。失败时可查看现场目录中的 `backend-first-run.log` 和 `backend-after-restart.log`。
+脚本会自动选择随机本地端口，启动隔离的 FastAPI 后端和临时 SQLite 数据库，通过真实 HTTP API 创建并提交低金额采购工单，读取接口返回的实际下一步负责人，验证非负责人被拒、负责人初审、实际会签人依次审批、审计记录以及后端重启后的持久化。权限验证使用后端成员和角色授权校验，不涉及登录或 Bearer 令牌。`--clean` 会在结束时删除临时数据库和日志；不带该参数且运行成功时，会保留 `.tmp/flow-next-action-*` 现场。失败时可查看现场目录中的 `backend-first-run.log` 和 `backend-after-restart.log`。
 
 ## 时区配置与会议查找
 
@@ -111,30 +111,30 @@ python scripts/smoke_flow_next_action.py --clean
 
 ### 配置成员时区与工作时间
 
-1. 在页面右上角选择组织空间，打开 `Team Directory`（团队目录），点击需要配置的成员。
-2. 在成员详情的 `Scheduling preferences` 中填写 `Timezone`，使用有效的 IANA 时区标识，例如 `Asia/Shanghai`、`Europe/London` 或 `America/New_York`。
-3. 在 `Weekly working hours` 中勾选工作日，并为每天设置当地时间的开始与结束时刻。取消勾选表示当天休息。
-4. 点击 `Save scheduling preferences` 保存，再为其他参会成员完成配置。
+1. 在页面右上角选择组织空间，打开团队目录（`Team Directory`），点击需要配置的成员。
+2. 在成员详情的排期偏好（`Scheduling preferences`）中填写时区（`Timezone`），使用有效的 IANA 时区标识，例如 `Asia/Shanghai`、`Europe/London` 或 `America/New_York`。
+3. 在每周工作时间（`Weekly working hours`）中勾选工作日，并为每天设置当地时间的开始与结束时刻。取消勾选表示当天休息。
+4. 点击保存排期偏好（`Save scheduling preferences`），再为其他参会成员完成配置。
 
 默认时区为 `Asia/Shanghai`，默认工作时间为周一至周五 `09:00–17:00`。配置按组织空间和成员分别保存在当前浏览器的 LocalStorage 中，刷新后可继续使用。
 
 ### 查找跨时区会议时间
 
-1. 从顶栏打开 `Meeting Finder`，在 `Attendees` 中勾选当前空间的参会成员。
-2. 在 `Meeting duration` 中选择会议时长，支持 30、45、60、90 或 120 分钟。
-3. 设置 `Start date` 和 `End date`，结束日期应晚于或等于开始日期。日期范围按当前浏览器的时区解释，页面会显示所用时区。
-4. 在自动更新的 `Suggested times` 中查看并选择候选时间。每个候选项会显示各位参会人的当地日期、起止时间和时区偏移，换算会根据会议日期处理夏令时。
+1. 从顶栏打开会议查找（`Meeting Finder`），在参会人（`Attendees`）中勾选当前空间的参会成员。
+2. 在会议时长（`Meeting duration`）中选择时长，支持 30、45、60、90 或 120 分钟。
+3. 设置开始日期（`Start date`）和结束日期（`End date`），结束日期应晚于或等于开始日期。日期范围按当前浏览器的时区解释，页面会显示所用时区。
+4. 在自动更新的建议时间（`Suggested times`）中查看并选择候选时间。每个候选项会显示各位参会人的当地日期、起止时间和时区偏移，换算会根据会议日期处理夏令时。
 
-`Working-hour match` 表示会议完整落在参与工作时间匹配的成员各自的工作时段内。没有共同工作时段时，页面会提示并列出 `Off-hours compromise`（非工作时间折中方案）。候选时间依据成员资料中的工作时间计算，实际日历空闲情况需由参会人确认。
+工作时间匹配（`Working-hour match`）表示会议完整落在参与工作时间匹配的成员各自的工作时段内。没有共同工作时段时，页面会提示并列出非工作时间折中方案（`Off-hours compromise`）。候选时间依据成员资料中的工作时间计算，实际日历空闲情况需由参会人确认。
 
-如需放宽某位成员的工作时间约束，可勾选其姓名下的 `Exclude working hours`。搜索会使用其余成员的工作时间，该成员仍会显示当地时间并保留在邀请名单中。
+如需放宽某位成员的工作时间约束，可勾选其姓名下的忽略工作时间限制（`Exclude working hours`）。搜索会使用其余成员的工作时间，该成员仍会显示当地时间并保留在邀请名单中。
 
 ### 导出与分享邀请
 
 选择候选时间后，可使用页面下方的两个按钮。
 
-- `Download ICS invitation` 下载 `.ics` 日历邀请，可导入支持 iCalendar 的日历应用。文件以当前成员身份作为组织者，包含全部已选参会人、UTC 起止时间和暂定状态（`TENTATIVE`）。
-- `Copy invitation message` 复制纯文本邀请，包含会议时长、每位参会人的当地日期与时间、时区信息，以及工作时间匹配排除标记，可粘贴到邮件或聊天中请参会人确认。
+- 下载 ICS 邀请（`Download ICS invitation`）可获取 `.ics` 日历邀请，并导入支持 iCalendar 的日历应用。文件以当前成员身份作为组织者，包含全部已选参会人、UTC 起止时间和暂定状态（`TENTATIVE`）。
+- 复制邀请文本（`Copy invitation message`）可复制纯文本邀请，其中包含会议时长、每位参会人的当地日期与时间、时区信息，以及工作时间匹配排除标记，可粘贴到邮件或聊天中请参会人确认。
 
 ### 浏览器冒烟验证
 
@@ -150,9 +150,28 @@ python scripts/smoke-meeting-finder.py
 
 脚本会自动启动 Vite 和真实 Chromium，验证三个时区的成员配置、刷新持久化、夏令时切换前后的时间匹配、工作时间排除，以及 ICS 下载和邀请文本复制。
 
+## 会议议程
+
+从顶栏打开「会议纪要行动项」，在会议列表中选择一份会议纪要即可查看和维护议程。议题可填写标题、负责人和预计分钟数，也可编辑内容并调整顺序；会议详情会按议程顺序显示议题。
+
+点击「导出议程 Markdown」可将议程下载为单独的 Markdown 文件。有议题时，文件会按顺序列出议题、负责人和预计分钟数；没有议题时，页面显示空议程提示，导出的文件会包含「暂无议题」。议程文件与原有会议纪要 Markdown 导出和会议邀请 `.ics` 相互独立。
+
+### 浏览器冒烟验证
+
+确保已安装 Node.js、npm 和 Python 3，并在仓库根目录运行以下命令。
+
+```bash
+python -m pip install -r backend/requirements.txt -r examples/meeting_finder/requirements.txt
+npm ci
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+python scripts/smoke_meeting_agenda.py
+```
+
+脚本会启动隔离的临时 SQLite 后端、Vite 和 Chromium，检查议题的创建与编辑、排序后的刷新持久化、议程页面内容和 Markdown 导出，并验证空议程提示及其导出内容。运行前请确认该缓存已包含 Playwright 所需版本的 Chromium；如 Chromium 位于其他缓存目录，请将 `PLAYWRIGHT_BROWSERS_PATH` 指向该目录。
+
 ## 组织图 SVG 导出
 
-打开现有的 `Team Directory`（团队目录）页面，点击标题区的「导出 SVG」，即可下载当前筛选范围的组织图，无需先选中成员或进入独立页面。筛选结果为空时，导出按钮不可用。
+打开团队目录（`Team Directory`）页面，点击标题区的「导出 SVG」，即可下载当前筛选范围的组织图，无需先选中成员或进入独立页面。筛选结果为空时，导出按钮不可用。
 
 导出范围仅包含当前工作区中符合搜索词（`query`）、团队（`team`）、地点（`location`）和技能（`skill`）筛选的成员，不会自动补入已被筛选排除的经理。图中保留成员姓名、岗位，以及导出成员之间原有的直接汇报关系；经理不在导出范围内时，不会跨级补连。SVG 不包含邮箱、电话等联系方式，可直接在浏览器中独立打开，也可用于文档和汇报分享。
 
@@ -248,7 +267,7 @@ PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright inst
 PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.assignee_workload.smoke
 ```
 
-该冒烟使用真实 FastAPI、Vite 和 Chromium，不依赖假 Mock；服务启动最多等待 90 秒，API 请求超时为 15 秒，浏览器操作和页面导航超时均为 60 秒，切换 FastAPI 网关等待工作区快照最多 60 秒。任一超时都会令冒烟失败，并在退出时停止临时服务、清理临时数据库和日志；服务启动失败时，错误信息会附带对应服务日志。
+该冒烟使用真实 FastAPI、Vite 和 Chromium，不依赖模拟服务；服务启动最多等待 90 秒，API 请求超时为 15 秒，浏览器操作和页面导航超时均为 60 秒，切换 FastAPI 网关等待工作区快照最多 60 秒。任一超时都会令冒烟失败，并在退出时停止临时服务、清理临时数据库和日志；服务启动失败时，错误信息会附带对应服务日志。
 
 ## 成员周负载
 
@@ -268,7 +287,7 @@ PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright
 
 在顶栏打开「个人今日清单」，即可汇总当前工作区和当前成员负责的未完成任务。清单按浏览器本地日期分为「逾期」「今天」和「即将到期」（未来 14 天内），并显示任务所属项目与截止日期；没有截止日期的任务不会列入清单。点击任务前的圆形按钮可直接完成任务，选择新的日期后点「改期」可更新截止日期。点击项目名称会打开所属项目并定位到该任务。切换顶栏中的工作区或成员身份后，清单会显示对应成员在该工作区各项目中的任务；完成或改期后，项目任务列表中的状态和日期也会同步更新。
 
-真实浏览器冒烟会启动临时 FastAPI、前端和隔离数据库，在两个项目中创建当前成员的逾期、今日和近期任务，并加入远期任务及其他成员任务作为排除项。Chromium 会检查分组和项目名称，直接完成今日任务、将逾期任务改期到未来，再点击项目名称跳转并核对项目任务中的完成状态和新截止日期。无需准备或替换 Mock 数据。先按前文安装 Python 依赖、npm 包及 Chromium，然后运行：
+真实浏览器冒烟会启动临时 FastAPI、前端和隔离数据库，在两个项目中创建当前成员的逾期、今日和近期任务，并加入远期任务及其他成员任务作为排除项。Chromium 会检查分组和项目名称，直接完成今日任务、将逾期任务改期到未来，再点击项目名称跳转并核对项目任务中的完成状态和新截止日期。无需准备或替换模拟数据。先按前文安装 Python 依赖、npm 包及 Chromium，然后运行：
 
 ```bash
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studio.personal_agenda.smoke

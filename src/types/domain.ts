@@ -298,6 +298,16 @@ export interface Meeting {
   attendees?: MeetingInvitationAttendee[];
   location?: string;
   description?: string;
+  agendaItems?: MeetingAgendaItem[];
+}
+
+export interface MeetingAgendaItem {
+  id: string;
+  title: string;
+  ownerId: string | null;
+  ownerName: string | null;
+  estimatedMinutes: number | null;
+  position: number;
 }
 
 export interface MeetingInvitationAttendee {

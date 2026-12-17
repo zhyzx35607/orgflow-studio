@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, CalendarDays, Check, Clock3, FilePlus2, ListChecks, Save, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Check, Clock3, Download, FilePlus2, ListChecks, Pencil, Plus, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { areTaskDependenciesComplete, orderTasksByDependencies } from '../engine/taskDependencies';
 import { defaultGateway } from '../services/gateway';
-import { Meeting, MeetingActionSuggestion, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
+import { Meeting, MeetingActionSuggestion, MeetingAgendaItem, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { TaskTimeEntryPanel } from './TaskTimeEntryPanel';
 import { TaskCommentsAttachments } from './TaskCommentsAttachments';
 import { ProjectChecklistTemplateSelection, ProjectTemplatePicker, ProjectTemplatePreviewState } from './ProjectTemplatePicker';
@@ -52,6 +52,13 @@ type ActionDraft = {
   dueDate: string;
   selected: boolean;
   origin: OrganizeMode;
+};
+
+type AgendaFormState = {
+  itemId: string;
+  title: string;
+  ownerId: string;
+  estimatedMinutes: string;
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -165,11 +172,15 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [scheduleEndDate, setScheduleEndDate] = useState('');
   const [scheduleSaving, setScheduleSaving] = useState(false);
   const [sourceToFocus, setSourceToFocus] = useState<{ meetingId: string; passage: string } | null>(null);
+  const [agendaForm, setAgendaForm] = useState<AgendaFormState | null>(null);
+  const [agendaBusy, setAgendaBusy] = useState(false);
+  const [agendaExporting, setAgendaExporting] = useState(false);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const selectedMeetingRef = useRef('');
   selectedMeetingRef.current = selectedMeetingId;
 
   const selectedMeeting = meetings.find((meeting) => meeting.id === selectedMeetingId);
+  const agendaItems = [...(selectedMeeting?.agendaItems ?? [])].sort((left, right) => left.position - right.position);
   const meetingDirty = Boolean(selectedMeeting && (
     meetingTitle !== selectedMeeting.title ||
     meetingDate !== selectedMeeting.meetingDate ||
@@ -224,6 +235,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     setDrafts([]);
     setSelection(null);
     setCreatedResults([]);
+    setAgendaForm(null);
   }, [selectedMeeting?.id]);
 
   useEffect(() => {
@@ -290,6 +302,121 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       return null;
     } finally {
       setSaving(false);
+    }
+  };
+
+  const saveAgendaItem = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedMeeting || !agendaForm || !agendaForm.title.trim() || agendaBusy) return;
+    const estimatedMinutes = agendaForm.estimatedMinutes === '' ? null : Number(agendaForm.estimatedMinutes);
+    if (estimatedMinutes !== null && (!Number.isInteger(estimatedMinutes) || estimatedMinutes < 0)) {
+      setError('预计时长需填写大于或等于 0 的整数。');
+      return;
+    }
+
+    setAgendaBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const edits = {
+        title: agendaForm.title.trim(),
+        ownerId: agendaForm.ownerId || null,
+        estimatedMinutes,
+      };
+      let updatedItems: MeetingAgendaItem[];
+      if (agendaForm.itemId) {
+        const updatedItem = await defaultGateway.updateMeetingAgendaItem(
+          workspaceId,
+          selectedMeeting.id,
+          agendaForm.itemId,
+          edits,
+        );
+        updatedItems = agendaItems.map((item) => item.id === updatedItem.id ? updatedItem : item);
+      } else {
+        updatedItems = [...agendaItems, await defaultGateway.createMeetingAgendaItem(workspaceId, selectedMeeting.id, edits)];
+      }
+      setMeetings((current) => current.map((meeting) => meeting.id === selectedMeeting.id
+        ? { ...meeting, agendaItems: updatedItems.map((item, position) => ({ ...item, position })) }
+        : meeting));
+      setAgendaForm(null);
+      setNotice(agendaForm.itemId ? '议题已保存。' : '议题已添加。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setAgendaBusy(false);
+    }
+  };
+
+  const deleteAgendaItem = async (item: MeetingAgendaItem) => {
+    if (!selectedMeeting || agendaBusy) return;
+    setAgendaBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await defaultGateway.deleteMeetingAgendaItem(workspaceId, selectedMeeting.id, item.id);
+      const updatedItems = agendaItems
+        .filter((agendaItem) => agendaItem.id !== item.id)
+        .map((agendaItem, position) => ({ ...agendaItem, position }));
+      setMeetings((current) => current.map((meeting) => meeting.id === selectedMeeting.id
+        ? { ...meeting, agendaItems: updatedItems }
+        : meeting));
+      if (agendaForm?.itemId === item.id) setAgendaForm(null);
+      setNotice('议题已删除。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setAgendaBusy(false);
+    }
+  };
+
+  const moveAgendaItem = async (item: MeetingAgendaItem, direction: -1 | 1) => {
+    if (!selectedMeeting || agendaBusy) return;
+    const itemIndex = agendaItems.findIndex((agendaItem) => agendaItem.id === item.id);
+    const targetIndex = itemIndex + direction;
+    if (itemIndex < 0 || targetIndex < 0 || targetIndex >= agendaItems.length) return;
+    const reorderedItems = [...agendaItems];
+    [reorderedItems[itemIndex], reorderedItems[targetIndex]] = [reorderedItems[targetIndex], reorderedItems[itemIndex]];
+    setAgendaBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await defaultGateway.reorderMeetingAgendaItems(
+        workspaceId,
+        selectedMeeting.id,
+        reorderedItems.map((agendaItem) => agendaItem.id),
+      );
+      setMeetings((current) => current.map((meeting) => meeting.id === selectedMeeting.id
+        ? { ...meeting, agendaItems: reorderedItems.map((agendaItem, position) => ({ ...agendaItem, position })) }
+        : meeting));
+      setNotice('议题顺序已更新。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setAgendaBusy(false);
+    }
+  };
+
+  const exportAgenda = async () => {
+    if (!selectedMeeting || agendaExporting) return;
+    setAgendaExporting(true);
+    setError('');
+    try {
+      const markdown = await defaultGateway.exportMeetingAgendaMarkdown(workspaceId, selectedMeeting.id);
+      const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+      const downloadUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const safeTitle = selectedMeeting.title.trim().replace(/[\\/:*?"<>|]/g, '-') || 'meeting';
+      link.href = downloadUrl;
+      link.download = `${safeTitle}-agenda.md`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+      setNotice('会议议程 Markdown 已导出。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setAgendaExporting(false);
     }
   };
 
@@ -711,6 +838,198 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                     rows={10}
                     placeholder="在此粘贴会议纪要正文…"
                   />
+                </section>
+
+                <section className="panel meeting-agenda" aria-label="会议议程">
+                  <div className="panel-header">
+                    <div>
+                      <h3>会议议程</h3>
+                      <span className="muted">设置讨论顺序、负责人和预计时长。</span>
+                    </div>
+                    <div className="meeting-agenda-header-actions">
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => void exportAgenda()}
+                        disabled={agendaExporting}
+                        data-testid="agenda-export"
+                      >
+                        <Download size={14} /> {agendaExporting ? '正在导出…' : '导出 Markdown'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => {
+                          setError('');
+                          setAgendaForm({ itemId: '', title: '', ownerId: '', estimatedMinutes: '' });
+                        }}
+                        disabled={Boolean(agendaForm) || agendaBusy}
+                        data-testid="agenda-add"
+                      >
+                        <Plus size={14} /> 添加议题
+                      </button>
+                    </div>
+                  </div>
+                  <div className="meeting-agenda-items" data-testid="agenda-items">
+                    {agendaItems.length === 0 && <p className="muted meeting-agenda-empty">暂无议题</p>}
+                    {agendaItems.map((item, index) => (
+                      <article className="meeting-agenda-item" key={item.id} data-testid="agenda-item">
+                        <div className="meeting-agenda-item-content">
+                          <h4 data-testid="agenda-item-heading">{item.title}</h4>
+                          <div className="meeting-agenda-item-details">
+                            <span>{item.ownerName || '未指定负责人'}</span>
+                            {item.estimatedMinutes !== null && <span>{item.estimatedMinutes} min</span>}
+                          </div>
+                        </div>
+                        <div className="meeting-agenda-item-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="上移议题"
+                            aria-label={`上移议题 ${item.title}`}
+                            onClick={() => void moveAgendaItem(item, -1)}
+                            disabled={index === 0 || agendaBusy || Boolean(agendaForm)}
+                            data-testid="agenda-up"
+                          >
+                            <ArrowUp size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="下移议题"
+                            aria-label={`下移议题 ${item.title}`}
+                            onClick={() => void moveAgendaItem(item, 1)}
+                            disabled={index === agendaItems.length - 1 || agendaBusy || Boolean(agendaForm)}
+                            data-testid="agenda-down"
+                          >
+                            <ArrowDown size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="编辑议题"
+                            aria-label={`编辑议题 ${item.title}`}
+                            onClick={() => {
+                              setError('');
+                              setAgendaForm({
+                                itemId: item.id,
+                                title: item.title,
+                                ownerId: item.ownerId ?? '',
+                                estimatedMinutes: item.estimatedMinutes === null ? '' : String(item.estimatedMinutes),
+                              });
+                            }}
+                            disabled={agendaBusy || Boolean(agendaForm)}
+                            data-testid="agenda-edit"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn danger"
+                            title="删除议题"
+                            aria-label={`删除议题 ${item.title}`}
+                            onClick={() => void deleteAgendaItem(item)}
+                            disabled={agendaBusy || Boolean(agendaForm)}
+                            data-testid="agenda-delete"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                        {agendaForm?.itemId === item.id && (
+                          <form className="meeting-agenda-form" onSubmit={saveAgendaItem}>
+                            <label>
+                              议题标题
+                              <input
+                                type="text"
+                                value={agendaForm.title}
+                                onChange={(event) => setAgendaForm({ ...agendaForm, title: event.target.value })}
+                                required
+                                data-testid="agenda-item-title"
+                              />
+                            </label>
+                            <label>
+                              负责人
+                              <select
+                                value={agendaForm.ownerId}
+                                onChange={(event) => setAgendaForm({ ...agendaForm, ownerId: event.target.value })}
+                                data-testid="agenda-owner"
+                              >
+                                <option value="">未指定负责人</option>
+                                {members.map((member) => (
+                                  <option key={member.id} value={member.id}>{member.name} · {member.title}</option>
+                                ))}
+                              </select>
+                            </label>
+                            <label>
+                              预计时长（分钟）
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={agendaForm.estimatedMinutes}
+                                onChange={(event) => setAgendaForm({ ...agendaForm, estimatedMinutes: event.target.value })}
+                                data-testid="agenda-minutes"
+                              />
+                            </label>
+                            <div className="meeting-agenda-form-actions">
+                              <button type="submit" className="btn btn-primary" disabled={agendaBusy} data-testid="agenda-save">
+                                <Save size={14} /> {agendaBusy ? '正在保存…' : '保存议题'}
+                              </button>
+                              <button type="button" className="btn btn-outline" onClick={() => setAgendaForm(null)} disabled={agendaBusy}>
+                                <X size={14} /> 取消
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </article>
+                    ))}
+                    {agendaForm && !agendaForm.itemId && (
+                      <form className="meeting-agenda-form meeting-agenda-new-form" onSubmit={saveAgendaItem}>
+                        <label>
+                          议题标题
+                          <input
+                            type="text"
+                            value={agendaForm.title}
+                            onChange={(event) => setAgendaForm({ ...agendaForm, title: event.target.value })}
+                            required
+                            data-testid="agenda-item-title"
+                          />
+                        </label>
+                        <label>
+                          负责人
+                          <select
+                            value={agendaForm.ownerId}
+                            onChange={(event) => setAgendaForm({ ...agendaForm, ownerId: event.target.value })}
+                            data-testid="agenda-owner"
+                          >
+                            <option value="">未指定负责人</option>
+                            {members.map((member) => (
+                              <option key={member.id} value={member.id}>{member.name} · {member.title}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          预计时长（分钟）
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={agendaForm.estimatedMinutes}
+                            onChange={(event) => setAgendaForm({ ...agendaForm, estimatedMinutes: event.target.value })}
+                            data-testid="agenda-minutes"
+                          />
+                        </label>
+                        <div className="meeting-agenda-form-actions">
+                          <button type="submit" className="btn btn-primary" disabled={agendaBusy} data-testid="agenda-save">
+                            <Save size={14} /> {agendaBusy ? '正在保存…' : '保存议题'}
+                          </button>
+                          <button type="button" className="btn btn-outline" onClick={() => setAgendaForm(null)} disabled={agendaBusy}>
+                            <X size={14} /> 取消
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
                 </section>
 
                 <section className="panel meeting-organizer" aria-label="行动项整理方式">
