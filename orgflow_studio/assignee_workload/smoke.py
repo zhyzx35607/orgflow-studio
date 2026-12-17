@@ -12,8 +12,8 @@ import tempfile
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
+from orgflow_studio.browser import launch_chromium
 from orgflow_studio.task_timeline.smoke import (
     api_request,
     free_port,
@@ -23,24 +23,6 @@ from orgflow_studio.task_timeline.smoke import (
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE_ID = "ws_nebula"
-
-
-def chromium_executable(playwright: Any, browser_path: Path) -> Path:
-    executable = Path(playwright.chromium.executable_path)
-    if executable.is_file():
-        return executable
-    candidates = sorted(
-        [
-            *browser_path.glob("chromium-*/chrome-linux*/chrome"),
-            *browser_path.glob("chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"),
-            *browser_path.glob("chromium-*/chrome-win*/chrome.exe"),
-            *browser_path.glob(
-                "chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"
-            ),
-        ],
-        reverse=True,
-    )
-    return candidates[0] if candidates else executable
 
 
 def create_example_project(api_url: str) -> tuple[str, list[str], list[str]]:
@@ -94,11 +76,7 @@ async def run_browser_flow(
 
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(
-                executable_path=str(chromium_executable(playwright, browser_path)),
-                headless=True,
-                args=["--no-sandbox"],
-            )
+            browser = await launch_chromium(playwright, browser_path)
         except Exception as exc:
             raise RuntimeError(
                 "未找到可用 Chromium。请运行 `python -m playwright install chromium`，"

@@ -24,6 +24,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from orgflow_studio.browser import launch_chromium
 from orgflow_studio.team_time_off import (
     DEMO_EMPLOYEE_ID,
     DEMO_MANAGER_ID,
@@ -76,18 +77,6 @@ def browser_cache_path() -> Path:
         raise RuntimeError(f"Playwright browser cache does not exist: {browser_path}")
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
     return browser_path
-
-
-def browser_executable_path(playwright: Any) -> str:
-    configured_path = os.environ.get("PLAYWRIGHT_EXECUTABLE_PATH")
-    executable_path = (
-        Path(configured_path).expanduser().resolve()
-        if configured_path
-        else Path(playwright.chromium.executable_path)
-    )
-    if not executable_path.is_file():
-        raise RuntimeError(f"找不到 Chromium 可执行文件：{executable_path}")
-    return str(executable_path)
 
 
 def observe_browser_errors(page: Any, diagnostics: dict[str, list[dict[str, str]]]) -> None:
@@ -178,11 +167,7 @@ async def run_browser_flow(
 
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(
-                executable_path=browser_executable_path(playwright),
-                headless=True,
-                args=["--no-sandbox"],
-            )
+            browser = await launch_chromium(playwright, browser_path)
         except Exception as exc:
             raise RuntimeError(f"Could not launch Chromium from the existing cache at {browser_path}: {exc}") from exc
 
@@ -440,13 +425,9 @@ async def verify_persisted_history(
 ) -> None:
     from playwright.async_api import async_playwright
 
-    browser_cache_path()
+    browser_path = browser_cache_path()
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(
-            executable_path=browser_executable_path(playwright),
-            headless=True,
-            args=["--no-sandbox"],
-        )
+        browser = await launch_chromium(playwright, browser_path)
         context = await browser.new_context()
         page = await context.new_page()
         observe_browser_errors(page, diagnostics)
@@ -481,16 +462,12 @@ async def verify_approved_after_cold_start(
 ) -> str:
     from playwright.async_api import async_playwright
 
-    browser_cache_path()
+    browser_path = browser_cache_path()
     api_base = f"http://127.0.0.1:{api_port}/api"
     workspace_path = f"/workspaces/{DEMO_WORKSPACE_ID}"
     requests_url = f"{api_base}{workspace_path}/leave-requests?employeeId={DEMO_EMPLOYEE_ID}"
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(
-            executable_path=browser_executable_path(playwright),
-            headless=True,
-            args=["--no-sandbox"],
-        )
+        browser = await launch_chromium(playwright, browser_path)
         context = await browser.new_context()
         page = await context.new_page()
         observe_browser_errors(page, diagnostics)
