@@ -452,7 +452,7 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_project_checklist_templates.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_org_chart_export.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_timezone_invitation_export.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py scripts/smoke_task_calendar.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
@@ -468,6 +468,25 @@ python scripts/smoke_team_capacity.py
 python scripts/smoke_project_checklist_templates.py
 python -m orgflow_studio.personal_agenda.smoke
 ```
+
+本次后端 Ruff 失败来自官方运行 #170（run ID `50101775837`，job ID `154475014933`，提交 `02162fba665a6014e1319cb71db72e5fc27683e7`）中 `Backend FastAPI Pytest` job 的 `ruff check backend --ignore B008,B023,TRY004,F841` 步骤，退出码为 1。失败提交的 `backend/tests/test_meeting_agenda.py` 将 `fastapi.testclient` 放在本地 `app.main` 导入之前，触发 Ruff `I001`（导入块未排序）。当前 HEAD 已按 Ruff 要求排序；以下命令可对失败提交的原文件重现 `I001`：
+
+```bash
+git show 02162fba665a6014e1319cb71db72e5fc27683e7:backend/tests/test_meeting_agenda.py \
+  | ruff check --stdin-filename backend/tests/test_meeting_agenda.py --ignore B008,B023,TRY004,F841 -
+```
+
+官方运行详情可见 Ruff 步骤失败及退出码；逐行日志不可用时，可用上述命令核对失败提交的诊断。修复后的工作区验证命令如下：
+
+```bash
+ruff check backend --ignore B008,B023,TRY004,F841
+ruff check scripts/smoke_current_head_ci_recovery.py
+pytest backend/tests -v
+python -m pytest -q tests/test_meeting_actions.py
+python scripts/smoke_current_head_ci_recovery.py
+```
+
+最后一条命令会复用会议议题入口的真实浏览器回放：在 `$TMPDIR` 下使用隔离 SQLite 数据库，启动本地 FastAPI 与前端服务，再验证会议创建、议题编辑排序及刷新后的状态。
 
 浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境和新安装的浏览器缓存可放在 `$TMPDIR`，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 复用已有 Chromium 缓存。请假浏览器冒烟使用临时数据库和本地前后端服务，并在重启后验证申请状态与 SQLite 持久化。
 
