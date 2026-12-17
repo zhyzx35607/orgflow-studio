@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +28,7 @@ ACTOR_ID = "mem_lin"
 
 def create_example_projects(api_url: str) -> tuple[str, dict[str, dict[str, str]]]:
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
-    today = date.today()
+    today = datetime.now(UTC).date()
     project_titles = [f"个人清单冒烟项目 {stamp}-{index}" for index in (1, 2)]
     task_specs = [
         ("逾期任务", 0, ACTOR_ID, -2),
@@ -151,7 +151,7 @@ async def run_browser_flow(frontend_url: str, api_url: str, example: dict[str, A
             await expect(today.locator(".personal-agenda-task")).to_have_count(0)
 
             overdue_id = example["ids"][titles["逾期任务"]]
-            new_due_date = (date.today() + timedelta(days=3)).isoformat()
+            new_due_date = (datetime.now(UTC).date() + timedelta(days=3)).isoformat()
             await page.get_by_label(f"为任务“{titles['逾期任务']}”选择新截止日期").fill(new_due_date)
             async with page.expect_response(
                 lambda response: response.request.method == "PATCH"

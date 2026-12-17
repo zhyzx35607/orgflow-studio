@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from orgflow_studio.task_timeline.smoke import (
@@ -29,7 +29,7 @@ def create_example_project(api_url: str) -> tuple[str, list[str], list[str]]:
     project_title = f"成员负载浏览器冒烟项目 {stamp}"
     task_titles = [f"负载冒烟任务 {stamp}-{index}" for index in range(1, 6)]
     passages = [f"推进 {title}。" for title in task_titles]
-    today = date.today()
+    today = datetime.now(UTC).date()
     meeting = api_request(api_url, f"/workspaces/{WORKSPACE_ID}/meetings", "POST", {
         "title": project_title,
         "meetingDate": today.isoformat(),

@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -207,7 +207,7 @@ async def run_browser_flow(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
     )
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
-    history_date = (date.today() - timedelta(days=1)).isoformat()
+    history_date = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
     stop_note = "浏览器验收：核对发布清单并完成启动计时"
     manual_note = "浏览器验收：补录前一日的检查记录"
     edited_note = "浏览器验收：修正补录的复查说明"

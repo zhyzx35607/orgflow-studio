@@ -1,5 +1,8 @@
 {
-  "command": "python examples/team_time_off/smoke.py",
+  "runId": "time-off-20261217T062140Z-3f483d79",
+  "startedAt": "2026-12-17T06:21:40.058557+00:00",
+  "completedAt": "2026-12-17T06:24:43.349645+00:00",
+  "command": "python scripts/smoke_timeoff_ci_recovery.py",
   "exitCode": 0,
   "result": "passed",
   "error": null,
@@ -8,9 +11,107 @@
     "pageErrors": [],
     "http5xx": []
   },
+  "replay": {
+    "runId": "time-off-20261217T062140Z-3f483d79",
+    "steps": [
+      {
+        "recordId": "time-off-20261217T062140Z-3f483d79:employee-submit",
+        "page": "休假申请表（Request time off > New request）",
+        "role": "employee demo actor (member selector; not authenticated)",
+        "memberId": "mem_xu",
+        "action": "选择当前成员许星河，填写单日 AM 半天申请和说明，然后点击提交申请。",
+        "assertions": [
+          "POST /leave-requests returned HTTP 201.",
+          "API record status=pending, dayPart=am, durationDays=0.5, and the submitted note.",
+          "Employee page displayed 待审批."
+        ],
+        "result": "passed",
+        "requestId": "leave_a2458bd8a4",
+        "screenshot": "employee-submission.png",
+        "verifiedAt": "2026-12-17T06:23:21.760758+00:00"
+      },
+      {
+        "recordId": "time-off-20261217T062140Z-3f483d79:manager-approve",
+        "page": "Manager inbox（休假与团队日历 > Manager inbox）",
+        "role": "manager demo actor (member selector; not authenticated)",
+        "memberId": "mem_zhou",
+        "action": "以经理周牧野打开收件箱，查看申请及团队重叠休假，填写审批说明并点击批准。",
+        "assertions": [
+          "POST /leave-requests/{requestId}/decision returned HTTP 200.",
+          "API record status=approved and managerId matches the selected manager.",
+          "Approved record retains dayPart=am, durationDays=0.5, and the decision note."
+        ],
+        "result": "passed",
+        "requestId": "leave_a2458bd8a4",
+        "screenshot": "manager-approval.png",
+        "verifiedAt": "2026-12-17T06:23:25.592861+00:00"
+      },
+      {
+        "recordId": "time-off-20261217T062140Z-3f483d79:employee-reopen-approved",
+        "page": "My requests（休假与团队日历 > My requests）",
+        "role": "employee demo actor (member selector; not authenticated)",
+        "memberId": "mem_xu",
+        "action": "员工重新载入页面并打开我的申请，查看经理审批结果。",
+        "assertions": [
+          "Employee request-list reload returned HTTP 200.",
+          "Page displayed 已批准 and the manager decision note for the same request.",
+          "API record remained status=approved after the page reload."
+        ],
+        "result": "passed",
+        "requestId": "leave_a2458bd8a4",
+        "screenshot": "employee-approved-after-reload.png",
+        "verifiedAt": "2026-12-17T06:23:29.973083+00:00"
+      }
+    ],
+    "employeeSubmission": {
+      "result": "passed",
+      "requestId": "leave_a2458bd8a4",
+      "requestStatus": "pending",
+      "screenshot": "employee-submission.png"
+    },
+    "managerApproval": {
+      "result": "passed",
+      "requestId": "leave_a2458bd8a4",
+      "requestStatus": "approved",
+      "decisionNote": "Coverage confirmed for the demo."
+    },
+    "employeeApprovalAfterReload": {
+      "result": "passed",
+      "requestId": "leave_a2458bd8a4",
+      "requestStatus": "approved",
+      "decisionNoteVisible": true,
+      "screenshot": "employee-approved-after-reload.png"
+    },
+    "coldStartServices": {
+      "result": "passed",
+      "apiRestarted": true,
+      "viteRestarted": true
+    },
+    "coldStartEmployeeReopen": {
+      "result": "passed",
+      "freshChromiumContext": true,
+      "requestId": "leave_a2458bd8a4",
+      "requestStatus": "approved",
+      "decisionNoteVisible": true,
+      "screenshot": "employee-approved-after-cold-start.png"
+    },
+    "postColdStartCancellation": {
+      "result": "passed",
+      "requestId": "leave_a2458bd8a4",
+      "requestStatus": "cancelled"
+    }
+  },
+  "requestIds": {
+    "employeeSubmission": "leave_a2458bd8a4",
+    "managerApproval": "leave_a2458bd8a4",
+    "employeeApprovalAfterReload": "leave_a2458bd8a4",
+    "coldStartEmployeeReopen": "leave_a2458bd8a4",
+    "postColdStartCancellation": "leave_a2458bd8a4"
+  },
   "screenshots": [
     "employee-submission.png",
     "manager-approval.png",
-    "employee-approved-after-reload.png"
+    "employee-approved-after-reload.png",
+    "employee-approved-after-cold-start.png"
   ]
 }
