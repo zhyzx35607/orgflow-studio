@@ -98,8 +98,8 @@ jobs:
     name: Time Off Browser Smoke
     runs-on: ubuntu-latest
     env:
-      TMPDIR: ${{ runner.temp }}
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+      TMPDIR: /tmp
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -118,7 +118,7 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Exercise task calendar in Chromium
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: |
           set -o pipefail
           python scripts/smoke_task_calendar.py 2>&1 | tee "$RUNNER_TEMP/task-calendar-browser-smoke.log"
@@ -131,11 +131,11 @@ jobs:
           if-no-files-found: ignore
       - name: Exercise employee and manager time-off flows
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python scripts/smoke_timeoff_ci_recovery.py
       - name: Exercise team absence calendar in Chromium
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: |
           set -o pipefail
           python scripts/smoke_team_absence_calendar.py 2>&1 | tee "$RUNNER_TEMP/team-absence-calendar-smoke.log"
@@ -148,49 +148,51 @@ jobs:
           if-no-files-found: ignore
       - name: Exercise team directory filters and org-chart navigation
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python -m orgflow_studio.team_directory.smoke
       - name: Exercise filtered team SVG export with a real sample organization
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python scripts/smoke_org_chart_export.py
       - name: Exercise meeting finder timezones and invitation exports
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python scripts/smoke-meeting-finder.py
       - name: Exercise timezone invitation exports in Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python scripts/smoke_timezone_invitation_export.py
       - name: Exercise task timing and weekly report in Chromium
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python -m orgflow_studio.time_entries.smoke
       - name: Exercise project calendar in Chromium
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python -m orgflow_studio.project_calendar.smoke
       - name: Exercise task comments and attachments in Chromium
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python -m orgflow_studio.task_comments_attachments.smoke
       - name: Exercise reusable project checklist templates in Chromium
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python scripts/smoke_project_checklist_templates.py
       - name: Exercise project task dependencies in Chromium
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python -m orgflow_studio.task_dependencies.smoke
       - name: Exercise assignee workload in Chromium
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python -m orgflow_studio.assignee_workload.smoke
       - name: Exercise weekly workload and reassignment in Chromium
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python scripts/smoke_team_capacity.py
       - name: Exercise personal agenda across projects in Chromium
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python -m orgflow_studio.personal_agenda.smoke
 
   pages:

@@ -339,6 +339,27 @@ async def run_browser_flow(frontend_url: str, requested_browser: Path | None) ->
             await page.get_by_role("button", name="Meeting Finder", exact=True).click()
             await page.locator(".meeting-finder").wait_for()
 
+            expected_names = {name for _, name, _, _ in ATTENDEES}
+            attendee_rows = page.locator(".meeting-attendee")
+            for index in range(await attendee_rows.count()):
+                attendee_row = attendee_rows.nth(index)
+                name = await attendee_row.locator(".meeting-attendee-name").inner_text()
+                checkbox = attendee_row.locator('.meeting-attendee-select input[type="checkbox"]')
+                selected = await checkbox.is_checked()
+                if name in expected_names and not selected:
+                    await checkbox.check()
+                elif name not in expected_names and selected:
+                    await checkbox.uncheck()
+
+            selected_names = []
+            for index in range(await attendee_rows.count()):
+                attendee_row = attendee_rows.nth(index)
+                checkbox = attendee_row.locator('.meeting-attendee-select input[type="checkbox"]')
+                if await checkbox.is_checked():
+                    selected_names.append(await attendee_row.locator(".meeting-attendee-name").inner_text())
+            if set(selected_names) != expected_names or len(selected_names) != len(ATTENDEES):
+                raise RuntimeError(f"浏览器参与者选择不符合预期：{selected_names}")
+
             for member_id, name, zone, _ in ATTENDEES:
                 checkbox = page.get_by_role("checkbox", name=name, exact=True)
                 if not await checkbox.is_checked():
