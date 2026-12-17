@@ -299,6 +299,7 @@ export interface Meeting {
   location?: string;
   description?: string;
   agendaItems?: MeetingAgendaItem[];
+  actions?: MeetingAction[];
 }
 
 export interface MeetingAgendaItem {

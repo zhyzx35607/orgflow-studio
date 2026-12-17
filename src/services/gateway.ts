@@ -383,11 +383,20 @@ export class OrgFlowGateway {
       const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/meetings`);
       if (!res.ok) throw new Error('无法读取会议纪要。');
       const meetings = (await res.json()) as Meeting[];
-      return meetings.map((meeting) => ({ ...meeting, agendaItems: meeting.agendaItems ?? [] }));
+      return meetings.map((meeting) => ({
+        ...meeting,
+        agendaItems: meeting.agendaItems ?? [],
+        actions: meeting.actions ?? [],
+      }));
     }
-    return loadMeetingStore().meetings
+    const store = loadMeetingStore();
+    return store.meetings
       .filter((meeting) => meeting.workspaceId === workspaceId)
-      .map((meeting) => ({ ...meeting, agendaItems: meeting.agendaItems ?? [] }));
+      .map((meeting) => ({
+        ...meeting,
+        agendaItems: meeting.agendaItems ?? [],
+        actions: store.actions.filter((action) => action.meetingId === meeting.id),
+      }));
   }
 
   public async getMeeting(workspaceId: string, meetingId: string): Promise<Meeting> {
@@ -395,13 +404,18 @@ export class OrgFlowGateway {
       const res = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}`);
       if (!res.ok) throw new Error('Failed to load meeting');
       const meeting = (await res.json()) as Meeting;
-      return { ...meeting, agendaItems: meeting.agendaItems ?? [] };
+      return { ...meeting, agendaItems: meeting.agendaItems ?? [], actions: meeting.actions ?? [] };
     }
-    const meeting = loadMeetingStore().meetings.find(
+    const store = loadMeetingStore();
+    const meeting = store.meetings.find(
       (item) => item.id === meetingId && item.workspaceId === workspaceId,
     );
     if (!meeting) throw new Error('Meeting not found');
-    return { ...meeting, agendaItems: meeting.agendaItems ?? [] };
+    return {
+      ...meeting,
+      agendaItems: meeting.agendaItems ?? [],
+      actions: store.actions.filter((action) => action.meetingId === meeting.id),
+    };
   }
 
   public async createMeeting(workspaceId: string, meeting: NewMeeting): Promise<Meeting> {
