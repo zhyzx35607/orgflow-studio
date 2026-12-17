@@ -68,6 +68,8 @@ python -m pip install -r backend/requirements.txt
 npm ci
 ```
 
+安装后端依赖时也会以可编辑模式安装仓库内的 `orgflow_studio` 包，因此从 `backend` 目录启动服务无需额外设置 `PYTHONPATH`。
+
 在一个终端启动后端：
 
 ```bash
