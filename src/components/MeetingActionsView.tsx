@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Check, Clock3, Download, FilePlus2, ListChecks, Pencil, Plus, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { areTaskDependenciesComplete, orderTasksByDependencies } from '../engine/taskDependencies';
 import { defaultGateway } from '../services/gateway';
-import { Meeting, MeetingActionSuggestion, MeetingAgendaItem, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
+import { Meeting, MeetingAction, MeetingActionSuggestion, MeetingAgendaItem, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { TaskTimeEntryPanel } from './TaskTimeEntryPanel';
 import { TaskCommentsAttachments } from './TaskCommentsAttachments';
 import { ProjectChecklistTemplateSelection, ProjectTemplatePicker, ProjectTemplatePreviewState } from './ProjectTemplatePicker';
@@ -90,6 +90,30 @@ function createsTaskDependencyCycle(tasks: ProjectTask[], taskId: string, depend
   return dependencyIds.some(reachesTask);
 }
 
+function meetingShareSummary(meeting: Meeting): string {
+  const actions = meeting.actions ?? [];
+  const actionLines = actions.length
+    ? actions.map((action: MeetingAction) => {
+      const details = [
+        action.assigneeName?.trim() ? `负责人：${action.assigneeName}` : '',
+        action.dueDate?.trim() ? `截止时间：${action.dueDate}` : '',
+      ].filter(Boolean);
+      return `- ${action.title}${details.length ? `（${details.join('；')}）` : ''}`;
+    })
+    : ['暂无行动事项。'];
+
+  return [
+    `会议标题：${meeting.title}`,
+    `会议时间：${meeting.meetingDate}`,
+    '',
+    '会议纪要：',
+    meeting.notes.trim() || '暂无会议纪要。',
+    '',
+    '行动事项：',
+    ...actionLines,
+  ].join('\n');
+}
+
 function fromSuggestion(
   suggestion: MeetingActionSuggestion,
   notes: string,
@@ -175,11 +199,15 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [agendaForm, setAgendaForm] = useState<AgendaFormState | null>(null);
   const [agendaBusy, setAgendaBusy] = useState(false);
   const [agendaExporting, setAgendaExporting] = useState(false);
+  const [shareSummaryOpen, setShareSummaryOpen] = useState(false);
+  const [shareCopyMessage, setShareCopyMessage] = useState('');
   const notesRef = useRef<HTMLTextAreaElement>(null);
+  const shareSummaryRef = useRef<HTMLTextAreaElement>(null);
   const selectedMeetingRef = useRef('');
   selectedMeetingRef.current = selectedMeetingId;
 
   const selectedMeeting = meetings.find((meeting) => meeting.id === selectedMeetingId);
+  const shareSummary = selectedMeeting ? meetingShareSummary(selectedMeeting) : '';
   const agendaItems = [...(selectedMeeting?.agendaItems ?? [])].sort((left, right) => left.position - right.position);
   const meetingDirty = Boolean(selectedMeeting && (
     meetingTitle !== selectedMeeting.title ||
@@ -417,6 +445,18 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setAgendaExporting(false);
+    }
+  };
+
+  const copyShareSummary = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
+      await navigator.clipboard.writeText(shareSummary);
+      setShareCopyMessage('摘要已复制，可直接粘贴分享。');
+    } catch {
+      setShareCopyMessage('当前浏览器无法直接复制，请手动选择下方摘要并复制。');
+      shareSummaryRef.current?.focus();
+      shareSummaryRef.current?.select();
     }
   };
 
@@ -838,6 +878,42 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                     rows={10}
                     placeholder="在此粘贴会议纪要正文…"
                   />
+                </section>
+
+                <section className="panel meeting-share-summary" aria-label="会后摘要分享">
+                  <div className="panel-header">
+                    <div>
+                      <h3>会后摘要</h3>
+                      <span className="muted">使用已保存的会议纪要和行动事项，预览与复制不会修改会议记录。</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => {
+                        setShareSummaryOpen((open) => !open);
+                        setShareCopyMessage('');
+                      }}
+                    >
+                      {shareSummaryOpen ? '收起摘要预览' : '预览分享摘要'}
+                    </button>
+                  </div>
+                  {shareSummaryOpen && (
+                    <div className="meeting-share-summary-preview">
+                      <textarea
+                        ref={shareSummaryRef}
+                        aria-label="分享摘要预览"
+                        value={shareSummary}
+                        readOnly
+                        rows={10}
+                      />
+                      <div className="meeting-share-summary-actions">
+                        <button type="button" className="btn btn-primary" onClick={() => void copyShareSummary()}>
+                          <Check size={14} /> 复制摘要
+                        </button>
+                        {shareCopyMessage && <span role="status">{shareCopyMessage}</span>}
+                      </div>
+                    </div>
+                  )}
                 </section>
 
                 <section className="panel meeting-agenda" aria-label="会议议程">

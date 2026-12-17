@@ -2,6 +2,25 @@
   flex-wrap: wrap;
 }
 
+.meeting-share-summary-preview {
+  display: grid;
+  gap: 10px;
+}
+
+.meeting-share-summary-preview textarea {
+  min-height: 190px;
+  resize: vertical;
+  font-family: inherit;
+  line-height: 1.55;
+}
+
+.meeting-share-summary-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .meeting-task-dependencies {
   display: flex;
   align-items: center;
