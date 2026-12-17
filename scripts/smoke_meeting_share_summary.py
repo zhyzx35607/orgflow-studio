@@ -153,6 +153,35 @@ async def copy_and_verify(page: Any, preview: Any) -> None:
         raise RuntimeError("剪贴板内容与摘要预览不一致")
 
 
+async def verify_manual_copy_fallback(page: Any, preview: Any, artifact_dir: Path) -> None:
+    expected = await preview.input_value()
+    await page.evaluate(
+        """() => Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: undefined,
+        })"""
+    )
+    if await page.evaluate("navigator.clipboard !== undefined"):
+        raise RuntimeError("未能模拟浏览器不提供剪贴板 API")
+
+    await page.get_by_role("button", name=re.compile("复制.*摘要")).click()
+    await page.get_by_text(
+        "当前浏览器无法直接复制，请手动选择下方摘要并复制。", exact=True
+    ).wait_for()
+    if not await preview.is_visible() or not await preview.evaluate("element => element.readOnly"):
+        raise RuntimeError("剪贴板不可用时摘要预览未保留为可手动复制的只读文本框")
+    await preview.evaluate("element => element.select()")
+    selected = await preview.evaluate(
+        "element => element.value.slice(element.selectionStart, element.selectionEnd)"
+    )
+    if selected != expected:
+        raise RuntimeError("剪贴板不可用时无法选中完整的摘要预览文本")
+    await page.screenshot(
+        path=str(artifact_dir / "meeting-share-summary-manual-copy.png"),
+        full_page=True,
+    )
+
+
 async def run_browser_flow(
     frontend_url: str,
     api_base: str,
@@ -273,6 +302,14 @@ async def run_browser_flow(
             if meeting_and_action_snapshot(api_base, empty_meeting["id"]) != before_empty:
                 raise RuntimeError("预览或复制空会议摘要修改了会议或行动项数据")
 
+            await page.locator(".meeting-list-item").filter(
+                has=page.get_by_text(populated_title, exact=True)
+            ).click()
+            populated_preview = await preview_textbox(page)
+            await verify_manual_copy_fallback(page, populated_preview, artifact_dir)
+            if meeting_and_action_snapshot(api_base, populated_meeting["id"]) != before_populated:
+                raise RuntimeError("手动复制会后摘要修改了会议或行动项数据")
+
             if console_errors:
                 raise RuntimeError(f"浏览器出现 console.error：{console_errors[0]}")
             if page_errors:
@@ -321,7 +358,9 @@ def main() -> int:
             ))
             print(
                 "会议会后摘要 smoke 通过：预览、剪贴板复制、空状态、数据不变性、"
-                f"浏览器错误与 HTTP 5xx 均已验证。截图：{artifact_dir / 'meeting-share-summary-populated.png'}、"
+                "浏览器不可复制时的手动选择、浏览器错误与 HTTP 5xx 均已验证。截图："
+                f"{artifact_dir / 'meeting-share-summary-populated.png'}、"
+                f"{artifact_dir / 'meeting-share-summary-manual-copy.png'}、"
                 f"{artifact_dir / 'meeting-share-summary-empty.png'}"
             )
             return 0
