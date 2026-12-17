@@ -10,7 +10,7 @@ import signal
 import sys
 import tempfile
 import time
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -291,7 +291,7 @@ def create_project_and_task(api_url: str) -> tuple[str, str, str, str, str]:
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     project_title = f"评论附件冒烟项目 {stamp}"
     task_title = f"评论附件冒烟任务 {stamp}"
-    today = date.today().isoformat()
+    today = datetime.now(UTC).date().isoformat()
     due_date = plus_days(today, 2)
     source_passage = "记录交付范围、验收口径与负责人。"
     project = api_request(

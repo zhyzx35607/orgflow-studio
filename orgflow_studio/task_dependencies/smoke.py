@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +31,7 @@ def create_example_project(api_url: str) -> tuple[str, list[str], list[str]]:
     passages = [f"执行 {title}。" for title in task_titles]
     meeting = api_request(api_url, f"/workspaces/{WORKSPACE_ID}/meetings", "POST", {
         "title": project_title,
-        "meetingDate": date.today().isoformat(),
+        "meetingDate": datetime.now(UTC).date().isoformat(),
         "notes": "\n".join(passages),
         "createdBy": "mem_lin",
     })
@@ -41,7 +41,7 @@ def create_example_project(api_url: str) -> tuple[str, list[str], list[str]]:
             {
                 "title": title,
                 "assigneeId": "mem_lin",
-                "dueDate": date.today().isoformat(),
+                "dueDate": datetime.now(UTC).date().isoformat(),
                 "sourcePassage": passage,
             }
             for title, passage in zip(task_titles, passages, strict=True)

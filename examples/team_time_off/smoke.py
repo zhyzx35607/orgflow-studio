@@ -93,21 +93,25 @@ def browser_executable_path(playwright: Any) -> str:
 
 def create_browser_profile(temp_root: Path) -> Path:
     socket_suffix = "/org.chromium.Chromium.xxxxxx/SingletonSocket"
-    max_name_length = 106 - len(os.fsencode(temp_root)) - 1 - len(socket_suffix)
+    profile_root = temp_root
+    max_name_length = 106 - len(os.fsencode(profile_root)) - 1 - len(socket_suffix)
+    if max_name_length < 1 and Path("/tmp").is_dir():
+        profile_root = Path("/tmp")
+        max_name_length = 106 - len(os.fsencode(profile_root)) - 1 - len(socket_suffix)
     if max_name_length < 1:
-        raise RuntimeError(f"临时目录路径过长，无法安全启动 Chromium：{temp_root}")
+        raise RuntimeError(f"临时目录路径过长，无法安全启动 Chromium：{profile_root}")
 
     alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
     name_length = min(3, max_name_length)
     for _ in range(128):
         profile_name = "".join(secrets.choice(alphabet) for _ in range(name_length))
-        profile_dir = temp_root / profile_name
+        profile_dir = profile_root / profile_name
         try:
             profile_dir.mkdir()
         except FileExistsError:
             continue
         return profile_dir
-    raise RuntimeError(f"无法在临时目录中分配 Chromium profile：{temp_root}")
+    raise RuntimeError(f"无法在临时目录中分配 Chromium profile：{profile_root}")
 
 
 async def launch_browser_context(
@@ -116,12 +120,15 @@ async def launch_browser_context(
     profile_dir: Path,
     accept_downloads: bool = False,
 ) -> Any:
+    browser_env = os.environ.copy()
+    browser_env["TMPDIR"] = str(profile_dir.parent)
     try:
         return await playwright.chromium.launch_persistent_context(
             user_data_dir=str(profile_dir),
             executable_path=browser_executable_path(playwright),
             headless=True,
             args=["--no-sandbox"],
+            env=browser_env,
             accept_downloads=accept_downloads,
         )
     except Exception as exc:
@@ -535,7 +542,7 @@ async def verify_approved_after_cold_start(
 ) -> str:
     from playwright.async_api import async_playwright
 
-    browser_cache_path()
+    browser_path = browser_cache_path()
     api_base = f"http://127.0.0.1:{api_port}/api"
     workspace_path = f"/workspaces/{DEMO_WORKSPACE_ID}"
     requests_url = f"{api_base}{workspace_path}/leave-requests?employeeId={DEMO_EMPLOYEE_ID}"
@@ -705,7 +712,7 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
         wait_for_server(web_url, web_process, web_log)
 
         calendar, request_ids = asyncio.run(
-            run_browser_flow(web_url, api_port, artifact_dir, diagnostics, replay_evidence)
+            run_browser_flow(web_url, api_port, artifact_dir, temp_root, diagnostics, replay_evidence)
         )
 
         stop(web_process)
@@ -743,6 +750,7 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 api_port,
                 request_ids,
                 artifact_dir,
+                temp_root,
                 diagnostics,
                 replay_evidence,
             )
@@ -767,7 +775,7 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
         public_calendar = api_request(f"{api_base}{workspace_path}/leave-requests")
         if [row["id"] for row in public_calendar] != [request_ids["seededOverlapId"]]:
             raise RuntimeError("Only the remaining approved teammate absence should appear on the public calendar")
-        asyncio.run(verify_persisted_history(web_url, diagnostics))
+        asyncio.run(verify_persisted_history(web_url, temp_root, diagnostics))
         require_clean_browser(diagnostics)
 
         if f"UID:{request_ids['approvedId']}@orgflow-studio" not in calendar:

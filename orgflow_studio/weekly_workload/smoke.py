@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from orgflow_studio.task_timeline.smoke import (
@@ -34,7 +34,8 @@ def create_example_project(api_url: str) -> tuple[str, dict[str, str], dict[str,
         "zhou": f"周负载周牧野任务 {stamp}",
         "unassigned": f"周负载未分配任务 {stamp}",
     }
-    week_start = date.today() - timedelta(days=date.today().weekday())
+    today = datetime.now(UTC).date()
+    week_start = today - timedelta(days=today.weekday())
     week_end = week_start + timedelta(days=6)
     next_week_start = week_end + timedelta(days=1)
     due_dates = {
@@ -47,7 +48,7 @@ def create_example_project(api_url: str) -> tuple[str, dict[str, str], dict[str,
     passages = {key: f"推进 {title}。" for key, title in titles.items()}
     meeting = api_request(api_url, f"/workspaces/{WORKSPACE_ID}/meetings", "POST", {
         "title": project_title,
-        "meetingDate": date.today().isoformat(),
+        "meetingDate": today.isoformat(),
         "notes": "\n".join(passages.values()),
         "createdBy": "mem_lin",
     })
@@ -249,7 +250,8 @@ async def run_browser_flow(
             await expect(zhou).to_contain_text(titles["reassign"])
 
             task_row = await open_task(task_ids["reschedule"], titles["reschedule"])
-            next_week_date = (date.today() - timedelta(days=date.today().weekday()) + timedelta(days=9)).isoformat()
+            today = datetime.now(UTC).date()
+            next_week_date = (today - timedelta(days=today.weekday()) + timedelta(days=9)).isoformat()
             await task_row.get_by_label("任务截止日期").fill(next_week_date)
             async with page.expect_response(
                 lambda response: response.request.method == "PATCH"
