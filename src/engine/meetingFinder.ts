@@ -34,6 +34,7 @@ export interface LocalMeetingTime {
 export interface MeetingSlotAttendeeTime {
   attendeeId: string;
   attendeeName: string;
+  timezone: string;
   includedInSearch: boolean;
   workingMinutes: number;
   fullyInWorkingHours: boolean;
@@ -57,6 +58,10 @@ export interface MeetingSlotSearchResult {
 interface InstantRange {
   start: number;
   end: number;
+}
+
+interface TimeZoneOffsetWindow extends InstantRange {
+  offsetMilliseconds: number;
 }
 
 interface LocalDateTime {
@@ -121,6 +126,11 @@ function sameLocalDateTime(left: LocalDateTime & { second?: number }, right: Loc
     && left.hour === right.hour && left.minute === right.minute && (left.second ?? 0) === 0;
 }
 
+function timeZoneOffsetAt(instant: number, formatter: Intl.DateTimeFormat): number {
+  const wholeSecond = Math.floor(instant / 1000) * 1000;
+  return localPartsAsUtc(readLocalParts(wholeSecond, formatter)) - wholeSecond;
+}
+
 function localDateTimeToInstant(local: LocalDateTime, timeZone: string): number {
   const formatter = localPartsFormatter(timeZone);
   const target = localPartsAsUtc(local);
@@ -128,7 +138,7 @@ function localDateTimeToInstant(local: LocalDateTime, timeZone: string): number 
 
   for (let hours = -36; hours <= 36; hours += 6) {
     const sample = target + hours * 60 * 60 * 1000;
-    offsets.add(localPartsAsUtc(readLocalParts(sample, formatter)) - sample);
+    offsets.add(timeZoneOffsetAt(sample, formatter));
   }
 
   const candidates = [...offsets].map((offset) => target - offset);
@@ -180,9 +190,43 @@ function parseClock(value: string): number {
   return hours * 60 + minutes;
 }
 
-function buildWorkingWindows(attendee: MeetingAttendee, firstDate: string, lastDate: string): InstantRange[] {
-  const first = addLocalDays(parseDate(firstDate), -1);
-  const last = addLocalDays(parseDate(lastDate), 1);
+function buildTimeZoneOffsetWindows(
+  formatter: Intl.DateTimeFormat,
+  rangeStart: number,
+  rangeEnd: number,
+): TimeZoneOffsetWindow[] {
+  const windows: TimeZoneOffsetWindow[] = [];
+  const sampleStep = 6 * 60 * 60 * 1000;
+  let windowStart = rangeStart;
+  let offsetMilliseconds = timeZoneOffsetAt(rangeStart, formatter);
+
+  for (let sampleStart = rangeStart; sampleStart < rangeEnd; sampleStart += sampleStep) {
+    const sampleEnd = Math.min(sampleStart + sampleStep, rangeEnd);
+    const nextOffset = timeZoneOffsetAt(sampleEnd, formatter);
+    if (nextOffset === offsetMilliseconds) continue;
+
+    let beforeTransition = sampleStart;
+    let afterTransition = sampleEnd;
+    while (afterTransition - beforeTransition > 1000) {
+      const midpoint = Math.floor((beforeTransition + afterTransition) / 2000) * 1000;
+      if (timeZoneOffsetAt(midpoint, formatter) === offsetMilliseconds) beforeTransition = midpoint;
+      else afterTransition = midpoint;
+    }
+
+    windows.push({ start: windowStart, end: afterTransition, offsetMilliseconds });
+    windowStart = afterTransition;
+    offsetMilliseconds = nextOffset;
+  }
+
+  if (windowStart < rangeEnd) windows.push({ start: windowStart, end: rangeEnd, offsetMilliseconds });
+  return windows;
+}
+
+function buildWorkingWindows(attendee: MeetingAttendee, rangeStart: number, rangeEnd: number): InstantRange[] {
+  const formatter = localPartsFormatter(attendee.timezone);
+  const first = addLocalDays(readLocalParts(rangeStart, formatter), -1);
+  const last = readLocalParts(rangeEnd - 1, formatter);
+  const offsetWindows = buildTimeZoneOffsetWindows(formatter, rangeStart, rangeEnd);
   const ranges: InstantRange[] = [];
 
   for (let cursor = first; formatDate(cursor) <= formatDate(last); cursor = addLocalDays(cursor, 1)) {
@@ -191,18 +235,25 @@ function buildWorkingWindows(attendee: MeetingAttendee, firstDate: string, lastD
       const startMinute = parseClock(hours.startTime);
       const endMinute = parseClock(hours.endTime);
       if (startMinute === endMinute) continue;
-      const start = localDateTimeToInstant({
+      const localStart = localPartsAsUtc({
         ...cursor,
         hour: Math.floor(startMinute / 60),
         minute: startMinute % 60,
-      }, attendee.timezone);
+      });
       const endDate = endMinute < startMinute ? addLocalDays(cursor, 1) : cursor;
-      const end = localDateTimeToInstant({
+      const localEnd = localPartsAsUtc({
         ...endDate,
         hour: Math.floor(endMinute / 60),
         minute: endMinute % 60,
-      }, attendee.timezone);
-      if (end > start) ranges.push({ start, end });
+      });
+
+      // Intersect each offset separately so repeated wall times remain available
+      // and skipped wall times contribute no working minutes.
+      for (const window of offsetWindows) {
+        const start = Math.max(window.start, localStart - window.offsetMilliseconds);
+        const end = Math.min(window.end, localEnd - window.offsetMilliseconds);
+        if (end > start) ranges.push({ start, end });
+      }
     }
   }
 
@@ -281,7 +332,7 @@ export function findMeetingSlots(input: FindMeetingSlotsInput): MeetingSlotSearc
   const rangeStart = localDateTimeToInstant({ ...first, hour: 0, minute: 0 }, organizerTimeZone);
   const rangeEnd = localDateTimeToInstant({ ...addLocalDays(last, 1), hour: 0, minute: 0 }, organizerTimeZone);
   const includedAttendees = attendees.filter((attendee) => !excludedAttendeeIds.includes(attendee.id));
-  const allWindows = attendees.map((attendee) => buildWorkingWindows(attendee, startDate, endDate));
+  const allWindows = attendees.map((attendee) => buildWorkingWindows(attendee, rangeStart, rangeEnd));
   const includedWindows = attendees
     .map((attendee, index) => ({ attendee, windows: allWindows[index] }))
     .filter(({ attendee }) => !excludedAttendeeIds.includes(attendee.id));
@@ -305,6 +356,7 @@ export function findMeetingSlots(input: FindMeetingSlotsInput): MeetingSlotSearc
       return {
         attendeeId: attendee.id,
         attendeeName: attendee.name,
+        timezone: attendee.timezone,
         includedInSearch,
         workingMinutes,
         fullyInWorkingHours,

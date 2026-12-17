@@ -221,7 +221,8 @@ function createDefaultMeetingStore(): MeetingStore {
   };
 }
 
-type NewMeeting = Pick<Meeting, 'title' | 'meetingDate' | 'notes' | 'createdBy'>;
+type NewMeeting = Pick<Meeting, 'title' | 'meetingDate' | 'notes' | 'createdBy'> &
+  Partial<Pick<Meeting, 'startUtc' | 'endUtc' | 'organizerTimeZone' | 'attendees' | 'location' | 'description'>>;
 type MeetingEdits = Pick<Meeting, 'title' | 'meetingDate' | 'notes'>;
 type NewMeetingAction = Pick<MeetingAction, 'title' | 'assigneeId' | 'dueDate' | 'sourcePassage'> & {
   actorId: string;
@@ -418,6 +419,17 @@ export class OrgFlowGateway {
     };
     saveMeetingStore({ ...store, meetings: [created, ...store.meetings] });
     return created;
+  }
+
+  public async exportMeetingIcs(workspaceId: string, meetingId: string): Promise<string> {
+    if (this.mode !== 'fastapi') {
+      throw new Error('ICS export is only available through the FastAPI gateway.');
+    }
+    const res = await fetch(
+      `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/export.ics`,
+    );
+    if (!res.ok) throw new Error('Failed to export meeting invitation');
+    return res.text();
   }
 
   public async updateMeeting(

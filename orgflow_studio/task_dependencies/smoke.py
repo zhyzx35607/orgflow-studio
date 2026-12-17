@@ -354,8 +354,8 @@ def main() -> int:
         print("请先在仓库根目录运行 npm ci", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR") or tempfile.gettempdir()).resolve()
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="task-dependencies-", dir=temp_root))
     api_process: subprocess.Popen[bytes] | None = None
     web_process: subprocess.Popen[bytes] | None = None

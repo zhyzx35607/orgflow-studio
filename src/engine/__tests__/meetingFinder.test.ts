@@ -30,8 +30,115 @@ describe('meeting slot finder', () => {
     expect(result.hasSharedWorkingHoursSlot).toBe(true);
     expect(result.slots[0].workingHoursMatch).toBe(true);
     expect(result.slots[0].attendeeTimes[0]).toMatchObject({
+      timezone: 'America/New_York',
       start: { date: '2026-03-08', time: '01:00', zoneLabel: 'GMT-5' },
       end: { date: '2026-03-08', time: '03:00', zoneLabel: 'GMT-4' },
+    });
+  });
+
+  it('includes both occurrences of a repeated working-hour interval without bridging the gap', () => {
+    const newYork: MeetingAttendee = {
+      id: 'ny',
+      name: 'New York',
+      timezone: 'America/New_York',
+      workingHours: [{ dayOfWeek: 0, startTime: '01:15', endTime: '01:45', enabled: true }],
+    };
+
+    const result = findMeetingSlots({
+      attendees: [newYork],
+      startDate: '2026-11-01',
+      endDate: '2026-11-01',
+      organizerTimeZone: 'America/New_York',
+      durationMinutes: 30,
+      intervalMinutes: 15,
+      limit: 100,
+    });
+
+    expect(result.slots.filter((slot) => slot.workingHoursMatch).map((slot) => slot.startUtc)).toEqual([
+      '2026-11-01T05:15:00.000Z',
+      '2026-11-01T06:15:00.000Z',
+    ]);
+    expect(result.slots.find((slot) => slot.startUtc === '2026-11-01T05:30:00.000Z')?.workingHoursMatch).toBe(false);
+    expect(result.slots[1].attendeeTimes[0]).toMatchObject({
+      start: { time: '01:15', zoneLabel: 'GMT-5' },
+      end: { time: '01:45', zoneLabel: 'GMT-5' },
+    });
+  });
+
+  it('keeps the existing portion of working hours that start in a spring-forward gap', () => {
+    const newYork: MeetingAttendee = {
+      id: 'ny',
+      name: 'New York',
+      timezone: 'America/New_York',
+      workingHours: [{ dayOfWeek: 0, startTime: '02:30', endTime: '03:30', enabled: true }],
+    };
+
+    const result = findMeetingSlots({
+      attendees: [newYork],
+      startDate: '2026-03-08',
+      endDate: '2026-03-08',
+      organizerTimeZone: 'America/New_York',
+      durationMinutes: 30,
+      intervalMinutes: 30,
+      limit: 1,
+    });
+
+    expect(result.hasSharedWorkingHoursSlot).toBe(true);
+    expect(result.slots[0].startUtc).toBe('2026-03-08T07:00:00.000Z');
+    expect(result.slots[0].attendeeTimes[0]).toMatchObject({
+      start: { time: '03:00', zoneLabel: 'GMT-4' },
+      end: { time: '03:30', zoneLabel: 'GMT-4' },
+    });
+  });
+
+  it('uses attendee-local workdays when the organizer is across the international date line', () => {
+    const kiritimati: MeetingAttendee = {
+      id: 'kiritimati',
+      name: 'Kiritimati',
+      timezone: 'Pacific/Kiritimati',
+      workingHours: [{ dayOfWeek: 3, startTime: '00:00', endTime: '01:00', enabled: true }],
+    };
+
+    const result = findMeetingSlots({
+      attendees: [kiritimati],
+      startDate: '2026-01-05',
+      endDate: '2026-01-05',
+      organizerTimeZone: 'Etc/GMT+12',
+      durationMinutes: 60,
+      intervalMinutes: 60,
+      limit: 1,
+    });
+
+    expect(result.hasSharedWorkingHoursSlot).toBe(true);
+    expect(result.slots[0].startUtc).toBe('2026-01-06T10:00:00.000Z');
+    expect(result.slots[0].attendeeTimes[0].start).toMatchObject({
+      date: '2026-01-07', time: '00:00', zoneLabel: 'GMT+14',
+    });
+  });
+
+  it('includes an attendee-local overnight shift two dates before the organizer date', () => {
+    const nightShift: MeetingAttendee = {
+      id: 'night',
+      name: 'Night shift',
+      timezone: 'Etc/GMT+12',
+      workingHours: [{ dayOfWeek: 6, startTime: '23:00', endTime: '01:00', enabled: true }],
+    };
+
+    const result = findMeetingSlots({
+      attendees: [nightShift],
+      startDate: '2026-01-05',
+      endDate: '2026-01-05',
+      organizerTimeZone: 'Pacific/Kiritimati',
+      durationMinutes: 60,
+      intervalMinutes: 60,
+      limit: 1,
+    });
+
+    expect(result.hasSharedWorkingHoursSlot).toBe(true);
+    expect(result.slots[0].startUtc).toBe('2026-01-04T11:00:00.000Z');
+    expect(result.slots[0].attendeeTimes[0]).toMatchObject({
+      start: { date: '2026-01-03', time: '23:00', zoneLabel: 'GMT-12' },
+      end: { date: '2026-01-04', time: '00:00', zoneLabel: 'GMT-12' },
     });
   });
 

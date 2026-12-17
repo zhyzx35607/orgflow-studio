@@ -480,8 +480,8 @@ def main() -> int:
         print("请先在仓库根目录运行 npm ci", file=sys.stderr)
         return 1
 
-    workspace_tmp = ROOT / ".tmp"
-    workspace_tmp.mkdir(exist_ok=True)
+    workspace_tmp = Path(os.environ.get("TMPDIR") or tempfile.gettempdir()).resolve()
+    workspace_tmp.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="time-entries-", dir=workspace_tmp))
     old_tempdir = tempfile.tempdir
     old_tmpdir = os.environ.get("TMPDIR")

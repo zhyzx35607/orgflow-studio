@@ -140,7 +140,14 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             notes TEXT NOT NULL,
             created_by TEXT NOT NULL,
             created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            start_utc TEXT,
+            end_utc TEXT,
+            organizer_timezone TEXT,
+            organizer_json TEXT NOT NULL DEFAULT '{}',
+            attendees_json TEXT NOT NULL DEFAULT '[]',
+            location TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS project_tasks (
@@ -248,6 +255,22 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             ON leave_requests (workspace_id, start_date, end_date);
         """
     )
+
+    meeting_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(meetings)").fetchall()
+    }
+    meeting_additions = {
+        "start_utc": "TEXT",
+        "end_utc": "TEXT",
+        "organizer_timezone": "TEXT",
+        "organizer_json": "TEXT NOT NULL DEFAULT '{}'",
+        "attendees_json": "TEXT NOT NULL DEFAULT '[]'",
+        "location": "TEXT NOT NULL DEFAULT ''",
+        "description": "TEXT NOT NULL DEFAULT ''",
+    }
+    for column, definition in meeting_additions.items():
+        if column not in meeting_columns:
+            conn.execute(f"ALTER TABLE meetings ADD COLUMN {column} {definition}")
 
     project_task_columns = {
         row["name"] for row in conn.execute("PRAGMA table_info(project_tasks)").fetchall()

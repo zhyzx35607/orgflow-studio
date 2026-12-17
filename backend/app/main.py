@@ -15,10 +15,11 @@ import re
 import sqlite3
 import threading
 import uuid
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -40,6 +41,8 @@ from .meeting_action_extractor import (
     MeetingActionExtractionError,
     extract_meeting_actions,
 )
+from .meeting_finder import FindMeetingPayload, find_meeting_slots
+from .meeting_invitation import canonical_utc, decode_json, render_meeting_ics
 from .nl_compiler import compile_policy, openai_policy_adapter
 from .project_checklist_templates import (
     normalize_checklist_items,
@@ -135,12 +138,24 @@ class CreateMeetingPayload(BaseModel):
     meetingDate: date
     notes: str = ""
     createdBy: str
+    startUtc: str | None = None
+    endUtc: str | None = None
+    organizerTimeZone: str | None = None
+    attendees: list[dict[str, Any]] = Field(default_factory=list)
+    location: str = ""
+    description: str = ""
 
 
 class UpdateMeetingPayload(BaseModel):
     title: str = Field(min_length=1)
     meetingDate: date
     notes: str = ""
+    startUtc: str | None = None
+    endUtc: str | None = None
+    organizerTimeZone: str | None = None
+    attendees: list[dict[str, Any]] | None = None
+    location: str | None = None
+    description: str | None = None
 
 
 class CreateMeetingActionPayload(BaseModel):
@@ -291,6 +306,13 @@ def meeting_from_row(row: sqlite3.Row) -> dict[str, Any]:
         "createdBy": row["created_by"],
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
+        "startUtc": canonical_utc(row["start_utc"]),
+        "endUtc": canonical_utc(row["end_utc"]),
+        "organizerTimeZone": row["organizer_timezone"],
+        "organizer": decode_json(row["organizer_json"], None),
+        "attendees": decode_json(row["attendees_json"], []),
+        "location": row["location"] or "",
+        "description": row["description"] or "",
     }
 
 
@@ -973,6 +995,56 @@ def create_app(db_path: str | None = None) -> FastAPI:
             "actions": meeting_actions_for_meeting(ws_id, meeting_id, db),
         }
 
+    def normalize_meeting_invitation(
+        ws_id: str,
+        organizer: dict[str, Any],
+        start_utc: str | None,
+        end_utc: str | None,
+        organizer_timezone: str | None,
+        attendees: list[dict[str, Any]],
+        db: sqlite3.Connection,
+    ) -> tuple[str | None, str | None, str | None, list[dict[str, Any]]]:
+        if bool(start_utc) != bool(end_utc):
+            raise HTTPException(status_code=422, detail="会议起止时间必须同时提供。")
+        try:
+            start = canonical_utc(start_utc)
+            end = canonical_utc(end_utc)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=422, detail="会议起止时间必须为有效 ISO 日期时间。") from exc
+        if start and end and datetime.fromisoformat(end.replace("Z", "+00:00")) <= datetime.fromisoformat(start.replace("Z", "+00:00")):
+            raise HTTPException(status_code=422, detail="会议结束时间必须晚于开始时间。")
+        if start and not organizer_timezone:
+            raise HTTPException(status_code=422, detail="确认会议时段时必须提供组织者 IANA 时区。")
+        if organizer_timezone:
+            try:
+                ZoneInfo(organizer_timezone)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail="请提供有效的 IANA 组织者时区。") from exc
+
+        normalized_attendees = []
+        seen_ids: set[str] = set()
+        for attendee in attendees:
+            member_id = str(attendee.get("id") or "")
+            if not member_id:
+                raise HTTPException(status_code=422, detail="每位会议参与者都必须包含成员 ID。")
+            if member_id in seen_ids:
+                raise HTTPException(status_code=422, detail="会议参与者不能重复。")
+            seen_ids.add(member_id)
+            member = get_member_in_workspace(member_id, ws_id, db)
+            timezone = attendee.get("timeZone") or attendee.get("timezone") or "UTC"
+            try:
+                ZoneInfo(timezone)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail=f"请提供 {member['name']} 的有效 IANA 时区。") from exc
+            normalized_attendees.append({
+                "id": member["id"],
+                "name": member["name"],
+                "email": member["email"],
+                "timeZone": timezone,
+                "excludedFromScoring": bool(attendee.get("excludedFromScoring", False)),
+            })
+        return start, end, organizer_timezone, normalized_attendees
+
     def project_tasks_for_workspace(
         ws_id: str,
         db: sqlite3.Connection,
@@ -1215,17 +1287,27 @@ def create_app(db_path: str | None = None) -> FastAPI:
         db: sqlite3.Connection = Depends(get_conn),
     ) -> dict[str, Any]:
         ensure_workspace(ws_id, db)
-        get_member_in_workspace(body.createdBy, ws_id, db)
+        organizer = get_member_in_workspace(body.createdBy, ws_id, db)
         title = body.title.strip()
         if not title:
             raise HTTPException(status_code=422, detail="会议标题不能为空。")
+        start_utc, end_utc, organizer_timezone, attendees = normalize_meeting_invitation(
+            ws_id,
+            organizer,
+            body.startUtc,
+            body.endUtc,
+            body.organizerTimeZone,
+            body.attendees,
+            db,
+        )
         now = utc_now_iso()
         meeting_id = f"meeting_{uuid.uuid4().hex[:12]}"
         db.execute(
             """
             INSERT INTO meetings
-                (id, workspace_id, title, meeting_date, notes, created_by, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (id, workspace_id, title, meeting_date, notes, created_by, created_at, updated_at,
+                 start_utc, end_utc, organizer_timezone, organizer_json, attendees_json, location, description)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 meeting_id,
@@ -1236,6 +1318,13 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 body.createdBy,
                 now,
                 now,
+                start_utc,
+                end_utc,
+                organizer_timezone,
+                json.dumps({"id": organizer["id"], "name": organizer["name"], "email": organizer["email"]}, ensure_ascii=False),
+                json.dumps(attendees, ensure_ascii=False),
+                body.location,
+                body.description,
             ),
         )
         db.commit()
@@ -1250,6 +1339,19 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ensure_workspace(ws_id, db)
         return meeting_with_actions(ws_id, meeting_id, db)
 
+    @app.post("/api/workspaces/{ws_id}/meetings/find")
+    def find_meetings(
+        ws_id: str,
+        body: FindMeetingPayload,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> dict[str, Any]:
+        ensure_workspace(ws_id, db)
+        attendees = []
+        for attendee in body.attendees:
+            member = get_member_in_workspace(attendee.id, ws_id, db)
+            attendees.append(attendee.model_copy(update={"name": member["name"]}))
+        return find_meeting_slots(body.model_copy(update={"attendees": attendees}))
+
     @app.put("/api/workspaces/{ws_id}/meetings/{meeting_id}")
     def update_meeting(
         ws_id: str,
@@ -1259,7 +1361,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         ensure_workspace(ws_id, db)
         current = db.execute(
-            "SELECT id FROM meetings WHERE workspace_id = ? AND id = ?",
+            "SELECT * FROM meetings WHERE workspace_id = ? AND id = ?",
             (ws_id, meeting_id),
         ).fetchone()
         if not current:
@@ -1267,13 +1369,44 @@ def create_app(db_path: str | None = None) -> FastAPI:
         title = body.title.strip()
         if not title:
             raise HTTPException(status_code=422, detail="会议标题不能为空。")
+        fields_set = body.model_fields_set
+        current_meeting = meeting_from_row(current)
+        organizer = get_member_in_workspace(current_meeting["createdBy"], ws_id, db)
+        start_utc = body.startUtc if "startUtc" in fields_set else current_meeting["startUtc"]
+        end_utc = body.endUtc if "endUtc" in fields_set else current_meeting["endUtc"]
+        organizer_timezone = (
+            body.organizerTimeZone
+            if "organizerTimeZone" in fields_set
+            else current_meeting["organizerTimeZone"]
+        )
+        attendees_input = body.attendees if "attendees" in fields_set and body.attendees is not None else current_meeting["attendees"]
+        start_utc, end_utc, organizer_timezone, attendees = normalize_meeting_invitation(
+            ws_id, organizer, start_utc, end_utc, organizer_timezone, attendees_input, db
+        )
+        location = body.location if "location" in fields_set and body.location is not None else current_meeting["location"]
+        description = body.description if "description" in fields_set and body.description is not None else current_meeting["description"]
         db.execute(
             """
             UPDATE meetings
-            SET title = ?, meeting_date = ?, notes = ?, updated_at = ?
+            SET title = ?, meeting_date = ?, notes = ?, updated_at = ?, start_utc = ?, end_utc = ?,
+                organizer_timezone = ?, organizer_json = ?, attendees_json = ?, location = ?, description = ?
             WHERE workspace_id = ? AND id = ?
             """,
-            (title, body.meetingDate.isoformat(), body.notes, utc_now_iso(), ws_id, meeting_id),
+            (
+                title,
+                body.meetingDate.isoformat(),
+                body.notes,
+                utc_now_iso(),
+                start_utc,
+                end_utc,
+                organizer_timezone,
+                json.dumps({"id": organizer["id"], "name": organizer["name"], "email": organizer["email"]}, ensure_ascii=False),
+                json.dumps(attendees, ensure_ascii=False),
+                location,
+                description,
+                ws_id,
+                meeting_id,
+            ),
         )
         db.commit()
         return meeting_with_actions(ws_id, meeting_id, db)
@@ -2344,6 +2477,26 @@ def create_app(db_path: str | None = None) -> FastAPI:
             "\n".join(lines) + "\n",
             media_type="text/markdown",
             headers={"Content-Disposition": f'attachment; filename="meeting-{meeting_id}.md"'},
+        )
+
+    @app.get("/api/workspaces/{ws_id}/meetings/{meeting_id}/export.ics")
+    def export_meeting_ics(
+        ws_id: str,
+        meeting_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> Response:
+        ensure_workspace(ws_id, db)
+        meeting = meeting_with_actions(ws_id, meeting_id, db)
+        if not meeting["startUtc"] or not meeting["endUtc"]:
+            raise HTTPException(
+                status_code=409,
+                detail="这份会议尚未确认起止时间，请先确认会议时段后再导出邀请。",
+            )
+        content = render_meeting_ics(meeting)
+        return Response(
+            content,
+            media_type="text/calendar; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="meeting-{meeting_id}.ics"'},
         )
 
     @app.post("/api/workspaces/{ws_id}/docs", status_code=201)

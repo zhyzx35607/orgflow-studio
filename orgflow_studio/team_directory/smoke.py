@@ -178,8 +178,8 @@ def main() -> int:
         print("Run npm ci before the browser smoke test", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
-    temp_root.mkdir(exist_ok=True)
+    temp_root = Path(os.environ.get("TMPDIR") or tempfile.gettempdir()).resolve()
+    temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="team-directory-", dir=temp_root))
     old_tempdir = tempfile.tempdir
     tempfile.tempdir = str(run_dir)
