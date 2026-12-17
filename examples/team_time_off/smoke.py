@@ -201,7 +201,7 @@ async def run_browser_flow(
             await connect_as(employee_page, DEMO_EMPLOYEE_ID)
             await connect_as(manager_page, DEMO_MANAGER_ID)
 
-            await employee_page.get_by_role("button", name="Team Directory").click()
+            await employee_page.get_by_role("button", name="团队目录").click()
             directory_results = employee_page.get_by_role("complementary", name="Search directory")
             await directory_results.get_by_role("button", name=re.compile("许星河")).click()
             await employee_page.get_by_role("region", name="许星河 profile").wait_for()

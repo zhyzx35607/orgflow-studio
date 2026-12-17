@@ -183,12 +183,19 @@ def stop(process: subprocess.Popen[bytes] | None) -> None:
         process.wait(timeout=5)
 
 
+def runtime_temp_root() -> Path:
+    temp_root = Path(tempfile.gettempdir()).expanduser().resolve()
+    if os.name == "posix" and len(str(temp_root)) > 32 and Path("/tmp").is_dir():
+        return Path("/tmp")
+    return temp_root
+
+
 def main() -> int:
     if not (ROOT / "node_modules" / "vite").is_dir():
         print("Run npm ci before the browser smoke test", file=sys.stderr)
         return 1
 
-    temp_root = ROOT / ".tmp"
+    temp_root = runtime_temp_root()
     temp_root.mkdir(exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="team-directory-", dir=temp_root))
     old_tempdir = tempfile.tempdir
