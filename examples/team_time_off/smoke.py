@@ -161,6 +161,33 @@ def require_clean_browser(diagnostics: dict[str, list[dict[str, str]]]) -> None:
         raise RuntimeError(f"Browser reported console, page, or HTTP errors: {json.dumps(failures)}")
 
 
+def record_browser_step(
+    evidence: dict[str, Any],
+    step_id: str,
+    page: str,
+    role: str,
+    member_id: str,
+    action: str,
+    assertions: list[str],
+    request_id: str,
+    screenshot: str,
+) -> None:
+    evidence.setdefault("steps", []).append(
+        {
+            "recordId": f"{evidence['runId']}:{step_id}",
+            "page": page,
+            "role": role,
+            "memberId": member_id,
+            "action": action,
+            "assertions": assertions,
+            "result": "passed",
+            "requestId": request_id,
+            "screenshot": screenshot,
+            "verifiedAt": datetime.now(UTC).isoformat(),
+        }
+    )
+
+
 async def select_member(page: Any, member_id: str) -> None:
     selector = page.get_by_label("当前成员")
     if await selector.input_value() == member_id:
@@ -299,6 +326,21 @@ async def run_browser_flow(
                 "requestStatus": request["status"],
                 "screenshot": "employee-submission.png",
             }
+            record_browser_step(
+                replay_evidence,
+                "employee-submit",
+                "休假申请表（Request time off > New request）",
+                "employee demo actor (member selector; not authenticated)",
+                DEMO_EMPLOYEE_ID,
+                "选择当前成员许星河，填写单日 AM 半天申请和说明，然后点击提交申请。",
+                [
+                    "POST /leave-requests returned HTTP 201.",
+                    "API record status=pending, dayPart=am, durationDays=0.5, and the submitted note.",
+                    "Employee page displayed 待审批.",
+                ],
+                request["id"],
+                "employee-submission.png",
+            )
 
             await select_member(manager_page, DEMO_EMPLOYEE_ID)
             await select_member(manager_page, DEMO_MANAGER_ID)
@@ -322,12 +364,28 @@ async def run_browser_flow(
             approved = next(row for row in employee_rows if row["id"] == request["id"])
             assert approved["status"] == "approved", approved
             assert approved["dayPart"] == "am" and approved["durationDays"] == 0.5, approved
+            assert approved["managerId"] == DEMO_MANAGER_ID, approved
             replay_evidence["managerApproval"] = {
                 "result": "passed",
                 "requestId": request["id"],
                 "requestStatus": approved["status"],
                 "decisionNote": approved["decisionNote"],
             }
+            record_browser_step(
+                replay_evidence,
+                "manager-approve",
+                "Manager inbox（休假与团队日历 > Manager inbox）",
+                "manager demo actor (member selector; not authenticated)",
+                DEMO_MANAGER_ID,
+                "以经理周牧野打开收件箱，查看申请及团队重叠休假，填写审批说明并点击批准。",
+                [
+                    "POST /leave-requests/{requestId}/decision returned HTTP 200.",
+                    "API record status=approved and managerId matches the selected manager.",
+                    "Approved record retains dayPart=am, durationDays=0.5, and the decision note.",
+                ],
+                request["id"],
+                "manager-approval.png",
+            )
 
             async with employee_page.expect_response(
                 lambda response: f"/leave-requests?employeeId={DEMO_EMPLOYEE_ID}" in response.url
@@ -349,6 +407,21 @@ async def run_browser_flow(
                 "decisionNoteVisible": True,
                 "screenshot": "employee-approved-after-reload.png",
             }
+            record_browser_step(
+                replay_evidence,
+                "employee-reopen-approved",
+                "My requests（休假与团队日历 > My requests）",
+                "employee demo actor (member selector; not authenticated)",
+                DEMO_EMPLOYEE_ID,
+                "员工重新载入页面并打开我的申请，查看经理审批结果。",
+                [
+                    "Employee request-list reload returned HTTP 200.",
+                    "Page displayed 已批准 and the manager decision note for the same request.",
+                    "API record remained status=approved after the page reload.",
+                ],
+                request["id"],
+                "employee-approved-after-reload.png",
+            )
 
             await employee_page.get_by_role("button", name="New request").click()
             await employee_page.get_by_label("Start date").fill(start_date.isoformat())
@@ -634,6 +707,8 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
         )
     ).expanduser().resolve()
     artifact_dir.mkdir(parents=True, exist_ok=True)
+    run_started_at = datetime.now(UTC)
+    run_id = f"time-off-{run_started_at.strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(4)}"
     for name in (
         "employee-submission.png",
         "manager-approval.png",
@@ -663,7 +738,7 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
     }
     exit_code = 1
     error_message: str | None = None
-    replay_evidence: dict[str, Any] = {}
+    replay_evidence: dict[str, Any] = {"runId": run_id, "steps": []}
     try:
         vite_entry = ROOT / "node_modules" / "vite" / "bin" / "vite.js"
         if not vite_entry.is_file():
@@ -812,12 +887,20 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 if source is not None and source.is_file():
                     shutil.copy2(source, artifact_dir / name)
             result = {
+                "runId": run_id,
+                "startedAt": run_started_at.isoformat(),
+                "completedAt": datetime.now(UTC).isoformat(),
                 "command": command,
                 "exitCode": exit_code,
                 "result": "passed" if exit_code == 0 else "failed",
                 "error": error_message,
                 "browser": diagnostics,
                 "replay": replay_evidence,
+                "requestIds": {
+                    name: evidence["requestId"]
+                    for name, evidence in replay_evidence.items()
+                    if isinstance(evidence, dict) and "requestId" in evidence
+                },
                 "screenshots": [
                     name
                     for name in (
