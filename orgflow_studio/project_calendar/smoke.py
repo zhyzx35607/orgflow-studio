@@ -21,6 +21,24 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def chromium_executable(playwright: Any, browser_path: Path) -> Path:
+    executable = Path(playwright.chromium.executable_path)
+    if executable.is_file():
+        return executable
+    candidates = sorted(
+        [
+            *browser_path.glob("chromium-*/chrome-linux*/chrome"),
+            *browser_path.glob("chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"),
+            *browser_path.glob("chromium-*/chrome-win*/chrome.exe"),
+            *browser_path.glob(
+                "chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"
+            ),
+        ],
+        reverse=True,
+    )
+    return candidates[0] if candidates else executable
+
+
 def api_request(base_url: str, path: str, method: str = "GET", payload: dict[str, Any] | None = None) -> Any:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
@@ -74,18 +92,20 @@ async def run_browser_flow(frontend_url: str, api_url: str, run_dir: Path) -> No
 
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
-    ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Playwright 浏览器目录须位于工作区内：{browser_path}")
+    ).expanduser().resolve()
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+            browser = await playwright.chromium.launch(
+                executable_path=str(chromium_executable(playwright, browser_path)),
+                headless=True,
+                args=["--no-sandbox"],
+            )
         except Exception as exc:
             raise RuntimeError(
-                "未找到 Chromium，请在工作区 .tmp/playwright-browsers 下运行 "
-                "python -m playwright install chromium"
+                "未找到可用 Chromium。请将 PLAYWRIGHT_BROWSERS_PATH 指向已安装的浏览器缓存："
+                f"{browser_path}。此冒烟不会下载浏览器。"
             ) from exc
         context = await browser.new_context()
         page = await context.new_page()

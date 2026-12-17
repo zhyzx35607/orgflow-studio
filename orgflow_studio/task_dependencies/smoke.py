@@ -24,6 +24,24 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE_ID = "ws_nebula"
 
 
+def chromium_executable(playwright: Any, browser_path: Path) -> Path:
+    executable = Path(playwright.chromium.executable_path)
+    if executable.is_file():
+        return executable
+    candidates = sorted(
+        [
+            *browser_path.glob("chromium-*/chrome-linux*/chrome"),
+            *browser_path.glob("chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"),
+            *browser_path.glob("chromium-*/chrome-win*/chrome.exe"),
+            *browser_path.glob(
+                "chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"
+            ),
+        ],
+        reverse=True,
+    )
+    return candidates[0] if candidates else executable
+
+
 def create_example_project(api_url: str) -> tuple[str, list[str], list[str]]:
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     project_title = f"任务依赖浏览器冒烟项目 {stamp}"
@@ -56,16 +74,23 @@ async def run_dependency_flow(frontend_url: str, api_url: str, project_id: str, 
     except ImportError as exc:
         raise RuntimeError("请使用包含 examples/team_time_off/requirements.txt 的 Python 环境。") from exc
 
-    browser_path = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Playwright 浏览器目录须位于工作区内：{browser_path}")
+    browser_path = Path(
+        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
+    ).expanduser().resolve()
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+            browser = await playwright.chromium.launch(
+                executable_path=str(chromium_executable(playwright, browser_path)),
+                headless=True,
+                args=["--no-sandbox"],
+            )
         except Exception as exc:
-            raise RuntimeError("未找到 Chromium，请在工作区 .tmp/playwright-browsers 下安装 Chromium。") from exc
+            raise RuntimeError(
+                "未找到可用 Chromium。请将 PLAYWRIGHT_BROWSERS_PATH 指向已安装的浏览器缓存："
+                f"{browser_path}。此冒烟不会下载浏览器。"
+            ) from exc
         context = await browser.new_context()
         page = await context.new_page()
         browser_diagnostics: list[str] = []
@@ -299,8 +324,17 @@ async def verify_restarted_state(frontend_url: str, api_url: str, project_id: st
     if [tasks[task_id]["status"] for task_id in task_ids] != ["completed", "open", "open"]:
         raise RuntimeError("重启后，任务进度没有从本地数据库恢复。")
 
+    browser_path = Path(
+        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
+    ).expanduser().resolve()
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
+
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        browser = await playwright.chromium.launch(
+            executable_path=str(chromium_executable(playwright, browser_path)),
+            headless=True,
+            args=["--no-sandbox"],
+        )
         context = await browser.new_context()
         page = await context.new_page()
         page.set_default_timeout(60_000)

@@ -13,6 +13,7 @@ import tempfile
 import time
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 from urllib.error import URLError
 from urllib.request import urlopen
 
@@ -26,6 +27,24 @@ from orgflow_studio.meeting_finder import (
     DST_PRE_TRANSITION_START,
     DST_TRANSITION_DATE,
 )
+
+
+def chromium_executable(playwright: Any, browser_path: Path) -> Path:
+    executable = Path(playwright.chromium.executable_path)
+    if executable.is_file():
+        return executable
+    candidates = sorted(
+        [
+            *browser_path.glob("chromium-*/chrome-linux*/chrome"),
+            *browser_path.glob("chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"),
+            *browser_path.glob("chromium-*/chrome-win*/chrome.exe"),
+            *browser_path.glob(
+                "chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"
+            ),
+        ],
+        reverse=True,
+    )
+    return candidates[0] if candidates else executable
 
 
 def free_port() -> int:
@@ -97,18 +116,20 @@ async def run_browser_flow(frontend_url: str) -> None:
 
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
-    ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
+    ).expanduser().resolve()
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+            browser = await playwright.chromium.launch(
+                executable_path=str(chromium_executable(playwright, browser_path)),
+                headless=True,
+                args=["--no-sandbox"],
+            )
         except Exception as exc:
             raise RuntimeError(
-                "Chromium is missing. Install it with PLAYWRIGHT_BROWSERS_PATH set to "
-                f"{browser_path}: python -m playwright install chromium"
+                "No usable Chromium found. Set PLAYWRIGHT_BROWSERS_PATH to an existing browser "
+                f"cache: {browser_path}. This smoke test does not download browsers."
             ) from exc
 
         context = await browser.new_context(

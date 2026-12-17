@@ -22,6 +22,8 @@ import {
   TeamDirectoryProfile,
   WeeklyWorkingHour,
 } from '../data/teamDirectory';
+import { ProjectTask, WorkspaceMember } from '../types/domain';
+import { AssigneeWorkloadView } from './AssigneeWorkloadView';
 import { generateOrgChartSvg } from '../utils/orgChartSvg';
 import './TeamDirectoryView.css';
 
@@ -30,6 +32,16 @@ interface TeamDirectoryViewProps {
   profiles: TeamDirectoryProfile[];
   currentActorId?: string;
   onRequestLeave?: () => void;
+  workloadMembers: WorkspaceMember[];
+  workloadTasks: ProjectTask[];
+  workloadSelectedProjectId: string;
+  onWorkloadSelectProject(id: string): void;
+  workloadSelectedMemberId: string;
+  onWorkloadSelectMember(id: string): void;
+  workloadLoading: boolean;
+  workloadError: string;
+  onWorkloadRefresh(): void;
+  onOpenWorkloadTask(taskId: string): void;
 }
 
 type DirectoryRoute =
@@ -79,6 +91,16 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({
   profiles,
   currentActorId,
   onRequestLeave,
+  workloadMembers,
+  workloadTasks,
+  workloadSelectedProjectId,
+  onWorkloadSelectProject,
+  workloadSelectedMemberId,
+  onWorkloadSelectMember,
+  workloadLoading,
+  workloadError,
+  onWorkloadRefresh,
+  onOpenWorkloadTask,
 }) => {
   const workspaceProfiles = useMemo(
     () => profiles.filter((profile) => profile.workspaceId === workspaceId),
@@ -92,6 +114,7 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({
   const [timezone, setTimezone] = useState('Asia/Shanghai');
   const [workingHours, setWorkingHours] = useState<WeeklyWorkingHour[]>(defaultWeeklyHours);
   const [preferenceMessage, setPreferenceMessage] = useState('');
+  const [activeView, setActiveView] = useState<'directory' | 'workload'>('directory');
 
   useEffect(() => {
     setFilters({ workspaceId, query: '' });
@@ -229,21 +252,47 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({
         <div className="directory-heading-icon"><UsersRound size={20} /></div>
         <div className="directory-heading-copy">
           <h2>Team directory</h2>
-          <p>Find a teammate by name, role, skill, team, or location.</p>
-          <p className="directory-export-scope" id="directory-export-scope">仅导出当前搜索与筛选范围内的成员，不补齐范围外的上级。</p>
+          <p>{activeView === 'directory'
+            ? 'Find a teammate by name, role, skill, team, or location.'
+            : '查看每位成员的未完成任务和临近截止任务。'}</p>
+          {activeView === 'directory' && (
+            <p className="directory-export-scope" id="directory-export-scope">仅导出当前搜索与筛选范围内的成员，不补齐范围外的上级。</p>
+          )}
         </div>
-        <button
-          type="button"
-          className="directory-export-button"
-          disabled={filteredProfiles.length === 0}
-          onClick={downloadOrgChartSvg}
-          aria-describedby="directory-export-scope"
-        >
-          <Download size={14} aria-hidden="true" /> 导出 SVG
-        </button>
+        {activeView === 'directory' && (
+          <button
+            type="button"
+            className="directory-export-button"
+            disabled={filteredProfiles.length === 0}
+            onClick={downloadOrgChartSvg}
+            aria-describedby="directory-export-scope"
+          >
+            <Download size={14} aria-hidden="true" /> 导出 SVG
+          </button>
+        )}
       </header>
 
-      <div className="directory-layout">
+      <div className="directory-view-toggle" role="group" aria-label="团队目录视图">
+        <button
+          type="button"
+          className={activeView === 'directory' ? 'is-active' : ''}
+          aria-pressed={activeView === 'directory'}
+          onClick={() => setActiveView('directory')}
+        >
+          成员目录
+        </button>
+        <button
+          type="button"
+          className={activeView === 'workload' ? 'is-active' : ''}
+          aria-pressed={activeView === 'workload'}
+          onClick={() => setActiveView('workload')}
+        >
+          任务负载
+        </button>
+      </div>
+
+      {activeView === 'directory' && (
+        <div className="directory-layout">
         <aside className="directory-panel directory-search-panel" aria-label="Search directory">
           <label className="directory-search-box">
             <Search size={17} aria-hidden="true" />
@@ -501,7 +550,22 @@ export const TeamDirectoryView: React.FC<TeamDirectoryViewProps> = ({
             </section>
           )}
         </div>
-      </div>
+        </div>
+      )}
+      {activeView === 'workload' && (
+        <AssigneeWorkloadView
+          members={workloadMembers}
+          tasks={workloadTasks}
+          selectedProjectId={workloadSelectedProjectId}
+          onSelectProject={onWorkloadSelectProject}
+          selectedMemberId={workloadSelectedMemberId}
+          onSelectMember={onWorkloadSelectMember}
+          loading={workloadLoading}
+          error={workloadError}
+          onRefresh={onWorkloadRefresh}
+          onOpenTask={onOpenWorkloadTask}
+        />
+      )}
     </section>
   );
 };

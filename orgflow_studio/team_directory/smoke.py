@@ -47,18 +47,28 @@ async def run_browser_flow(frontend_url: str) -> None:
 
     browser_path = Path(
         os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
-    ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
+    ).expanduser().resolve()
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:
+        executable = Path(playwright.chromium.executable_path)
+        if not executable.is_file():
+            candidates = sorted(browser_path.glob("chromium-*/chrome-linux*/chrome"), reverse=True)
+            candidates.extend(sorted(
+                browser_path.glob("chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"),
+                reverse=True,
+            ))
+            if candidates:
+                executable = candidates[0]
         try:
-            browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+            browser = await playwright.chromium.launch(
+                executable_path=str(executable), headless=True, args=["--no-sandbox"]
+            )
         except Exception as exc:
             raise RuntimeError(
-                "Chromium is missing. Install it with PLAYWRIGHT_BROWSERS_PATH set to "
-                f"{browser_path}: python -m playwright install chromium"
+                "Unable to launch Chromium from the existing Playwright cache: "
+                f"{browser_path}. Set PLAYWRIGHT_BROWSERS_PATH to an installed browser cache. "
+                f"Launch details: {exc}"
             ) from exc
 
         context = await browser.new_context(permissions=["clipboard-read", "clipboard-write"])
@@ -66,7 +76,7 @@ async def run_browser_flow(frontend_url: str) -> None:
         page.set_default_navigation_timeout(60_000)
         try:
             await page.goto(frontend_url, wait_until="domcontentloaded")
-            await page.get_by_role("button", name="Team Directory").click()
+            await page.get_by_role("button", name="团队目录").click()
             results = page.get_by_role("complementary", name="Search directory")
 
             await page.get_by_label("Filter by team").select_option("平台研发中心")

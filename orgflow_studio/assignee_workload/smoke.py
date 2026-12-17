@@ -10,8 +10,9 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from orgflow_studio.task_timeline.smoke import (
     api_request,
@@ -24,12 +25,30 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE_ID = "ws_nebula"
 
 
+def chromium_executable(playwright: Any, browser_path: Path) -> Path:
+    executable = Path(playwright.chromium.executable_path)
+    if executable.is_file():
+        return executable
+    candidates = sorted(
+        [
+            *browser_path.glob("chromium-*/chrome-linux*/chrome"),
+            *browser_path.glob("chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"),
+            *browser_path.glob("chromium-*/chrome-win*/chrome.exe"),
+            *browser_path.glob(
+                "chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"
+            ),
+        ],
+        reverse=True,
+    )
+    return candidates[0] if candidates else executable
+
+
 def create_example_project(api_url: str) -> tuple[str, list[str], list[str]]:
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     project_title = f"成员负载浏览器冒烟项目 {stamp}"
     task_titles = [f"负载冒烟任务 {stamp}-{index}" for index in range(1, 6)]
     passages = [f"推进 {title}。" for title in task_titles]
-    today = date.today()
+    today = datetime.now(UTC).astimezone().date()
     meeting = api_request(api_url, f"/workspaces/{WORKSPACE_ID}/meetings", "POST", {
         "title": project_title,
         "meetingDate": today.isoformat(),
@@ -75,7 +94,11 @@ async def run_browser_flow(
 
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+            browser = await playwright.chromium.launch(
+                executable_path=str(chromium_executable(playwright, browser_path)),
+                headless=True,
+                args=["--no-sandbox"],
+            )
         except Exception as exc:
             raise RuntimeError(
                 "未找到可用 Chromium。请运行 `python -m playwright install chromium`，"
@@ -95,6 +118,12 @@ async def run_browser_flow(
             f"response.{response.status}: {response.request.method} {response.url}"
         ) if response.status >= 400 else None)
 
+        async def open_workload() -> None:
+            await page.get_by_role("button", name="团队目录", exact=True).click()
+            workload_button = page.get_by_role("button", name="任务负载", exact=True)
+            await workload_button.click()
+            await expect(workload_button).to_have_attribute("aria-pressed", "true")
+
         async def accept_dialog(dialog: object) -> None:
             browser_diagnostics.append(f"dialog: {dialog.message}")
             await dialog.accept()
@@ -104,7 +133,7 @@ async def run_browser_flow(
         page.set_default_timeout(60_000)
         page.set_default_navigation_timeout(60_000)
         try:
-            await page.goto(frontend_url, wait_until="domcontentloaded")
+            await page.goto(frontend_url, wait_until="commit")
             await page.locator(".app-shell").wait_for()
             gateway = page.locator(".gateway-switch select")
             if await gateway.input_value() != "fastapi":
@@ -116,7 +145,7 @@ async def run_browser_flow(
                 if (await snapshot_response.value).status != 200:
                     raise RuntimeError("切换 FastAPI 网关失败。")
 
-            await page.get_by_role("button", name="成员任务负载").click()
+            await open_workload()
             await page.get_by_label("按项目筛选").select_option(project_id)
             lin = page.locator(".assignee-workload-member").filter(has_text="林知夏")
             zhou = page.locator(".assignee-workload-member").filter(has_text="周牧野")
@@ -168,7 +197,7 @@ async def run_browser_flow(
             if stored_tasks[task_ids[0]]["assigneeId"] != "mem_zhou":
                 raise RuntimeError("改派后的负责人没有持久化到后端。")
 
-            await page.get_by_role("button", name="成员任务负载").click()
+            await open_workload()
             await page.get_by_label("按项目筛选").select_option(project_id)
             lin = page.locator(".assignee-workload-member").filter(has_text="林知夏")
             zhou = page.locator(".assignee-workload-member").filter(has_text="周牧野")
@@ -193,20 +222,29 @@ async def run_browser_flow(
                 raise RuntimeError("在任务详情中更新状态失败。")
             await expect(task_row.locator(".meeting-task-copy")).to_contain_text("状态：已完成")
 
-            await page.get_by_role("button", name="成员任务负载").click()
+            await open_workload()
             await page.get_by_label("按项目筛选").select_option(project_id)
             zhou = page.locator(".assignee-workload-member").filter(has_text="周牧野")
             await expect(zhou.locator(".assignee-workload-stats")).to_contain_text("1 项未完成")
             await expect(zhou.locator(".assignee-workload-stats")).to_contain_text("1 项近期到期")
             await expect(zhou.locator(".assignee-workload-task-link").filter(has_text=task_titles[0])).to_have_count(0)
 
-            await page.reload(wait_until="domcontentloaded")
+            await page.reload(wait_until="commit")
             await page.locator(".app-shell").wait_for()
-            await page.get_by_role("button", name="成员任务负载").click()
+            await open_workload()
             await page.get_by_label("按项目筛选").select_option(project_id)
             zhou = page.locator(".assignee-workload-member").filter(has_text="周牧野")
             await expect(zhou.locator(".assignee-workload-stats")).to_contain_text("1 项未完成")
             await expect(zhou.locator(".assignee-workload-stats")).to_contain_text("1 项近期到期")
+            fatal_diagnostics = [
+                event for event in browser_diagnostics
+                if event.startswith(("console.error:", "pageerror:", "response.5"))
+            ]
+            if fatal_diagnostics:
+                raise RuntimeError(
+                    "浏览器出现 console.error、pageerror 或 HTTP 5xx：\n"
+                    + "\n".join(fatal_diagnostics)
+                )
         except Exception:
             print("Chromium 浏览器诊断日志：", file=sys.stderr)
             print("\n".join(browser_diagnostics) or "（无浏览器诊断事件）", file=sys.stderr)
@@ -216,7 +254,7 @@ async def run_browser_flow(
             await context.close()
             await browser.close()
 
-    print("已验证成员筛选、未完成与近期到期统计、任务详情改派及状态更新后的即时与持久化变化。")
+    print("已验证目录负载入口、成员筛选、未完成与近期到期统计、任务详情改派及状态更新后的即时与持久化变化。")
 
 
 def main() -> int:
@@ -272,7 +310,7 @@ def main() -> int:
         wait_for_server(f"{frontend_url}/api/health", web_process, web_log)
         asyncio.run(run_browser_flow(frontend_url, api_url, project_id, task_titles, task_ids))
         print(
-            "PASS 真实端到端冒烟：FastAPI/SQLite + Vite + Chromium；按项目和成员筛选，"
+            "PASS 真实端到端冒烟：FastAPI/SQLite + Vite + Chromium；从成员目录打开负载，按项目和成员筛选，"
             "打开任务详情，改派负责人、完成任务，并验证负载即时更新及刷新持久化。"
         )
         return 0

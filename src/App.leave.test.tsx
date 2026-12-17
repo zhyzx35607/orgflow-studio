@@ -25,7 +25,7 @@ it('runs the seeded employee-to-manager flow through the app and downloads the a
   render(<App />);
   await screen.findByRole('button', { name: /休假与团队日历/ });
   fireEvent.change(screen.getByLabelText('当前成员'), { target: { value: 'mem_xu' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Team Directory' }));
+  fireEvent.click(screen.getByRole('button', { name: '团队目录' }));
   const directory = screen.getByRole('complementary', { name: 'Search directory' });
   fireEvent.click(within(directory).getByRole('button', { name: /许星河/ }));
   await screen.findByRole('region', { name: '许星河 profile' });

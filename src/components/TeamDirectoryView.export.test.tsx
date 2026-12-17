@@ -28,6 +28,19 @@ const profiles = [
   makeProfile('foreign', 'Alex Foreign', { workspaceId: 'ws_other' }),
 ];
 
+const emptyWorkloadProps = {
+  workloadMembers: [],
+  workloadTasks: [],
+  workloadSelectedProjectId: 'all',
+  onWorkloadSelectProject: vi.fn(),
+  workloadSelectedMemberId: 'all',
+  onWorkloadSelectMember: vi.fn(),
+  workloadLoading: false,
+  workloadError: '',
+  onWorkloadRefresh: vi.fn(),
+  onOpenWorkloadTask: vi.fn(),
+};
+
 beforeEach(() => {
   window.history.replaceState(null, '', '#directory/ws_export/profile/manager');
   createObjectURL.mockClear();
@@ -89,7 +102,7 @@ it.each([
   },
 ])('exports only the active workspace $filterName results as a downloadable SVG', async ({ selectedProfile, query, team, location, skill, expectedNames }) => {
   if (!selectedProfile) window.history.replaceState(null, '', '#directory/ws_export');
-  render(<TeamDirectoryView workspaceId="ws_export" profiles={profiles} />);
+  render(<TeamDirectoryView workspaceId="ws_export" profiles={profiles} {...emptyWorkloadProps} />);
   if (!selectedProfile) expect(screen.queryByText('Employee profile')).toBeNull();
   if (query) fireEvent.change(screen.getByLabelText('Search teammates'), { target: { value: query } });
   if (team) fireEvent.change(screen.getByLabelText('Filter by team'), { target: { value: team } });
@@ -126,7 +139,7 @@ it.each([
 });
 
 it('disables SVG export when the filters have no results', () => {
-  render(<TeamDirectoryView workspaceId="ws_export" profiles={profiles} />);
+  render(<TeamDirectoryView workspaceId="ws_export" profiles={profiles} {...emptyWorkloadProps} />);
   fireEvent.change(screen.getByLabelText('Search teammates'), { target: { value: 'no matching teammate' } });
   expect(screen.getByText('No teammates match these filters.')).toBeTruthy();
   const exportButton = screen.getByRole<HTMLButtonElement>('button', { name: '导出 SVG' });

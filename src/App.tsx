@@ -164,7 +164,7 @@ export const App: React.FC = () => {
   }, [currentWorkspaceId]);
 
   useEffect(() => {
-    if (activeTab !== 'assignee-workload' && activeTab !== 'weekly-workload') return;
+    if (activeTab !== 'assignee-workload' && activeTab !== 'weekly-workload' && activeTab !== 'team-directory') return;
     let current = true;
     setWorkloadTasks([]);
     setWorkloadLoading(true);
@@ -436,7 +436,7 @@ export const App: React.FC = () => {
             className={activeTab === 'team-directory' ? 'active' : ''}
             onClick={() => setActiveTab('team-directory')}
           >
-            <UsersRound size={16} /> Team Directory
+            <UsersRound size={16} /> 团队目录
           </button>
           <button
             type="button"
@@ -767,6 +767,21 @@ export const App: React.FC = () => {
             profiles={directoryProfiles}
             currentActorId={currentActor?.id}
             onRequestLeave={() => setActiveTab('leave-calendar')}
+            workloadMembers={snapshot.members}
+            workloadTasks={workloadTasks}
+            workloadSelectedProjectId={selectedWorkloadProjectId}
+            onWorkloadSelectProject={setSelectedWorkloadProjectId}
+            workloadSelectedMemberId={selectedWorkloadMemberId}
+            onWorkloadSelectMember={(memberId) => setSelectedWorkloadMemberId(memberId || 'all')}
+            workloadLoading={workloadLoading}
+            workloadError={workloadError}
+            onWorkloadRefresh={() => setWorkloadRefreshVersion((version) => version + 1)}
+            onOpenWorkloadTask={(taskId) => {
+              setFocusedMeetingId('');
+              setOriginalTaskFocus({ taskId });
+              setReturnToWeeklyWorkload(false);
+              setActiveTab('meeting-actions');
+            }}
           />
         )}
         {activeTab === 'time-entries' && currentActor && (
