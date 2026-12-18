@@ -190,7 +190,7 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             title TEXT NOT NULL,
             assignee_id TEXT NOT NULL,
             assignee_name TEXT NOT NULL,
-            due_date TEXT NOT NULL,
+            due_date TEXT,
             source_passage TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'open',
             created_at TEXT NOT NULL,
@@ -270,6 +270,53 @@ def init_schema_and_seed(conn: sqlite3.Connection) -> None:
             ON leave_requests (workspace_id, start_date, end_date);
         """
     )
+
+    meeting_action_columns = {
+        row["name"]: row for row in conn.execute("PRAGMA table_info(meeting_actions)").fetchall()
+    }
+    if meeting_action_columns["due_date"]["notnull"]:
+        conn.execute("DROP INDEX IF EXISTS meeting_actions_workspace_assignee")
+        conn.execute("DROP INDEX IF EXISTS meeting_actions_workspace_meeting")
+        conn.execute(
+            """
+            CREATE TABLE meeting_actions_nullable_due_date (
+                id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                meeting_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                assignee_id TEXT NOT NULL,
+                assignee_name TEXT NOT NULL,
+                due_date TEXT,
+                source_passage TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'open',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                completed_at TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO meeting_actions_nullable_due_date
+                (id, workspace_id, meeting_id, title, assignee_id, assignee_name,
+                 due_date, source_passage, status, created_at, updated_at, completed_at)
+            SELECT id, workspace_id, meeting_id, title, assignee_id, assignee_name,
+                   due_date, source_passage, status, created_at, updated_at, completed_at
+            FROM meeting_actions
+            """
+        )
+        conn.execute("DROP TABLE meeting_actions")
+        conn.execute(
+            "ALTER TABLE meeting_actions_nullable_due_date RENAME TO meeting_actions"
+        )
+        conn.execute(
+            "CREATE INDEX meeting_actions_workspace_assignee "
+            "ON meeting_actions (workspace_id, assignee_id, status, due_date)"
+        )
+        conn.execute(
+            "CREATE INDEX meeting_actions_workspace_meeting "
+            "ON meeting_actions (workspace_id, meeting_id, status, due_date)"
+        )
 
     meeting_columns = {
         row["name"] for row in conn.execute("PRAGMA table_info(meetings)").fetchall()

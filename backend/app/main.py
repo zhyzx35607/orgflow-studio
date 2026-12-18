@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field
 
 from orgflow_studio.task_templates import date_from_offset
 
+from .action_items_ics import render_action_items_ics
 from .database import connect_db, init_schema_and_seed, persist_ticket_with_audits
 from .expression_engine import (
     SafeExpressionError,
@@ -161,7 +162,7 @@ class UpdateMeetingPayload(BaseModel):
 class CreateMeetingActionPayload(BaseModel):
     title: str = Field(min_length=1)
     assigneeId: str
-    dueDate: date
+    dueDate: date | None = None
     sourcePassage: str = Field(min_length=1)
     actorId: str
 
@@ -1660,7 +1661,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 title,
                 assignee["id"],
                 assignee["name"],
-                body.dueDate.isoformat(),
+                body.dueDate.isoformat() if body.dueDate else None,
                 passage,
                 now,
                 now,
@@ -2663,9 +2664,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ]
         if open_actions:
             for action in open_actions:
+                due_date = f" (due {action['dueDate']})" if action["dueDate"] else ""
                 lines.extend(
                     [
-                        f"- [ ] {action['title']} — {action['assigneeName']} (due {action['dueDate']})",
+                        f"- [ ] {action['title']} — {action['assigneeName']}{due_date}",
                         f"  - From notes: {action['sourcePassage']}",
                     ]
                 )
@@ -2674,9 +2676,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
         lines.extend(["", "## Completed actions", ""])
         if completed_actions:
             for action in completed_actions:
+                due_date = f" (due {action['dueDate']})" if action["dueDate"] else ""
                 lines.extend(
                     [
-                        f"- [x] {action['title']} — {action['assigneeName']} (due {action['dueDate']})",
+                        f"- [x] {action['title']} — {action['assigneeName']}{due_date}",
                         f"  - Completed: {action['completedAt']}",
                         f"  - From notes: {action['sourcePassage']}",
                     ]
@@ -2707,6 +2710,30 @@ def create_app(db_path: str | None = None) -> FastAPI:
             content,
             media_type="text/calendar; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="meeting-{meeting_id}.ics"'},
+        )
+
+    @app.get("/api/workspaces/{ws_id}/meetings/{meeting_id}/export/action-items.ics")
+    def export_meeting_action_items_ics(
+        ws_id: str,
+        meeting_id: str,
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> Response:
+        ensure_workspace(ws_id, db)
+        meeting = meeting_with_actions(ws_id, meeting_id, db)
+        dated_actions = [
+            action for action in meeting["actions"] if str(action.get("dueDate") or "").strip()
+        ]
+        if not dated_actions:
+            raise HTTPException(status_code=409, detail="没有带截止日期的行动项可导出为日历。")
+        content = render_action_items_ics(dated_actions)
+        return Response(
+            content,
+            media_type="text/calendar; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="meeting-{meeting_id}-action-items.ics"'
+                )
+            },
         )
 
     @app.get("/api/workspaces/{ws_id}/meetings/{meeting_id}/export/agenda.md")
