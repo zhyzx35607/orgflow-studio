@@ -337,8 +337,8 @@ def main() -> int:
         ) / f"orgflow-meeting-share-summary-{stamp}"
         artifact_dir.mkdir(parents=True, exist_ok=True)
         db_path = temp_path / "meeting-share-summary.sqlite3"
-        backend_log = temp_path / "backend.log"
-        frontend_log = temp_path / "frontend.log"
+        backend_log = artifact_dir / "backend.log"
+        frontend_log = artifact_dir / "frontend.log"
         api_process: subprocess.Popen[bytes] | None = None
         frontend_process: subprocess.Popen[bytes] | None = None
         try:

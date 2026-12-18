@@ -181,8 +181,10 @@ python scripts/smoke_meeting_agenda.py
 python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
 npm ci
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
-python scripts/smoke_meeting_share_summary.py
+python scripts/smoke_backend_ci_recovery.py
 ```
+
+该入口会启动本地 FastAPI、Vite 和真实 Chromium，使用隔离的临时 SQLite 数据验证会议详情、摘要预览、剪贴板复制及手动复制回退；不连接外部会议服务，也不使用个人会议数据。运行日志和浏览器截图保存在 `$TMPDIR/orgflow-backend-ci-recovery-<UTC时间>/`，其中包含 `backend.log`、`frontend.log` 和摘要页面截图。可设置 `ORGFLOW_SMOKE_ARTIFACTS_DIR` 指定证据目录；临时数据库会在退出时清理。请复用已有 Chromium 缓存，并确认其版本与已安装的 Playwright 匹配。
 
 ## 导出会议行动项日历
 
@@ -488,24 +490,16 @@ python scripts/smoke_project_checklist_templates.py
 python -m orgflow_studio.personal_agenda.smoke
 ```
 
-本次后端 Ruff 失败来自官方运行 #170（run ID `50101775837`，job ID `154475014933`，提交 `02162fba665a6014e1319cb71db72e5fc27683e7`）中 `Backend FastAPI Pytest` job 的 `ruff check backend --ignore B008,B023,TRY004,F841` 步骤，退出码为 1。失败提交的 `backend/tests/test_meeting_agenda.py` 将 `fastapi.testclient` 放在本地 `app.main` 导入之前，触发 Ruff `I001`（导入块未排序）。当前 HEAD 已按 Ruff 要求排序；以下命令可对失败提交的原文件重现 `I001`：
+本地按官方忽略参数执行后端 Ruff 检查时，曾复现 6 个 `E402`：4 个测试模块在导入 `app` 前重复调用 `sys.path.insert`。`backend/tests/conftest.py` 已在测试模块加载前加入后端和仓库根目录，因此这些模块级路径修改并非必需；修复仅移除重复路径注入，没有删除测试、断言或扩大 Ruff 忽略范围。可用以下命令复核：
 
 ```bash
-git show 02162fba665a6014e1319cb71db72e5fc27683e7:backend/tests/test_meeting_agenda.py \
-  | ruff check --stdin-filename backend/tests/test_meeting_agenda.py --ignore B008,B023,TRY004,F841 -
-```
-
-官方运行详情可见 Ruff 步骤失败及退出码；逐行日志不可用时，可用上述命令核对失败提交的诊断。修复后的工作区验证命令如下：
-
-```bash
-ruff check backend --ignore B008,B023,TRY004,F841
-ruff check scripts/smoke_current_head_ci_recovery.py
+python -m ruff check backend --ignore B008,B023,TRY004,F841
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
-python scripts/smoke_current_head_ci_recovery.py
+python scripts/smoke_backend_ci_recovery.py
 ```
 
-最后一条命令会复用会议议题入口的真实浏览器回放：在 `$TMPDIR` 下使用隔离 SQLite 数据库，启动本地 FastAPI 与前端服务，再验证会议创建、议题编辑排序及刷新后的状态。
+官方 Ruff 失败日志应与对应提交和工作流运行一起核实；本地复现结果不等同于官方日志。当前环境无法通过 GitHub CLI 获取 Actions 日志时，不应据此宣称已核实官方失败根因或 CI 全绿。
 
 浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境和新安装的浏览器缓存可放在 `$TMPDIR`，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 复用已有 Chromium 缓存。请假浏览器冒烟使用临时数据库和本地前后端服务，并在重启后验证申请状态与 SQLite 持久化。
 

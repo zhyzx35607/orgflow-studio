@@ -3,18 +3,12 @@ from __future__ import annotations
 import csv
 import io
 import sqlite3
-import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
-BACKEND_DIR = Path(__file__).resolve().parent.parent
-if str(BACKEND_DIR) not in sys.path:
-    sys.path.insert(0, str(BACKEND_DIR))
-
 from app.main import create_app
+from fastapi.testclient import TestClient
 
 
 def test_leave_request_approval_inclusive_dates_and_employee_list(tmp_path: Path) -> None:
