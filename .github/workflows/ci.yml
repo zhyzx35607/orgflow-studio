@@ -132,7 +132,18 @@ jobs:
       - name: Exercise employee and manager time-off flows
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
-        run: python scripts/smoke_timeoff_ci_recovery.py
+          TIME_OFF_SMOKE_ARTIFACT_DIR: ${{ runner.temp }}/time-off-browser-recovery
+        run: |
+          set -o pipefail
+          mkdir -p "$TIME_OFF_SMOKE_ARTIFACT_DIR"
+          python scripts/smoke_timeoff_ci_recovery.py 2>&1 | tee "$TIME_OFF_SMOKE_ARTIFACT_DIR/smoke.log"
+      - name: Upload time-off browser recovery evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: time-off-browser-recovery
+          path: ${{ runner.temp }}/time-off-browser-recovery/
+          if-no-files-found: ignore
       - name: Exercise team absence calendar in Chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers

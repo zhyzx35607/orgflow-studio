@@ -443,12 +443,30 @@ python -m pip install -r backend/requirements.txt -r examples/team_time_off/requ
 npm ci
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$TMPDIR/playwright-browsers}"
 python -m playwright install chromium
-python3 scripts/smoke_time_off_ci_recovery.py
+python3 scripts/smoke_time_off_browser.py
 ```
 
-若机器已有 Chromium 缓存（例如 `$HOME/.cache/ms-playwright`），直接将 `PLAYWRIGHT_BROWSERS_PATH` 设为该目录并跳过浏览器安装命令。若 Python Playwright 版本与缓存中的 Chromium 版本不匹配，可额外设置 `PLAYWRIGHT_EXECUTABLE_PATH`，指向缓存中已有的 `chrome` 可执行文件。烟测覆盖员工提交、主管审批、员工刷新确认结果，然后停止并重启 FastAPI 与 Vite，由全新 Chromium 会话重新打开申请并确认决定说明，最后再验证拒绝、取消、日历、导出和重启后的 SQLite 持久化。截图、浏览器诊断、逐阶段回放断言 JSON 及服务日志保存在 `$TMPDIR/time-off-browser-recovery/`，可用 `TIME_OFF_SMOKE_ARTIFACT_DIR` 指定其他证据目录。浏览器控制台错误、页面异常或 HTTP 5xx 均会使检查失败；任一流程失败都会以非零状态退出。CI 使用同一恢复入口；原有 `python examples/team_time_off/smoke.py` 命令仍可直接运行。故障运行及根因分类见[请假浏览器流程故障记录](docs/reviews/time-off-browser-recovery.md)。
+若机器已有 Chromium 缓存（例如 `$HOME/.cache/ms-playwright`），直接将 `PLAYWRIGHT_BROWSERS_PATH` 设为该目录并跳过浏览器安装命令。若 Python Playwright 版本与缓存中的 Chromium 版本不匹配，可额外设置 `PLAYWRIGHT_EXECUTABLE_PATH`，指向缓存中已有的 `chrome` 可执行文件。烟测覆盖员工提交、主管审批、员工刷新确认结果，然后停止并重启 FastAPI 与 Vite，由全新 Chromium 会话重新打开申请并确认决定说明，最后再验证拒绝、取消、日历、导出和重启后的 SQLite 持久化。截图、浏览器诊断、逐阶段回放断言 JSON 及服务日志保存在 `$TMPDIR/time-off-browser-recovery/`，可用 `TIME_OFF_SMOKE_ARTIFACT_DIR` 指定其他证据目录。浏览器控制台错误、页面异常或 HTTP 5xx 均会使检查失败；任一流程失败都会以非零状态退出。`scripts/smoke_time_off_browser.py` 是推荐的可重复本地真实浏览器验证入口，`scripts/smoke_time_off_ci_recovery.py` 是同一实现的恢复入口，GitHub Actions 保留 `scripts/smoke_timeoff_ci_recovery.py` 作为历史兼容入口；三个入口最终都调用共享实现 `examples/team_time_off/smoke.py`。故障运行及根因分类见[请假浏览器流程故障记录](docs/reviews/time-off-browser-recovery.md)。
 
-CI 继续使用 `python scripts/smoke_timeoff_ci_recovery.py` 兼容入口，两条命令调用同一完整流程。安装上述依赖和 Chromium 后，可从仓库根目录单独验证团队日历的日期范围筛选、跨月浏览、清除筛选，以及点击条目打开对应休假记录：
+需要复现本地恢复流程时，安装上述依赖和 Chromium 后从仓库根目录运行：
+
+```bash
+python scripts/smoke_time_off_browser.py
+```
+
+也可以运行恢复入口：
+
+```bash
+python scripts/smoke_time_off_ci_recovery.py
+```
+
+需要严格复现 GitHub Actions 的历史命令时运行：
+
+```bash
+python scripts/smoke_timeoff_ci_recovery.py
+```
+
+随后可单独验证团队日历的日期范围筛选、跨月浏览、清除筛选，以及点击条目打开对应休假记录：
 
 ```bash
 python scripts/smoke_team_absence_calendar.py

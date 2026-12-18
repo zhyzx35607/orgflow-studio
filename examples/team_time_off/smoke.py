@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import shutil
 import socket
 import subprocess
@@ -688,14 +689,29 @@ async def verify_approved_after_cold_start(
         shutil.rmtree(profile_dir, ignore_errors=True)
 
 
-def stop(process: subprocess.Popen[bytes] | None) -> None:
-    if process is None or process.poll() is not None:
+def stop(process: subprocess.Popen[bytes] | None, process_group_id: int | None = None) -> None:
+    if process is None:
         return
-    process.terminate()
+    if process.poll() is not None and process_group_id is None:
+        return
+    process_group = process_group_id or process.pid
+    if os.name == "posix":
+        try:
+            os.killpg(process_group, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    elif process.poll() is None:
+        process.terminate()
     try:
         process.wait(timeout=5)
     except subprocess.TimeoutExpired:
-        process.kill()
+        if os.name == "posix":
+            try:
+                os.killpg(process_group, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            process.kill()
         process.wait(timeout=5)
 
 
@@ -729,6 +745,8 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
     os.environ["TMPDIR"] = str(run_dir)
     api_process: subprocess.Popen[bytes] | None = None
     web_process: subprocess.Popen[bytes] | None = None
+    api_process_group_id: int | None = None
+    web_process_group_id: int | None = None
     api_log: Path | None = None
     web_log: Path | None = None
     diagnostics: dict[str, list[dict[str, str]]] = {
@@ -762,7 +780,9 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 env=env,
                 stdout=api_log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
+        api_process_group_id = api_process.pid
         wait_for_server(f"http://127.0.0.1:{api_port}/api/health", api_process, api_log)
 
         web_port = free_port()
@@ -782,7 +802,9 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 env=env,
                 stdout=web_log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
+        web_process_group_id = web_process.pid
         web_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(web_url, web_process, web_log)
 
@@ -790,10 +812,12 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
             run_browser_flow(web_url, api_port, artifact_dir, temp_root, diagnostics, replay_evidence)
         )
 
-        stop(web_process)
+        stop(web_process, web_process_group_id)
         web_process = None
-        stop(api_process)
+        web_process_group_id = None
+        stop(api_process, api_process_group_id)
         api_process = None
+        api_process_group_id = None
         with api_log.open("ab") as api_log_handle:
             api_process = subprocess.Popen(
                 [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(api_port)],
@@ -801,7 +825,9 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 env=env,
                 stdout=api_log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
+        api_process_group_id = api_process.pid
         with web_log.open("ab") as web_log_handle:
             web_process = subprocess.Popen(
                 vite_command,
@@ -809,7 +835,9 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 env=env,
                 stdout=web_log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
+        web_process_group_id = web_process.pid
         api_base = f"http://127.0.0.1:{api_port}/api"
         workspace_path = f"/workspaces/{DEMO_WORKSPACE_ID}"
         wait_for_server(f"{api_base}/health", api_process, api_log)
@@ -881,8 +909,8 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
         print(f"Team time-off browser smoke failed: {exc}", file=sys.stderr)
     finally:
         try:
-            stop(web_process)
-            stop(api_process)
+            stop(web_process, web_process_group_id)
+            stop(api_process, api_process_group_id)
             for source, name in ((api_log, "api.log"), (web_log, "vite.log")):
                 if source is not None and source.is_file():
                     shutil.copy2(source, artifact_dir / name)
