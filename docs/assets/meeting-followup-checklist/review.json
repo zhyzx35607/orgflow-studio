@@ -1,0 +1,23 @@
+{
+  "result": "passed",
+  "fixtureDescription": "临时数据库中的合成会议与仓库内置演示成员，截图限定为分享摘要区域。",
+  "assertions": {
+    "twoOwnerGroups": true,
+    "unassignedAndMissingDeadline": true,
+    "draftEditsAndExclusion": true,
+    "clipboardMatchesPreview": true,
+    "manualCopyFallback": true,
+    "selectionResetAndRestore": true,
+    "emptyMeetingCopy": true,
+    "sourceDataUnchanged": true,
+    "noBrowserErrorsOrWrites": true
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "http5xx": [],
+  "browserWriteRequests": [],
+  "sourceSnapshotBeforeSha256": "9904415500754df2a874cc3472dcdd04aea818337a36b12898c9ef4d6a042a3c",
+  "browser": "Chromium",
+  "sourceSnapshotAfterSha256": "9904415500754df2a874cc3472dcdd04aea818337a36b12898c9ef4d6a042a3c",
+  "sourceDataUnchanged": true
+}

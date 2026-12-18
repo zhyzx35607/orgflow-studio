@@ -61,6 +61,26 @@ type AgendaFormState = {
   estimatedMinutes: string;
 };
 
+type ShareActionEdit = {
+  selected: boolean;
+  assigneeId: string;
+  dueDate: string;
+};
+
+type ShareActionPreview = {
+  id: string;
+  title: string;
+  dueDate: string;
+  sourcePassage: string;
+  sourceLocated: boolean;
+};
+
+type ShareActionGroup = {
+  assigneeId: string;
+  assigneeName: string;
+  actions: ShareActionPreview[];
+};
+
 const today = () => new Date().toISOString().slice(0, 10);
 const draftId = () => `draft_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -90,17 +110,62 @@ function createsTaskDependencyCycle(tasks: ProjectTask[], taskId: string, depend
   return dependencyIds.some(reachesTask);
 }
 
-function meetingShareSummary(meeting: Meeting): string {
+function groupShareActions(
+  meeting: Meeting,
+  edits: Record<string, ShareActionEdit>,
+  members: WorkspaceMember[],
+): ShareActionGroup[] {
+  const groups = new Map<string, ShareActionGroup>();
+  (meeting.actions ?? []).forEach((action: MeetingAction) => {
+    const edit = edits[action.id] ?? {
+      selected: true,
+      assigneeId: action.assigneeId ?? '',
+      dueDate: action.dueDate ?? '',
+    };
+    if (!edit.selected) return;
+
+    const assignee = members.find((member) => member.id === edit.assigneeId);
+    const savedAssigneeName = edit.assigneeId && edit.assigneeId === action.assigneeId
+      ? action.assigneeName?.trim()
+      : '';
+    const assigneeName = assignee?.name || savedAssigneeName || '未分配（待确认）';
+    const assigneeId = assigneeName === '未分配（待确认）' ? '' : edit.assigneeId;
+    let group = groups.get(assigneeId);
+    if (!group) {
+      group = { assigneeId, assigneeName, actions: [] };
+      groups.set(assigneeId, group);
+    }
+    group.actions.push({
+      id: action.id,
+      title: action.title,
+      dueDate: edit.dueDate.trim(),
+      sourcePassage: action.sourcePassage?.trim() ?? '',
+      sourceLocated: Boolean(action.sourcePassage?.trim() && meeting.notes.includes(action.sourcePassage.trim())),
+    });
+  });
+  return [...groups.values()];
+}
+
+function meetingShareSummary(meeting: Meeting, actionGroups: ShareActionGroup[]): string {
   const actions = meeting.actions ?? [];
-  const actionLines = actions.length
-    ? actions.map((action: MeetingAction) => {
-      const details = [
-        action.assigneeName?.trim() ? `负责人：${action.assigneeName}` : '',
-        action.dueDate?.trim() ? `截止时间：${action.dueDate}` : '',
-      ].filter(Boolean);
-      return `- ${action.title}${details.length ? `（${details.join('；')}）` : ''}`;
-    })
-    : ['暂无行动事项。'];
+  const markdownText = (value: string) => value
+    .replace(/\s+/g, ' ')
+    .replace(/[\\`*_[\]<>]/g, '\\$&');
+  const markdownIdentifier = (value: string) => markdownText(value).replace(/\\_/g, '_');
+  const actionLines = actionGroups.length
+    ? actionGroups.flatMap((group) => [
+      `## 负责人：${markdownText(group.assigneeName)}`,
+      '',
+      ...group.actions.flatMap((action) => [
+        `- [ ] ${markdownText(action.title)}（负责人：${markdownText(group.assigneeName)}，截止时间：${markdownText(action.dueDate) || '待确认'}）`,
+        `  - 来源原句：${markdownText(action.sourcePassage) || '待确认'}`,
+        `  - 来源定位：${action.sourceLocated ? '已保存纪要原句' : '待确认'}`,
+        `  - 来源会议：${markdownText(meeting.title)}（会议 ID：${markdownIdentifier(meeting.id)}）`,
+        `  - 行动项 ID：${markdownIdentifier(action.id)}`,
+      ]),
+      '',
+    ])
+    : [actions.length ? '尚未选择行动项。' : '暂无行动事项。'];
 
   return [
     `会议标题：${meeting.title}`,
@@ -109,7 +174,8 @@ function meetingShareSummary(meeting: Meeting): string {
     '会议纪要：',
     meeting.notes.trim() || '暂无会议纪要。',
     '',
-    '行动事项：',
+    '## 跟进清单',
+    '',
     ...actionLines,
   ].join('\n');
 }
@@ -202,13 +268,21 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [actionItemsExporting, setActionItemsExporting] = useState(false);
   const [shareSummaryOpen, setShareSummaryOpen] = useState(false);
   const [shareCopyMessage, setShareCopyMessage] = useState('');
+  const [shareActionEdits, setShareActionEdits] = useState<Record<string, ShareActionEdit>>({});
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const shareSummaryRef = useRef<HTMLTextAreaElement>(null);
   const selectedMeetingRef = useRef('');
   selectedMeetingRef.current = selectedMeetingId;
 
   const selectedMeeting = meetings.find((meeting) => meeting.id === selectedMeetingId);
-  const shareSummary = selectedMeeting ? meetingShareSummary(selectedMeeting) : '';
+  const shareActionGroups = useMemo(
+    () => selectedMeeting ? groupShareActions(selectedMeeting, shareActionEdits, members) : [],
+    [selectedMeeting, shareActionEdits, members],
+  );
+  const shareSummary = selectedMeeting ? meetingShareSummary(selectedMeeting, shareActionGroups) : '';
+  const selectedShareActionCount = (selectedMeeting?.actions ?? []).filter((action) =>
+    (shareActionEdits[action.id]?.selected ?? true),
+  ).length;
   const agendaItems = [...(selectedMeeting?.agendaItems ?? [])].sort((left, right) => left.position - right.position);
   const meetingDirty = Boolean(selectedMeeting && (
     meetingTitle !== selectedMeeting.title ||
@@ -266,6 +340,11 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
     setCreatedResults([]);
     setAgendaForm(null);
   }, [selectedMeeting?.id]);
+
+  useEffect(() => {
+    setShareActionEdits({});
+    setShareCopyMessage('');
+  }, [workspaceId, selectedMeeting?.id]);
 
   useEffect(() => {
     if (!focusedTaskId || page !== 'tasks') return;
@@ -484,6 +563,38 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       shareSummaryRef.current?.focus();
       shareSummaryRef.current?.select();
     }
+  };
+
+  const updateShareActionEdit = (actionId: string, edits: Partial<ShareActionEdit>) => {
+    const action = selectedMeeting?.actions?.find((candidate) => candidate.id === actionId);
+    if (!action) return;
+    setShareActionEdits((current) => ({
+      ...current,
+      [actionId]: {
+        selected: current[actionId]?.selected ?? true,
+        assigneeId: current[actionId]?.assigneeId ?? action.assigneeId ?? '',
+        dueDate: current[actionId]?.dueDate ?? action.dueDate ?? '',
+        ...edits,
+      },
+    }));
+    setShareCopyMessage('');
+  };
+
+  const setAllShareActionsSelected = (selected: boolean) => {
+    if (!selectedMeeting) return;
+    setShareActionEdits((current) => {
+      const next = { ...current };
+      (selectedMeeting.actions ?? []).forEach((action) => {
+        next[action.id] = {
+          ...current[action.id],
+          assigneeId: current[action.id]?.assigneeId ?? action.assigneeId ?? '',
+          dueDate: current[action.id]?.dueDate ?? action.dueDate ?? '',
+          selected,
+        };
+      });
+      return next;
+    });
+    setShareCopyMessage('');
   };
 
   const createMeeting = async (event: React.FormEvent) => {
@@ -921,7 +1032,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                   <div className="panel-header">
                     <div>
                       <h3>会后摘要</h3>
-                      <span className="muted">使用已保存的会议纪要和行动事项，预览与复制不会修改会议记录。</span>
+                      <span className="muted">使用已保存的会议纪要和行动事项，生成可复制的 Markdown 跟进清单。</span>
                     </div>
                     <button
                       type="button"
@@ -936,13 +1047,126 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                   </div>
                   {shareSummaryOpen && (
                     <div className="meeting-share-summary-preview">
-                      <textarea
-                        ref={shareSummaryRef}
-                        aria-label="分享摘要预览"
-                        value={shareSummary}
-                        readOnly
-                        rows={10}
-                      />
+                      <section className="meeting-share-action-editor" aria-label="选择分享摘要行动项">
+                        <div className="meeting-share-action-editor-header">
+                          <div>
+                            <h4>选择要分享的行动项</h4>
+                            <span className="muted">
+                              已选择 {selectedShareActionCount} 项。负责人和截止日期编辑保存在本次分享草稿中。
+                            </span>
+                          </div>
+                          <div className="meeting-share-action-selection-actions">
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              onClick={() => setAllShareActionsSelected(true)}
+                              disabled={!selectedMeeting.actions?.length}
+                              data-testid="share-actions-select-all"
+                            >
+                              全选行动项
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              onClick={() => setAllShareActionsSelected(false)}
+                              disabled={!selectedMeeting.actions?.length || selectedShareActionCount === 0}
+                              data-testid="share-actions-clear-selection"
+                            >
+                              清空选择
+                            </button>
+                          </div>
+                        </div>
+                        {(selectedMeeting.actions ?? []).length ? (
+                          <div className="meeting-share-action-list">
+                            {(selectedMeeting.actions ?? []).map((action) => {
+                              const edit = shareActionEdits[action.id] ?? {
+                                selected: true,
+                                assigneeId: action.assigneeId ?? '',
+                                dueDate: action.dueDate ?? '',
+                              };
+                              return (
+                                <article className="meeting-share-action-edit" key={action.id}>
+                                  <label className="meeting-share-action-choice">
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`加入分享摘要：${action.title}`}
+                                      checked={edit.selected}
+                                      onChange={(event) => updateShareActionEdit(action.id, { selected: event.target.checked })}
+                                      data-testid={`share-action-selected-${action.id}`}
+                                    />
+                                    <span>{action.title}</span>
+                                  </label>
+                                  <label>
+                                    负责人
+                                    <select
+                                      aria-label={`分享摘要中 ${action.title} 的负责人`}
+                                      value={edit.assigneeId}
+                                      onChange={(event) => updateShareActionEdit(action.id, { assigneeId: event.target.value })}
+                                      data-testid={`share-action-assignee-${action.id}`}
+                                    >
+                                      <option value="">未分配</option>
+                                      {edit.assigneeId && !members.some((member) => member.id === edit.assigneeId) && (
+                                        <option value={edit.assigneeId}>{action.assigneeName || '未分配（待确认）'}</option>
+                                      )}
+                                      {members.map((member) => (
+                                        <option key={member.id} value={member.id}>{member.name}</option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                  <label>
+                                    截止日期
+                                    <input
+                                      type="date"
+                                      aria-label={`分享摘要中 ${action.title} 的截止日期`}
+                                      value={edit.dueDate}
+                                      onChange={(event) => updateShareActionEdit(action.id, { dueDate: event.target.value })}
+                                      data-testid={`share-action-due-date-${action.id}`}
+                                    />
+                                  </label>
+                                </article>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="meeting-share-action-empty">行动项列表为空，可直接分享会议纪要。</p>
+                        )}
+                      </section>
+
+                      <section className="meeting-share-action-groups" aria-label="按负责人分组的行动项预览" data-testid="share-action-groups">
+                        <h4>按负责人分组预览</h4>
+                        {shareActionGroups.length ? shareActionGroups.map((group) => (
+                          <div className="meeting-share-action-group" key={group.assigneeId || 'unassigned'} data-testid="share-action-group">
+                            <h5>负责人：{group.assigneeName}</h5>
+                            <ul>
+                              {group.actions.map((action) => (
+                                <li key={action.id}>
+                                  <span>{action.title}</span>
+                                  <span className="meeting-share-action-due-date">
+                                    截止时间：{action.dueDate || '待确认'}
+                                  </span>
+                                  <span className="meeting-share-action-source">来源原句：{action.sourcePassage || '待确认'}</span>
+                                  {!action.sourceLocated && <span className="meeting-share-action-source">来源定位：待确认</span>}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )) : (
+                          <p className="meeting-share-action-empty">
+                            {(selectedMeeting.actions ?? []).length ? '尚未选择行动项。' : '暂无行动事项。'}
+                          </p>
+                        )}
+                      </section>
+
+                      <label className="meeting-share-summary-copy-field">
+                        可复制的 Markdown 摘要
+                        <textarea
+                          ref={shareSummaryRef}
+                          aria-label="分享摘要预览"
+                          value={shareSummary}
+                          readOnly
+                          rows={10}
+                        />
+                      </label>
                       <div className="meeting-share-summary-actions">
                         <button type="button" className="btn btn-primary" onClick={() => void copyShareSummary()}>
                           <Check size={14} /> 复制摘要

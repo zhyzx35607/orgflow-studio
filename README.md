@@ -16,7 +16,7 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 - **动态表单与安全公式**：使用 JSON Schema 定义表单，支持联动显隐、跨字段校验、明细行聚合和确定性 AST 公式计算。前后端均不使用动态代码执行。
 - **审批工作流**：通过 DAG 配置串行审批、并行会签、条件路由、退回、转交、撤销和审计轨迹，并可检查 SLA 超时。
 - **组织空间与知识卡片**：内置星云智造协同空间和海港生科研究院。角色权限和业务数据按空间隔离，知识卡片可关联表单和流程。
-- **会议纪要、议程与行动项**：记录会议、整理会议纪要、维护按顺序排列且注明负责人和预计时长的议题，并将选中文本分派为有负责人和截止日期的行动项。会议纪要、议程、会议邀请和行动项日历可分别导出；行动项日历仅包含设有截止日期的事项。也可预览并复制会后摘要。
+- **会议纪要、议程与行动项**：记录会议、整理会议纪要、维护按顺序排列且注明负责人和预计时长的议题，并将选中文本分派为有负责人和截止日期的行动项。会议纪要、议程、会议邀请和行动项日历可分别导出；行动项日历仅包含设有截止日期的事项。会后摘要支持勾选行动项、调整分享草稿中的负责人和截止日期，并按负责人分组生成可复制的 Markdown 跟进清单。
 - **会议时间建议**：依据成员资料中的时区与每周工作时间，查找多人可参加的时间，并导出日历邀请或本地时间说明。
 - **休假与团队日历**：成员可提交全天或半天休假申请，具备现有审批权限的经理可审批。月历按团队展示已批准休假和待审批申请；日期可用情况按所选区间统计已批准休假、全天可用人数和半天休假，并可导出 iCalendar 与 CSV。
 - **团队目录**：搜索成员、查看汇报关系与团队资料，并通过链接打开相应团队筛选；可将当前筛选结果的组织图导出为独立 SVG，用于文档与汇报分享。
@@ -171,7 +171,26 @@ python scripts/smoke_meeting_agenda.py
 
 ## 会议会后摘要分享
 
-从顶栏打开「会议纪要行动项」，在会议列表中选择一份已有会议，打开会后摘要并点击「预览摘要」。确认预览内容后点击「复制摘要」即可分享。摘要仅使用该会议已有的标题、日期、纪要和已保存行动项；行动项负责人和截止时间仅在原记录中存在时显示。空字段使用中文提示。预览与复制不会保存或更改会议。如果浏览器不允许页面直接写入剪贴板，可在摘要预览文本中手动选择并复制。
+会议组织者和参会成员可将已保存的会议内容整理为跟进清单，复制到聊天或邮件中确认分工。
+
+1. 从顶栏打开「会议纪要行动项」，在会议列表中选择已有会议，在「会后摘要」区域点击「预览分享摘要」。
+2. 在「选择要分享的行动项」中勾选需要跟进的事项。初次打开时默认全选，也可使用「全选行动项」或「清空选择」批量调整。
+3. 为各项选择负责人、填写截止日期。这些调整保存在本次分享草稿中，「按负责人分组预览」会即时更新。
+4. 检查「可复制的摘要文本」，确认后点击「复制摘要」，再粘贴到聊天或邮件中。
+
+摘要包含已保存的会议标题、日期、纪要和 Markdown 跟进清单。清单按负责人分组，以勾选框列出所选行动项及负责人、截止日期，并附上对应纪要原句、会议编号和行动项编号，便于回查来源。缺少负责人时显示「未分配（待确认）」，缺少截止日期时显示「待确认」。没有行动项的会议也可复制标题、日期和纪要，跟进清单会显示中文空状态。
+
+如果浏览器阻止剪贴板写入，页面会选中只读摘要文本，并提示手动复制。
+
+### 会后跟进清单浏览器冒烟
+
+在仓库根目录运行下面一条命令。需要 Node.js、npm、Python 3.10 及以上版本、已启用的 Python 虚拟环境，以及与 Playwright 版本匹配的已有 Chromium 缓存。`PLAYWRIGHT_BROWSERS_PATH` 指向已有浏览器缓存，默认使用 `$HOME/.cache/ms-playwright`。也可设置 `PLAYWRIGHT_EXECUTABLE_PATH` 指定已有 Chromium 可执行文件。虚拟环境的准备步骤见[前后端完整运行](#前后端完整运行)。
+
+```bash
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt && npm ci && PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" ORGFLOW_FOLLOWUP_SMOKE_OUTPUT_DIR="${TMPDIR:-/tmp}/meeting-followup-checklist" python scripts/smoke_meeting_followup_checklist.py
+```
+
+脚本会启动临时 SQLite、FastAPI、Vite 和真实 Chromium，验证行动项勾选、负责人及期限调整、分组清单、摘要复制、剪贴板受限时的手动复制和空状态。截图、`checklist.md`、`review.json` 与服务日志保存在 `${TMPDIR:-/tmp}/meeting-followup-checklist`。可通过 `ORGFLOW_FOLLOWUP_SMOKE_OUTPUT_DIR` 或 `--output-dir` 指定输出目录，完整参数见 `python scripts/smoke_meeting_followup_checklist.py --help`。CI 会上传同一流程的截图与验证输出，实际验收断言与本地浏览器证据见[会议会后跟进清单浏览器验收说明](docs/meeting-followup-checklist-verification.md)。
 
 ### 真实浏览器精简冒烟
 
@@ -459,7 +478,7 @@ ORGFLOW_URL=http://127.0.0.1:8000 python -m orgflow_studio.meeting_actions.smoke
 
 ## 自动化验证
 
-GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及项目日历、清单模板、任务前置关系、任务评论与附件、成员任务负载、成员周负载和个人今日清单等 Chromium 冒烟。主要检查命令如下：
+GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及会议跟进清单、项目日历、清单模板、任务前置关系、任务评论与附件、成员任务负载、成员周负载和个人今日清单等 Chromium 冒烟。主要检查命令如下：
 
 ```bash
 npm ci
@@ -475,6 +494,7 @@ ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_stud
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
+python scripts/smoke_meeting_followup_checklist.py
 python scripts/smoke_timeoff_ci_recovery.py
 python -m orgflow_studio.team_directory.smoke
 python scripts/smoke-meeting-finder.py
