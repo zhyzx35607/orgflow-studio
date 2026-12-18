@@ -508,26 +508,29 @@ python scripts/smoke_project_checklist_templates.py
 python -m orgflow_studio.personal_agenda.smoke
 ```
 
-本次后端 Ruff 失败来自官方运行 #170（run ID `50101775837`，job ID `154475014933`，提交 `02162fba665a6014e1319cb71db72e5fc27683e7`）中 `Backend FastAPI Pytest` job 的 `ruff check backend --ignore B008,B023,TRY004,F841` 步骤，退出码为 1。失败提交的 `backend/tests/test_meeting_agenda.py` 将 `fastapi.testclient` 放在本地 `app.main` 导入之前，触发 Ruff `I001`（导入块未排序）。当前 HEAD 已按 Ruff 要求排序；以下命令可对失败提交的原文件重现 `I001`：
+### 后端 Ruff 恢复与会议纪要复验
+
+官方 GitHub Actions 运行 #170（run ID `50101775837`，job ID `154475014933`，失败提交 `02162fba665a6014e1319cb71db72e5fc27683e7`）显示 `Backend FastAPI Pytest` 作业中的 `ruff check backend --ignore B008,B023,TRY004,F841` 步骤失败，退出码为 1。GitHub 当前要求登录后才能查看该作业的逐行日志；下列文件、行号和诊断来自在失败提交上用 Ruff 0.12.12 重放同一命令，不冒充官方日志原文。重放得到 6 条 `E402`（模块级导入未位于文件顶部）：
+
+- `backend/tests/test_leave_requests.py:17`：执行 `sys.path.insert()` 后才导入 `app.main`。
+- `backend/tests/test_orgflow_api.py:13-14`：执行 `sys.path.insert()` 后才导入表达式引擎和 `app.main`。
+- `backend/tests/test_project_checklist_templates.py:14,16`：执行 `sys.path.insert()` 后才导入 `app.main` 和项目任务模板模块。
+- `backend/tests/test_time_entries.py:16`：执行 `sys.path.insert()` 后才导入 `app.main`。
+
+修复与诊断一一对应：四个测试模块删除重复的 `sys` 导入和模块内路径注入，并把受影响的导入移到文件顶部；保留既有 `backend/tests/conftest.py` 中统一的导入路径设置。差异仅涉及导入与测试路径初始化，测试函数、行为和断言均保留；CI Ruff 忽略项和工作流失败处理均未放宽。
+
+在安装 Python 与前端依赖后，可按 CI 口径复验并通过真实浏览器检查会议纪要读取：
 
 ```bash
-git show 02162fba665a6014e1319cb71db72e5fc27683e7:backend/tests/test_meeting_agenda.py \
-  | ruff check --stdin-filename backend/tests/test_meeting_agenda.py --ignore B008,B023,TRY004,F841 -
-```
-
-官方运行详情可见 Ruff 步骤失败及退出码；逐行日志不可用时，可用上述命令核对失败提交的诊断。修复后的工作区验证命令如下：
-
-```bash
-ruff check backend --ignore B008,B023,TRY004,F841
-ruff check scripts/smoke_current_head_ci_recovery.py
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+python -m pip install ruff
+npm ci
+python -m ruff check backend --ignore B008,B023,TRY004,F841
 pytest backend/tests -v
-python -m pytest -q tests/test_meeting_actions.py
-python scripts/smoke_current_head_ci_recovery.py
+python scripts/smoke_backend_ruff_recovery.py
 ```
 
-最后一条命令会复用会议议题入口的真实浏览器回放：在 `$TMPDIR` 下使用隔离 SQLite 数据库，启动本地 FastAPI 与前端服务，再验证会议创建、议题编辑排序及刷新后的状态。
-
-浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境和新安装的浏览器缓存可放在 `$TMPDIR`，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 复用已有 Chromium 缓存。请假浏览器冒烟使用临时数据库和本地前后端服务，并在重启后验证申请状态与 SQLite 持久化。
+冒烟脚本使用临时 SQLite 数据，启动真实 FastAPI、Vite 和本机已有的 Chromium，通过正式会议纪要页面读取一条隔离会议，并逐项比较 API 与页面显示的标题、日期和正文；同时检查页面错误、控制台错误、HTTP 5xx 和浏览器 API 写入。它不需要安装或下载浏览器。脚本会打印退出码，并在 `$TMPDIR` 下生成 `meeting-summary.png`、`review.json`、`backend.log` 和 `frontend.log`；可通过 `--output-dir` 指定截图与记录目录。
 
 ## 项目结构
 
