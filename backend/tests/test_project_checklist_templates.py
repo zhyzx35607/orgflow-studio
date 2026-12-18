@@ -3,9 +3,8 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 from app.main import create_app
+from fastapi.testclient import TestClient
 
 from orgflow_studio.project_task_templates import date_from_offset, relative_day_offset
 

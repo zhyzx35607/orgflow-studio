@@ -104,6 +104,19 @@ def snapshot_digest(snapshot: dict[str, Any]) -> str:
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
+def verify_source_unchanged(
+    api_base: str,
+    meetings: tuple[dict[str, Any], ...],
+    before_snapshot: dict[str, Any],
+    stage: str,
+    review: dict[str, Any],
+) -> None:
+    snapshot = source_snapshots(api_base, meetings)
+    review["sourceSnapshotCheckpointsSha256"][stage] = snapshot_digest(snapshot)
+    if snapshot != before_snapshot:
+        raise RuntimeError(f"{stage} 改写了源会议、源行动项或任务")
+
+
 def checklist_section(summary: str) -> str:
     if CHECKLIST_HEADING not in summary:
         raise RuntimeError("摘要缺少 Markdown 跟进清单标题")
@@ -224,6 +237,8 @@ async def run_browser_flow(
     frontend_url: str,
     populated: dict[str, Any],
     empty: dict[str, Any],
+    api_base: str,
+    before_snapshot: dict[str, Any],
     output_dir: Path,
     requested_browser: Path | None,
     review: dict[str, Any],
@@ -288,6 +303,7 @@ async def run_browser_flow(
                 await expect(groups.get_by_role("heading", name=f"负责人：{second_owner}", exact=True)).to_be_visible()
                 verify_checklist(await preview.input_value(), populated, actions)
                 review["assertions"]["twoOwnerGroups"] = True
+                verify_source_unchanged(api_base, (populated, empty), before_snapshot, "afterPreview", review)
     
                 await panel.get_by_label(f"分享摘要中 {ACTION_TITLES[3]} 的负责人", exact=True).select_option("")
                 await panel.get_by_label(f"分享摘要中 {ACTION_TITLES[3]} 的截止日期", exact=True).fill("")
@@ -314,12 +330,15 @@ async def run_browser_flow(
                 selected_summary = await preview.input_value()
                 verify_checklist(selected_summary, populated, selected_actions, excluded_title=ACTION_TITLES[1])
                 review["assertions"]["draftEditsAndExclusion"] = True
+                verify_source_unchanged(api_base, (populated, empty), before_snapshot, "beforeCopy", review)
                 copied_summary = await copy_summary(page, panel, preview)
                 review["assertions"]["clipboardMatchesPreview"] = True
+                verify_source_unchanged(api_base, (populated, empty), before_snapshot, "afterCopy", review)
                 (output_dir / "checklist.md").write_text(copied_summary, encoding="utf-8")
                 await panel.screenshot(path=str(output_dir / "selected.png"))
                 await verify_manual_copy(page, panel, preview, output_dir)
                 review["assertions"]["manualCopyFallback"] = True
+                verify_source_unchanged(api_base, (populated, empty), before_snapshot, "afterManualCopy", review)
     
                 await panel.get_by_role("button", name="清空选择", exact=True).click()
                 await expect(groups.get_by_text("尚未选择行动项。", exact=True)).to_be_visible()
@@ -341,6 +360,7 @@ async def run_browser_flow(
                     raise RuntimeError("空会议可复制摘要缺少明确空状态")
                 (output_dir / "empty-checklist.md").write_text(empty_summary, encoding="utf-8")
                 review["assertions"]["emptyMeetingCopy"] = True
+                verify_source_unchanged(api_base, (populated, empty), before_snapshot, "afterEmptyMeetingCopy", review)
                 await empty_panel.screenshot(path=str(output_dir / "empty.png"))
                 await page.wait_for_load_state("networkidle")
             finally:
@@ -370,6 +390,7 @@ def main() -> int:
         "pageErrors": [],
         "http5xx": [],
         "browserWriteRequests": [],
+        "sourceSnapshotCheckpointsSha256": {},
     }
     backend_process: subprocess.Popen[bytes] | None = None
     frontend_process: subprocess.Popen[bytes] | None = None
@@ -400,7 +421,7 @@ def main() -> int:
             wait_for_url(frontend_url, frontend_process, frontend_log)
             try:
                 asyncio.run(run_browser_flow(
-                    frontend_url, populated, empty, output_dir, requested_browser, review
+                    frontend_url, populated, empty, api_base, before_snapshot, output_dir, requested_browser, review
                 ))
             finally:
                 after_snapshot = source_snapshots(api_base, meetings)

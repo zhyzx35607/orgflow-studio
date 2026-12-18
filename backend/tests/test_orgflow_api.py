@@ -3,10 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.expression_engine import SafeExpressionError, evaluate_safe_expression
 from app.main import create_app
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture()
