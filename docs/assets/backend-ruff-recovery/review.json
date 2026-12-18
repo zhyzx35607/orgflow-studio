@@ -1,0 +1,24 @@
+{
+  "result": "passed",
+  "browser": "Chromium",
+  "fixture": "隔离 SQLite 中的一条合成会议，经真实 FastAPI 与 Vite 页面只读查看",
+  "assertions": {
+    "apiTitleMatchesPage": true,
+    "apiDateMatchesPage": true,
+    "apiNotesMatchPage": true,
+    "meetingListDateMatchesApi": true,
+    "noPageErrorsConsoleErrorsHttp5xxOrWrites": true
+  },
+  "apiMeeting": {
+    "id": "redacted-synthetic-id",
+    "title": "Ruff 恢复冒烟会议 [synthetic]",
+    "meetingDate": "2026-12-18",
+    "notes": "Ruff 恢复冒烟纪要正文：确认后端会议读取正常，记录日期与交付计划。\n请在正式会议纪要页面核对标题、日期和完整正文。"
+  },
+  "pageMeetingMatchesApiMeeting": true,
+  "pageErrors": [],
+  "consoleErrors": [],
+  "http5xx": [],
+  "browserWriteRequests": [],
+  "screenshot": "meeting-summary.png"
+}

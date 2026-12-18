@@ -510,27 +510,45 @@ python -m orgflow_studio.personal_agenda.smoke
 
 ### 后端 Ruff 恢复与会议纪要复验
 
-官方 GitHub Actions 运行 #170（run ID `50101775837`，job ID `154475014933`，失败提交 `02162fba665a6014e1319cb71db72e5fc27683e7`）显示 `Backend FastAPI Pytest` 作业中的 `ruff check backend --ignore B008,B023,TRY004,F841` 步骤失败，退出码为 1。GitHub 当前要求登录后才能查看该作业的逐行日志；下列文件、行号和诊断来自在失败提交上用 Ruff 0.12.12 重放同一命令，不冒充官方日志原文。重放得到 6 条 `E402`（模块级导入未位于文件顶部）：
+官方记录：GitHub Actions [运行 #170](https://github.com/zhyzx35607/orgflow-studio/actions/runs/50101775837)，[失败 job 与 step](https://github.com/zhyzx35607/orgflow-studio/actions/runs/50101775837/job/154475014933#step:5:33)，失败提交 `02162fba665a6014e1319cb71db72e5fc27683e7`。该 step 的官方原文为：
 
-- `backend/tests/test_leave_requests.py:17`：执行 `sys.path.insert()` 后才导入 `app.main`。
-- `backend/tests/test_orgflow_api.py:13-14`：执行 `sys.path.insert()` 后才导入表达式引擎和 `app.main`。
-- `backend/tests/test_project_checklist_templates.py:14,16`：执行 `sys.path.insert()` 后才导入 `app.main` 和项目任务模板模块。
-- `backend/tests/test_time_entries.py:16`：执行 `sys.path.insert()` 后才导入 `app.main`。
+```text
+Run ruff check backend --ignore B008,B023,TRY004,F841
+Process completed with exit code 1.
+```
 
-修复与诊断一一对应：四个测试模块删除重复的 `sys` 导入和模块内路径注入，并把受影响的导入移到文件顶部；保留既有 `backend/tests/conftest.py` 中统一的导入路径设置。差异仅涉及导入与测试路径初始化，测试函数、行为和断言均保留；CI Ruff 忽略项和工作流失败处理均未放宽。
+GitHub 日志下载 API 在本次无凭证请求中返回 HTTP 403，因此下表的逐条诊断不是伪称的官方日志原文：它们来自在上述失败提交上用 Ruff 0.12.12 重放完全相同的检查命令，共 6 条 `E402`（模块级导入未位于文件顶部）。每条对应的实际代码修复已在祖先提交 [`e154dbf2a53888c62ea8587525a88917b89ee6fd`](https://github.com/zhyzx35607/orgflow-studio/commit/e154dbf2a53888c62ea8587525a88917b89ee6fd)：
 
-在安装 Python 与前端依赖后，可按 CI 口径复验并通过真实浏览器检查会议纪要读取：
+| Ruff 规则 | 失败文件与行号 | 根因 | 对应修复 |
+| --- | --- | --- | --- |
+| `E402` | `backend/tests/test_leave_requests.py:17` | 模块执行 `sys.path.insert()` 后才导入 `app.main`。 | `e154dbf` 删除重复的 `sys` 导入和模块内路径注入，将导入放回文件顶部。 |
+| `E402` | `backend/tests/test_orgflow_api.py:13` | `sys.path.insert()` 后才导入表达式引擎。 | `e154dbf` 删除重复路径注入并整理顶部导入。 |
+| `E402` | `backend/tests/test_orgflow_api.py:14` | 同一模块的路径注入也使 `app.main` 导入不在文件顶部。 | 同上。 |
+| `E402` | `backend/tests/test_project_checklist_templates.py:14` | 仓库根路径注入语句之后才导入 `app.main`。 | `e154dbf` 删除 `sys`/`REPO_ROOT` 注入，将应用导入移至顶部。 |
+| `E402` | `backend/tests/test_project_checklist_templates.py:16` | 同一注入语句之后才导入项目任务模板模块。 | 同上。 |
+| `E402` | `backend/tests/test_time_entries.py:16` | 模块执行 `sys.path.insert()` 后才导入 `app.main`。 | `e154dbf` 删除重复路径注入并整理顶部导入。 |
+
+`e154dbf` 还保留了 `backend/tests/conftest.py` 中统一的导入路径设置；测试函数、行为和断言均未删改。该修复已在当前 `HEAD` 的历史中，本轮没有后端补丁的原因是四个 Ruff 根因已由上述提交实际消除，重新修改会重复变更而非修复新问题。本轮不调整 Ruff 忽略项、工作流、现有测试或断言，也不扩展会议跟进清单功能。
+
+**当前 CI 与页面验收**（2026-12-18）：`.github/workflows/ci.yml` 中前端测试、类型检查与双构建、后端两条 Ruff、后端 pytest、Meeting Actions 持久化测试与跨重启冒烟、工作流仿真，以及 time-off job 的浏览器安装和全部冒烟命令均在本地按原命令执行并通过。Pages 的 configure/upload/deploy 是 GitHub Actions 托管步骤，无法在本地等价执行；`GITHUB_PAGES=true npm run build` 本地构建通过。会议纪要只读验收使用临时 SQLite、真实 FastAPI、Vite 和 Chromium，通过正式“会议纪要”入口打开隔离记录；API 与页面的标题、日期、正文三项一致，列表日期也一致，五项断言全为 `true`，无页面/控制台错误、HTTP 5xx 或浏览器 API 写入。合成记录正文为“Ruff 恢复冒烟纪要正文：确认后端会议读取正常，记录日期与交付计划。请在正式会议纪要页面核对标题、日期和完整正文。”浏览器脱敏报告见 [`review.json`](docs/assets/backend-ruff-recovery/review.json)，实跑截图见下图；服务原始日志留在本机运行目录，不包含在仓库中。
+
+![真实 Chromium 会议纪要只读验收截图](docs/assets/backend-ruff-recovery/meeting-summary.png)
+
+在安装 Python 与前端依赖后，CI 复验及单独的真实浏览器会议纪要只读冒烟命令如下：
 
 ```bash
 python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
 python -m pip install ruff
 npm ci
 python -m ruff check backend --ignore B008,B023,TRY004,F841
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_timezone_invitation_export.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py scripts/smoke_task_calendar.py
 pytest backend/tests -v
+python -m pytest -q tests/test_meeting_actions.py
+python -m backend.benchmarks.workflow_sim
 python scripts/smoke_backend_ruff_recovery.py
 ```
 
-冒烟脚本使用临时 SQLite 数据，启动真实 FastAPI、Vite 和本机已有的 Chromium，通过正式会议纪要页面读取一条隔离会议，并逐项比较 API 与页面显示的标题、日期和正文；同时检查页面错误、控制台错误、HTTP 5xx 和浏览器 API 写入。它不需要安装或下载浏览器。脚本会打印退出码，并在 `$TMPDIR` 下生成 `meeting-summary.png`、`review.json`、`backend.log` 和 `frontend.log`；可通过 `--output-dir` 指定截图与记录目录。
+`smoke_backend_ruff_recovery.py` 使用临时 SQLite 数据，启动真实 FastAPI、Vite 和本机已有的 Chromium，通过正式会议纪要页面读取隔离会议，并比较 API 与页面显示的标题、日期和正文，同时检查页面错误、控制台错误、HTTP 5xx 和浏览器 API 写入。它不安装或下载浏览器。脚本在 `$TMPDIR` 下生成 `meeting-summary.png`、`review.json`、`backend.log` 和 `frontend.log`；可通过 `--output-dir` 指定截图与记录目录。完整 CI 命令以 `.github/workflows/ci.yml` 为准。
 
 ## 项目结构
 
