@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -24,13 +25,12 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from orgflow_studio.time_entries import (
-    DEMO_PROJECT_ID,
-    DEMO_PROJECT_NAME,
-    DEMO_TASK_ID,
-    DEMO_TASK_TITLE,
-    DEMO_WORKSPACE_ID,
-)
+_time_entries = import_module("orgflow_studio.time_entries")
+DEMO_PROJECT_ID = _time_entries.DEMO_PROJECT_ID
+DEMO_PROJECT_NAME = _time_entries.DEMO_PROJECT_NAME
+DEMO_TASK_ID = _time_entries.DEMO_TASK_ID
+DEMO_TASK_TITLE = _time_entries.DEMO_TASK_TITLE
+DEMO_WORKSPACE_ID = _time_entries.DEMO_WORKSPACE_ID
 
 
 def free_port() -> int:

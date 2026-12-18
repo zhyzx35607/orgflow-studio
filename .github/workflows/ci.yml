@@ -194,6 +194,21 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
         run: python -m orgflow_studio.personal_agenda.smoke
+      - name: 在 Chromium 中验证会议跟进清单
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
+          ORGFLOW_FOLLOWUP_SMOKE_OUTPUT_DIR: ${{ runner.temp }}/meeting-followup-checklist
+        run: |
+          set -o pipefail
+          mkdir -p "$ORGFLOW_FOLLOWUP_SMOKE_OUTPUT_DIR"
+          python scripts/smoke_meeting_followup_checklist.py 2>&1 | tee "$ORGFLOW_FOLLOWUP_SMOKE_OUTPUT_DIR/smoke.log"
+      - name: 上传会议跟进清单截图与验证输出
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meeting-followup-checklist-browser-smoke
+          path: ${{ runner.temp }}/meeting-followup-checklist/
+          if-no-files-found: ignore
 
   pages:
     name: Deploy GitHub Pages demo

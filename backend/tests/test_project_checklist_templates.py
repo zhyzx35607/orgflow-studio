@@ -1,15 +1,9 @@
 from __future__ import annotations
 
-import sys
 from datetime import date
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-
-# Database seeding imports the example templates from the repository package.
-REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
 
 from app.main import create_app
 

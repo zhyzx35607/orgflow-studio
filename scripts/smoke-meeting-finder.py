@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 from datetime import date, timedelta
+from importlib import import_module
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -19,13 +20,12 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from orgflow_studio.meeting_finder import (
-    DEMO_ATTENDEES,
-    DEMO_WORKSPACE_ID,
-    DST_PRE_TRANSITION_END,
-    DST_PRE_TRANSITION_START,
-    DST_TRANSITION_DATE,
-)
+_meeting_finder = import_module("orgflow_studio.meeting_finder")
+DEMO_ATTENDEES = _meeting_finder.DEMO_ATTENDEES
+DEMO_WORKSPACE_ID = _meeting_finder.DEMO_WORKSPACE_ID
+DST_PRE_TRANSITION_END = _meeting_finder.DST_PRE_TRANSITION_END
+DST_PRE_TRANSITION_START = _meeting_finder.DST_PRE_TRANSITION_START
+DST_TRANSITION_DATE = _meeting_finder.DST_TRANSITION_DATE
 
 
 def free_port() -> int:
