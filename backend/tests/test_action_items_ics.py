@@ -75,6 +75,7 @@ def test_action_items_ics_export_uses_meeting_actions_and_requires_dated_action(
 
         empty_export = client.get(export_path)
         assert empty_export.status_code == 409
+        assert empty_export.json()["detail"] == "没有带截止日期的行动项可导出为日历。"
 
         undated_created = client.post(
             f"/api/workspaces/ws_nebula/meetings/{meeting['id']}/actions",
@@ -94,7 +95,9 @@ def test_action_items_ics_export_uses_meeting_actions_and_requires_dated_action(
             action for action in stored_meeting["actions"]
             if action["id"] == undated_created.json()["id"]
         )["dueDate"] is None
-        assert client.get(export_path).status_code == 409
+        undated_export = client.get(export_path)
+        assert undated_export.status_code == 409
+        assert undated_export.json()["detail"] == "没有带截止日期的行动项可导出为日历。"
 
         created = client.post(
             f"/api/workspaces/ws_nebula/meetings/{meeting['id']}/actions",

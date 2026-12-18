@@ -13,7 +13,7 @@ import time
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,6 +116,17 @@ def api_json(
     return result
 
 
+def assert_export_rejected(url: str, expected_detail: str) -> None:
+    try:
+        api_request(url)
+    except HTTPError as error:
+        payload = json.loads(error.read().decode("utf-8"))
+        if error.code != 409 or payload.get("detail") != expected_detail:
+            raise RuntimeError(f"行动项导出提示不正确：{error.code} {payload!r}") from error
+        return
+    raise RuntimeError("没有可导出的行动项时，导出请求应返回 409 中文提示")
+
+
 def verify_export(api_url: str) -> None:
     meetings_url = f"{api_url}/api/workspaces/{WORKSPACE_ID}/meetings"
     notes = f"{SOURCE_PASSAGE} 周牧野确认上线节奏。"
@@ -134,12 +145,22 @@ def verify_export(api_url: str) -> None:
         raise RuntimeError(f"创建会议后没有返回会议 ID：{meeting!r}")
 
     export_url = f"{meetings_url}/{meeting_id}/export/action-items.ics"
-    empty_calendar, empty_headers = api_request(export_url)
-    empty_text = empty_calendar.decode("utf-8")
-    if empty_headers.get_content_type() != "text/calendar":
-        raise RuntimeError(f"空行动项导出的 Content-Type 不正确：{empty_headers.get('Content-Type')!r}")
-    if "BEGIN:VEVENT" in empty_text or not empty_text.endswith("END:VCALENDAR\r\n"):
-        raise RuntimeError("空行动项导出没有返回空的完整 VCALENDAR")
+    no_actions_detail = "没有带截止日期的行动项可导出为日历。"
+    assert_export_rejected(export_url, no_actions_detail)
+
+    undated_action = api_json(
+        f"{meetings_url}/{meeting_id}/actions",
+        "POST",
+        {
+            "title": "确认行动项截止时间",
+            "assigneeId": ACTOR_ID,
+            "sourcePassage": SOURCE_PASSAGE,
+            "actorId": ACTOR_ID,
+        },
+    )
+    if undated_action.get("dueDate") is not None:
+        raise RuntimeError(f"未指定截止日期的行动项意外包含截止时间：{undated_action!r}")
+    assert_export_rejected(export_url, no_actions_detail)
 
     due_date = date.today() + timedelta(days=7)
     action = api_json(
@@ -182,7 +203,7 @@ def verify_export(api_url: str) -> None:
     missing_properties = [value for value in expected_properties if value not in calendar]
     if missing_properties:
         raise RuntimeError(f"ICS 缺少行动项属性：{missing_properties!r}")
-    print(f"API 通过：空日历与行动项 ICS 导出（{expected_filename}）。")
+    print(f"API 通过：无事项与无截止日期中文提示、行动项 ICS 下载（{expected_filename}）。")
 
 
 def main() -> int:

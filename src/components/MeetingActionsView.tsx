@@ -199,6 +199,7 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
   const [agendaForm, setAgendaForm] = useState<AgendaFormState | null>(null);
   const [agendaBusy, setAgendaBusy] = useState(false);
   const [agendaExporting, setAgendaExporting] = useState(false);
+  const [actionItemsExporting, setActionItemsExporting] = useState(false);
   const [shareSummaryOpen, setShareSummaryOpen] = useState(false);
   const [shareCopyMessage, setShareCopyMessage] = useState('');
   const notesRef = useRef<HTMLTextAreaElement>(null);
@@ -445,6 +446,31 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setAgendaExporting(false);
+    }
+  };
+
+  const exportActionItems = async () => {
+    if (!selectedMeeting || actionItemsExporting) return;
+    setActionItemsExporting(true);
+    setError('');
+    setNotice('');
+    try {
+      const calendar = await defaultGateway.exportMeetingActionItemsIcs(workspaceId, selectedMeeting.id);
+      const blob = new Blob([calendar], { type: 'text/calendar;charset=utf-8' });
+      const downloadUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const safeTitle = selectedMeeting.title.trim().replace(/[\\/:*?"<>|]/g, '-') || 'meeting';
+      link.href = downloadUrl;
+      link.download = `${safeTitle}-action-items.ics`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+      setNotice('会议行动项日历已导出。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setActionItemsExporting(false);
     }
   };
 
@@ -859,9 +885,20 @@ export const MeetingActionsView: React.FC<MeetingActionsViewProps> = ({
                 <section className="panel">
                   <div className="panel-header">
                     <div><h3>纪要正文</h3><span className="muted">粘贴会议内容后保存，再选择模型提取或手工选句。</span></div>
-                    <button type="button" className="btn btn-primary" onClick={() => void saveMeeting()} disabled={!meetingDirty || !meetingTitle.trim() || !meetingDate || saving}>
-                      <Save size={14} /> 保存纪要
-                    </button>
+                    <div className="meeting-agenda-header-actions">
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => void exportActionItems()}
+                        disabled={actionItemsExporting}
+                        data-testid="action-items-ics-export"
+                      >
+                        <Download size={14} /> {actionItemsExporting ? '正在导出…' : '导出行动项 ICS'}
+                      </button>
+                      <button type="button" className="btn btn-primary" onClick={() => void saveMeeting()} disabled={!meetingDirty || !meetingTitle.trim() || !meetingDate || saving}>
+                        <Save size={14} /> 保存纪要
+                      </button>
+                    </div>
                   </div>
                   <div className="meeting-fields">
                     <label>纪要标题<input aria-label="纪要标题" type="text" value={meetingTitle} onChange={(event) => setMeetingTitle(event.target.value)} /></label>

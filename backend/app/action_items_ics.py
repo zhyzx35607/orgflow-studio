@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, Iterable, Mapping
+from typing import Any
 
 
 def render_action_items_ics(tasks: Iterable[Mapping[str, Any]]) -> str:

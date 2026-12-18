@@ -116,6 +116,68 @@ function addDateOffset(date: string, offsetDays: number | null): string {
   return new Date(Date.UTC(year, month - 1, day + offsetDays)).toISOString().slice(0, 10);
 }
 
+function escapeIcsText(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\r\n|\r|\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
+}
+
+function foldIcsLine(line: string): string[] {
+  const encoder = new TextEncoder();
+  const chunks: string[] = [];
+  let chunk = '';
+  let byteLength = 0;
+  let limit = 75;
+  for (const character of line) {
+    const characterLength = encoder.encode(character).length;
+    if (byteLength + characterLength > limit) {
+      chunks.push(chunk);
+      chunk = ' ';
+      byteLength = 1;
+      limit = 75;
+    }
+    chunk += character;
+    byteLength += characterLength;
+  }
+  chunks.push(chunk);
+  return chunks;
+}
+
+function renderActionItemsIcs(actions: MeetingAction[]): string {
+  const datedActions = actions.filter((action) => action.dueDate.trim());
+  if (!datedActions.length) throw new Error('没有带截止日期的行动项可导出为日历。');
+
+  const timestamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//OrgFlow Studio//Action Items//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+  ];
+  for (const action of datedActions) {
+    const start = new Date(`${action.dueDate}T00:00:00.000Z`);
+    if (Number.isNaN(start.getTime()) || start.toISOString().slice(0, 10) !== action.dueDate) {
+      throw new Error('行动项截止日期无效。');
+    }
+    const end = new Date(start.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10).replace(/-/g, '');
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${action.id}@orgflow-studio`,
+      `DTSTAMP:${timestamp}`,
+      `DTSTART;VALUE=DATE:${action.dueDate.replace(/-/g, '')}`,
+      `DTEND;VALUE=DATE:${end}`,
+      `SUMMARY:${escapeIcsText(action.title)}`,
+    );
+    if (action.assigneeName) lines.push(`DESCRIPTION:${escapeIcsText(`负责人：${action.assigneeName}`)}`);
+    lines.push('END:VEVENT');
+  }
+  lines.push('END:VCALENDAR');
+  return `${lines.flatMap(foldIcsLine).join('\r\n')}\r\n`;
+}
+
 function normalizeChecklistItems(items: string[] | null | undefined): string[] {
   return (items ?? []).filter((item) => item.trim()).map((item) => item.trim());
 }
@@ -451,6 +513,27 @@ export class OrgFlowGateway {
     );
     if (!res.ok) throw new Error('Failed to export meeting invitation');
     return res.text();
+  }
+
+  public async exportMeetingActionItemsIcs(workspaceId: string, meetingId: string): Promise<string> {
+    if (this.mode === 'fastapi') {
+      const res = await fetch(
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/meetings/${meetingId}/export/action-items.ics`,
+      );
+      if (!res.ok) {
+        let message = '导出会议行动项日历失败。';
+        try {
+          const payload = (await res.json()) as { detail?: unknown };
+          if (typeof payload.detail === 'string') message = payload.detail;
+        } catch {
+          message = '导出会议行动项日历失败。';
+        }
+        throw new Error(message);
+      }
+      return res.text();
+    }
+    const meeting = await this.getMeeting(workspaceId, meetingId);
+    return renderActionItemsIcs(meeting.actions ?? []);
   }
 
   public async updateMeeting(
