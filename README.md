@@ -490,7 +490,7 @@ python scripts/smoke_project_checklist_templates.py
 python -m orgflow_studio.personal_agenda.smoke
 ```
 
-本地按官方忽略参数执行后端 Ruff 检查时，曾复现 6 个 `E402`：4 个测试模块在导入 `app` 前重复调用 `sys.path.insert`。`backend/tests/conftest.py` 已在测试模块加载前加入后端和仓库根目录，因此这些模块级路径修改并非必需；修复仅移除重复路径注入，没有删除测试、断言或扩大 Ruff 忽略范围。可用以下命令复核：
+针对原始提交 `02162fba665a6014e1319cb71db72e5fc27683e` 的 Ruff 结果需区分本地版本：本机 Ruff 0.12.12 重放官方基础命令时复现 6 个 `E402`，对应 4 个测试模块在 `app` 导入前重复调用 `sys.path.insert`；Ruff 0.17.7 重放时报告 `backend/tests/test_meeting_agenda.py:1` 的 `I001`，因为 `TestClient` 导入排在 `app.main` 之前。CI 工作流未固定 Ruff 版本，以上均为本地重放，不应冒称官方失败日志或据此确定官方运行的 Ruff 诊断。四个路径注入仅属冗余，`backend/tests/conftest.py` 已在测试模块加载前加入后端和仓库根目录；修复保留测试及断言，未扩大 Ruff 忽略范围。官方 Actions 日志需通过已授权的 GitHub 会话核实；本地 CLI 未登录且 REST API 受限时，不能据此宣称已经取得。可用以下命令复核：
 
 ```bash
 python -m ruff check backend --ignore B008,B023,TRY004,F841
