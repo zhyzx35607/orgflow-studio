@@ -258,6 +258,23 @@ python -m orgflow_studio.time_entries.smoke
 
 冒烟脚本会启动临时 SQLite 后端和前端，通过真实浏览器执行完整工时流程，并核对页面操作对应的 API 响应、数据库记录、筛选结果和 CSV 明细及合计。脚本结束时会确认手工记录已修改并删除，计时记录仍保留有效时长；无权访问其他组织空间的成员不应看到该空间的工时。
 
+需要重新验证工时页面与任务时间线的恢复流程时，在仓库根目录准备依赖并运行专用浏览器冒烟。可将 `TMPDIR` 指向 `.tmp` 或其他可写临时目录；脚本每次使用隔离的临时 SQLite 数据库，不修改项目数据。以下命令将本次完整控制台输出保留在 `$TMPDIR/time-entries-timeline-recovery.log`，同时通过 `pipefail` 保留冒烟脚本的退出状态：
+
+```bash
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
+mkdir -p "$TMPDIR"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+npm ci
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$TMPDIR/playwright-browsers}"
+python -m playwright install chromium
+set -o pipefail
+python scripts/smoke_time_entries_timeline_recovery.py 2>&1 | tee "$TMPDIR/time-entries-timeline-recovery.log"
+```
+
+已有兼容版本的 Chromium 缓存时，可将 `PLAYWRIGHT_BROWSERS_PATH` 设为该目录并跳过浏览器安装。代码调整后从仓库根目录再次运行最后两条命令即可复核；失败时先检查保留的运行日志。
+
 ## 项目任务日历
 
 从项目导航打开「项目日历」，选择项目后可在周视图和月视图间切换，也可按负责人筛选。日历同时展示项目任务和项目里程碑，任务卡片包含标题、负责人和截止日期，里程碑卡片包含名称和目标日期；未完成且已逾期或三天内到期的任务会醒目标记。任务有开始和结束日期时，日历同时显示排期范围；尚未安排的任务会列在侧栏。
@@ -514,26 +531,7 @@ python scripts/smoke_project_checklist_templates.py
 python -m orgflow_studio.personal_agenda.smoke
 ```
 
-本次后端 Ruff 失败来自官方运行 #170（run ID `50101775837`，job ID `154475014933`，提交 `02162fba665a6014e1319cb71db72e5fc27683e7`）中 `Backend FastAPI Pytest` job 的 `ruff check backend --ignore B008,B023,TRY004,F841` 步骤，退出码为 1。失败提交的 `backend/tests/test_meeting_agenda.py` 将 `fastapi.testclient` 放在本地 `app.main` 导入之前，触发 Ruff `I001`（导入块未排序）。当前 HEAD 已按 Ruff 要求排序；以下命令可对失败提交的原文件重现 `I001`：
-
-```bash
-git show 02162fba665a6014e1319cb71db72e5fc27683e7:backend/tests/test_meeting_agenda.py \
-  | ruff check --stdin-filename backend/tests/test_meeting_agenda.py --ignore B008,B023,TRY004,F841 -
-```
-
-官方运行详情可见 Ruff 步骤失败及退出码；逐行日志不可用时，可用上述命令核对失败提交的诊断。修复后的工作区验证命令如下：
-
-```bash
-ruff check backend --ignore B008,B023,TRY004,F841
-ruff check scripts/smoke_current_head_ci_recovery.py
-pytest backend/tests -v
-python -m pytest -q tests/test_meeting_actions.py
-python scripts/smoke_current_head_ci_recovery.py
-```
-
-最后一条命令会复用会议议题入口的真实浏览器回放：在 `$TMPDIR` 下使用隔离 SQLite 数据库，启动本地 FastAPI 与前端服务，再验证会议创建、议题编辑排序及刷新后的状态。
-
-浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境和新安装的浏览器缓存可放在 `$TMPDIR`，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 复用已有 Chromium 缓存。请假浏览器冒烟使用临时数据库和本地前后端服务，并在重启后验证申请状态与 SQLite 持久化。
+CI 检查步骤以当前 `.github/workflows/ci.yml` 为准。浏览器冒烟需要 Playwright 和 Chromium；本地 Python 虚拟环境和浏览器缓存可放在 `$TMPDIR`，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 复用已有 Chromium 缓存。各冒烟流程使用本地临时数据与服务，具体验证范围见对应章节。
 
 ## 项目结构
 
