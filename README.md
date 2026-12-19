@@ -76,20 +76,22 @@ npm ci
 
 安装后端依赖时也会以可编辑模式安装仓库内的 `orgflow_studio` 包，因此从 `backend` 目录启动服务无需额外设置 `PYTHONPATH`。
 
-在一个终端启动后端：
+在已启用 Python 虚拟环境的终端启动 FastAPI。
 
 ```bash
 cd backend
-uvicorn app.main:app --reload --port 8000
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-在另一个终端从仓库根目录启动前端：
+另开一个终端，从仓库根目录启动 Vite。
 
 ```bash
-npm run dev
+npm run dev -- --port 5173 --strictPort
 ```
 
-在页面右上角切换到 FastAPI 后端模式。SQLite 默认数据库位于 `backend/data/orgflow.sqlite3`。测试或临时运行时，可通过 `ORGFLOW_DB_PATH` 指定数据库文件，例如 `ORGFLOW_DB_PATH="$TMPDIR/orgflow.sqlite3"`。
+在浏览器访问 `http://localhost:5173`，在页面右上角选择「FastAPI 后端网关 (在线)」。Vite 会将 `/api` 请求转发到 `http://127.0.0.1:8000`。
+
+SQLite 默认数据库位于 `backend/data/orgflow.sqlite3`。测试或临时运行时，可在启动后端前设置 `ORGFLOW_DB_PATH`，例如 `export ORGFLOW_DB_PATH="$TMPDIR/orgflow.sqlite3"`。
 
 ### 审批工作流下一步负责人冒烟验证
 
@@ -252,28 +254,27 @@ python3 -m venv "$TMPDIR/venv"
 python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt
 npm ci
-PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright install chromium
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$TMPDIR/playwright-browsers}"
+python -m playwright install chromium
 python -m orgflow_studio.time_entries.smoke
 ```
 
 冒烟脚本会启动临时 SQLite 后端和前端，通过真实浏览器执行完整工时流程，并核对页面操作对应的 API 响应、数据库记录、筛选结果和 CSV 明细及合计。脚本结束时会确认手工记录已修改并删除，计时记录仍保留有效时长；无权访问其他组织空间的成员不应看到该空间的工时。
 
-需要重新验证工时页面与任务时间线的恢复流程时，在仓库根目录准备依赖并运行专用浏览器冒烟。可将 `TMPDIR` 指向 `.tmp` 或其他可写临时目录；脚本每次使用隔离的临时 SQLite 数据库，不修改项目数据。以下命令将本次完整控制台输出保留在 `$TMPDIR/time-entries-timeline-recovery.log`，同时通过 `pipefail` 保留冒烟脚本的退出状态：
+### 工时与任务时间线恢复验证
+
+安装上述前后端依赖与 Playwright 后，在仓库根目录使用同一个 Python 环境运行恢复冒烟。将 `PLAYWRIGHT_BROWSERS_PATH` 指向已有 Chromium 缓存，也可通过 `--browser-executable` 指定已安装的 Chromium 可执行文件。
 
 ```bash
 export TMPDIR="${TMPDIR:-$PWD/.tmp}"
 mkdir -p "$TMPDIR"
-python3 -m venv "$TMPDIR/venv"
-. "$TMPDIR/venv/bin/activate"
-python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
-npm ci
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$TMPDIR/playwright-browsers}"
-python -m playwright install chromium
-set -o pipefail
-python scripts/smoke_time_entries_timeline_recovery.py 2>&1 | tee "$TMPDIR/time-entries-timeline-recovery.log"
+python3 scripts/smoke_time_entries_timeline_recovery.py
 ```
 
-已有兼容版本的 Chromium 缓存时，可将 `PLAYWRIGHT_BROWSERS_PATH` 设为该目录并跳过浏览器安装。代码调整后从仓库根目录再次运行最后两条命令即可复核；失败时先检查保留的运行日志。
+脚本在本地临时端口启动 Uvicorn 和 Vite，使用隔离的 SQLite 数据库。在任务详情中开始计时，刷新后恢复同一计时，停止后补录 45 分钟。脚本通过 FastAPI 核对记录关联的项目、任务、成员和时长，并在工时报表核对汇总，在项目日历与任务日历的周视图和月视图核对任务排期及详情入口。
+
+每次运行会打印 `$TMPDIR/orgflow-time-entries-timeline-*` 下的证据目录，保留 SQLite 数据库、服务日志、HTTP 请求与响应、断言结果、浏览器诊断和截图。代码调整后可用同一命令复验。
 
 ## 项目任务日历
 
@@ -501,7 +502,7 @@ ORGFLOW_URL=http://127.0.0.1:8000 python -m orgflow_studio.meeting_actions.smoke
 
 ## 自动化验证
 
-GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及会议跟进清单、项目日历、清单模板、任务前置关系、任务评论与附件、成员任务负载、成员周负载和个人今日清单等 Chromium 冒烟。主要检查命令如下：
+GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及会议跟进清单、项目日历、清单模板、任务前置关系、任务评论与附件、成员任务负载、成员周负载和个人今日清单等 Chromium 冒烟。以下命令可用于本地复核主要检查。
 
 ```bash
 npm ci
@@ -513,7 +514,7 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_timezone_invitation_export.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py scripts/smoke_task_calendar.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_timezone_invitation_export.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py scripts/smoke_task_calendar.py scripts/smoke_workflow_copy.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
@@ -531,7 +532,7 @@ python scripts/smoke_project_checklist_templates.py
 python -m orgflow_studio.personal_agenda.smoke
 ```
 
-CI 检查步骤以当前 `.github/workflows/ci.yml` 为准。浏览器冒烟需要 Playwright 和 Chromium；本地 Python 虚拟环境和浏览器缓存可放在 `$TMPDIR`，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 复用已有 Chromium 缓存。各冒烟流程使用本地临时数据与服务，具体验证范围见对应章节。
+浏览器冒烟需要 Playwright 和 Chromium。运行前安装 Chromium，或将 `PLAYWRIGHT_BROWSERS_PATH` 指向已有缓存。各冒烟使用本地临时数据与服务，具体验证范围见对应章节。完整的 GitHub Actions 步骤见[CI 工作流](.github/workflows/ci.yml)。
 
 ## 项目结构
 
