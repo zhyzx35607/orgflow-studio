@@ -135,7 +135,7 @@ async def run_browser_flow(
     frontend_url: str,
     run_dir: Path,
     organization: str,
-    github_token: str | None,
+    github_token: str,
     browser_executable: Path | None,
 ) -> None:
     try:
@@ -150,24 +150,29 @@ async def run_browser_flow(
     errors: list[str] = []
     responses: dict[int, Any] = {}
     response_changed = asyncio.Event()
+    authorized_request_count = 0
 
     def is_organization_response(response: Any) -> bool:
         url = urlsplit(response.url)
         return url.scheme == "https" and url.netloc == "api.github.com" and url.path == f"/orgs/{encoded_org}/repos"
 
     async def authorize_real_github_request(route: Any) -> None:
+        nonlocal authorized_request_count
         request = route.request
         url = urlsplit(request.url)
-        headers = await request.all_headers()
-        headers.pop("authorization", None)
+        headers = {
+            key: value
+            for key, value in (await request.all_headers()).items()
+            if key.lower() != "authorization"
+        }
         if (
-            github_token
-            and request.method == "GET"
+            request.method == "GET"
             and url.scheme == "https"
             and url.netloc == "api.github.com"
             and url.path == f"/orgs/{encoded_org}/repos"
         ):
             headers["authorization"] = f"Bearer {github_token}"
+            authorized_request_count += 1
         await route.continue_(headers=headers)
 
     def watch_page(watched: Any) -> None:
@@ -229,8 +234,7 @@ async def run_browser_flow(
         )
         context = await browser.new_context(accept_downloads=True)
         context.on("page", watch_page)
-        if github_token:
-            await context.route("https://api.github.com/**", authorize_real_github_request)
+        await context.route("https://api.github.com/**", authorize_real_github_request)
         page = None
         try:
             page = await context.new_page()
@@ -248,6 +252,8 @@ async def run_browser_flow(
             ) as first_response_info:
                 await page.get_by_role("button", name="加载仓库", exact=True).click()
             first_response = await first_response_info.value
+            if authorized_request_count == 0:
+                raise RuntimeError("真实 GitHub 请求未注入 GITHUB_TOKEN，拒绝继续使用匿名 API。")
             if first_response.status != 200:
                 try:
                     detail = await first_response.text()
@@ -267,7 +273,7 @@ async def run_browser_flow(
                     raise RuntimeError(f"GitHub 第 {page_number} 页实时请求失败：HTTP {response.status}，{detail[:1_000]}")
                 page_repositories = await response.json()
                 if not isinstance(page_repositories, list):
-                    raise RuntimeError(f"GitHub 第 {page_number} 页响应不是仓库列表。")
+                    raise TypeError(f"GitHub 第 {page_number} 页响应不是仓库列表。")
                 repositories.extend(page_repositories)
                 headers = await response.all_headers()
                 if not has_next_page(headers.get("link")):
@@ -284,7 +290,10 @@ async def run_browser_flow(
             if not unique_repositories:
                 raise RuntimeError(f"GitHub 组织 {organization} 没有公开仓库，无法验证非空导出。")
             await verify_table(table, unique_repositories)
+            request_count_before_export = authorized_request_count
             await save_and_verify_csv(page, run_dir, "repositories-all.csv", organization, unique_repositories)
+            if authorized_request_count != request_count_before_export:
+                raise RuntimeError("导出全部仓库时重新请求了 GitHub，未复用已加载数据。")
 
             query = unique_repositories[0]["full_name"]
             await page.get_by_role("textbox", name="搜索仓库", exact=True).fill(query)
@@ -295,9 +304,12 @@ async def run_browser_flow(
             if not filtered_repositories:
                 raise RuntimeError("完整名称搜索应返回至少一个仓库。")
             await verify_table(table, filtered_repositories)
+            request_count_before_export = authorized_request_count
             await save_and_verify_csv(
                 page, run_dir, "repositories-filtered.csv", organization, filtered_repositories
             )
+            if authorized_request_count != request_count_before_export:
+                raise RuntimeError("导出筛选结果时重新请求了 GitHub，未复用已加载数据。")
 
             await page.get_by_role("textbox", name="搜索仓库", exact=True).fill("orgflow-smoke-no-match-7f35ca95")
             await expect(table_rows).to_have_count(0)
@@ -369,7 +381,16 @@ def main() -> int:
     if not organization:
         print("ORGFLOW_SMOKE_GITHUB_ORG 不能为空。", file=sys.stderr)
         return 1
-    github_token = os.environ.pop("GITHUB_TOKEN", None)
+    github_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not github_token:
+        print(
+            "必须设置 GITHUB_TOKEN；该真实 Chromium smoke 禁止回退到匿名 GitHub API。",
+            file=sys.stderr,
+        )
+        return 1
+    if any(character.isspace() for character in github_token):
+        print("GITHUB_TOKEN 不能包含空白字符。", file=sys.stderr)
+        return 1
     tmp_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).resolve()
     tmp_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="org-repo-inventory-", dir=tmp_root) as temporary_dir:

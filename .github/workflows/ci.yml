@@ -216,7 +216,10 @@ jobs:
       - name: Exercise GitHub organization repository inventory export in Chromium
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python scripts/smoke_org_repo_inventory_export.py
+        run: |
+          set -euo pipefail
+          test -n "$GITHUB_TOKEN"
+          python scripts/smoke_org_repo_inventory_export.py
 
   pages:
     name: Deploy GitHub Pages demo

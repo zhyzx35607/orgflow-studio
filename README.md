@@ -125,15 +125,16 @@ npm run dev
 2. 按仓库名称、完整名称或描述搜索，也可以按语言和归档状态筛选。保留默认筛选条件可导出全部结果。
 3. 点击「导出 CSV」下载当前结果。CSV 采用带 BOM 的 UTF-8 编码和中文表头，并对可能被电子表格识别为公式的文本进行转义。筛选结果为空时，页面会显示提示。
 
-GitHub 对匿名 API 请求设有限额。达到限额时，页面会提示稍后重试。
+GitHub 对匿名 API 请求设有限额。达到限额时，页面会提示稍后重试。CI 的真实冒烟验证使用 GitHub Actions 自动提供的 `GITHUB_TOKEN`，并将工作流权限限制为 `contents: read`；本地验证也必须显式提供一个只读、可访问公开仓库元数据的最小权限令牌，脚本不会回退到匿名请求。
 
 ### 浏览器冒烟验证
 
-准备 Node.js、npm、Python 3.10 或更高版本和已有的 Playwright Chromium 后，从仓库根目录复制执行以下命令。保留现有的 `PLAYWRIGHT_BROWSERS_PATH`，也可以将它指向其他已有的浏览器缓存，或向脚本传入 `--browser-executable` 指定 Chromium。
+准备 Node.js、npm、Python 3.10 或更高版本，以及一个只读 GitHub 令牌后，从仓库根目录复制执行以下命令。令牌只在浏览器对目标组织仓库 API 的真实 GET 请求中注入，不会传给本地 FastAPI/Vite 子进程，也不会写入临时文件。保留现有的 `PLAYWRIGHT_BROWSERS_PATH`，也可以将它指向其他已有的浏览器缓存，或向脚本传入 `--browser-executable` 指定 Chromium。
 
 ```bash
 (
   set -e
+  : "${GITHUB_TOKEN:?请先设置 GITHUB_TOKEN（只读公开仓库的最小权限令牌）}"
   SMOKE_TMPDIR="${TMPDIR:-${RUNNER_TEMP:-/tmp}}"
   SMOKE_DIR="$(mktemp -d "$SMOKE_TMPDIR/orgflow-repo-inventory.XXXXXX")"
   trap 'rm -rf -- "$SMOKE_DIR"' EXIT
@@ -143,12 +144,13 @@ GitHub 对匿名 API 请求设有限额。达到限额时，页面会提示稍�
   python3 -m venv "$SMOKE_DIR/venv"
   . "$SMOKE_DIR/venv/bin/activate"
   npm ci
-  python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+  python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
+  python -m playwright install chromium
   python scripts/smoke_org_repo_inventory_export.py
 )
 ```
 
-脚本会在临时目录中启动 FastAPI、Vite 和 Chromium，通过 GitHub API 加载 `octokit` 的公开仓库，核对页面筛选与下载的 CSV。可设置 `ORGFLOW_SMOKE_GITHUB_ORG` 改用其他公开组织。CI 可设置可选的 `GITHUB_TOKEN` 以使用鉴权后的请求额度，脚本只在请求所选组织的 GitHub API 时使用该凭据。请求遇到错误或达到 API 限额时，脚本会以非零状态退出。
+脚本会在临时目录中启动 FastAPI、Vite 和真实 Chromium，通过带 `GITHUB_TOKEN` 的 GitHub API 加载 `octokit` 公开仓库，核对当前筛选结果、表头、行数、每个字段和下载的 CSV，并验证导出复用已加载数据以及空结果中文提示。可设置 `ORGFLOW_SMOKE_GITHUB_ORG` 改用其他公开组织。请求遇到错误时，脚本会以非零状态退出；缺少令牌时会在启动本地服务前直接失败，避免误触发匿名 API 限额。
 
 ## 时区配置与会议查找
 
