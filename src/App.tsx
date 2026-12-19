@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   Database,
   CalendarDays,
   CalendarClock,
@@ -23,6 +24,7 @@ import { MeetingActionsView } from './components/MeetingActionsView';
 import { MeetingFinderView } from './components/MeetingFinderView';
 import { LeaveCalendarView } from './components/LeaveCalendarView';
 import { TeamDirectoryView } from './components/TeamDirectoryView';
+import { OrgRepoInventoryView } from './components/OrgRepoInventoryView';
 import { TimeEntriesView } from './components/TimeEntriesView';
 import { ProjectTimelineView } from './components/ProjectTimelineView';
 import { AssigneeWorkloadView } from './components/AssigneeWorkloadView';
@@ -48,6 +50,7 @@ type ActiveTab =
   | 'nl-compiler'
   | 'leave-calendar'
   | 'team-directory'
+  | 'org-repo-inventory'
   | 'time-entries';
 
 function storeGatewayMode(mode: GatewayMode): void {
@@ -440,6 +443,13 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
+            className={activeTab === 'org-repo-inventory' ? 'active' : ''}
+            onClick={() => setActiveTab('org-repo-inventory')}
+          >
+            <BookOpen size={16} aria-hidden="true" /> 组织仓库
+          </button>
+          <button
+            type="button"
             className={activeTab === 'time-entries' ? 'active' : ''}
             onClick={() => setActiveTab('time-entries')}
           >
@@ -769,6 +779,7 @@ export const App: React.FC = () => {
             onRequestLeave={() => setActiveTab('leave-calendar')}
           />
         )}
+        {activeTab === 'org-repo-inventory' && <OrgRepoInventoryView />}
         {activeTab === 'time-entries' && currentActor && (
           <TimeEntriesView
             key={`${currentWorkspaceId}:${currentActor.id}`}

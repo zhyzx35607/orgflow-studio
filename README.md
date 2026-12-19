@@ -20,6 +20,7 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 - **会议时间建议**：依据成员资料中的时区与每周工作时间，查找多人可参加的时间，并导出日历邀请或本地时间说明。
 - **休假与团队日历**：成员可提交全天或半天休假申请，具备现有审批权限的经理可审批。月历按团队展示已批准休假和待审批申请；日期可用情况按所选区间统计已批准休假、全天可用人数和半天休假，并可导出 iCalendar 与 CSV。
 - **团队目录**：搜索成员、查看汇报关系与团队资料，并通过链接打开相应团队筛选；可将当前筛选结果的组织图导出为独立 SVG，用于文档与汇报分享。
+- 新增**组织仓库**独立页面，可浏览 GitHub 组织的公开仓库，按关键字、语言和状态筛选，并将当前结果导出为 CSV。
 - **项目工时与周报**：会议作为项目、会议行动项作为任务。成员在任务详情中开始或停止计时，也可补录历史记录，并修改或删除本人记录。计时状态会保存，刷新后仍可继续。负责人可从项目导航按自然周和成员查看项目、成员及任务汇总，下载 CSV，并从汇总行打开原任务。沿用项目所在空间的可见范围，工时只记录实际投入，不用于推断绩效，也不涉及考勤或薪资。
 - **任务评论与附件**：在任务详情中按时间查看讨论、补充说明和决策，评论显示作者与时间，只有作者可以编辑或删除自己的评论；可上传常见文档和图片，查看附件数量并下载，只有上传者可以删除自己上传的附件。刷新后评论和附件仍保留；项目任务列表显示评论数、最近评论更新时间和未读数，点击讨论入口可直接打开对应任务。
 - **项目任务日历**：按周或月查看有截止日期的项目任务，展示标题、负责人和截止日期，并醒目标记已逾期或三天内到期的未完成任务。可按项目和负责人筛选，在日历中调整排期，或打开任务侧栏修改截止日期；若新日期超出当前视图，日历会自动切换到对应日期，并可跳转到原任务详情。
@@ -110,6 +111,44 @@ python scripts/smoke_flow_next_action.py --clean
 ```
 
 脚本会自动选择随机本地端口，启动隔离的 FastAPI 后端和临时 SQLite 数据库，通过真实 HTTP API 创建并提交低金额采购工单，读取接口返回的实际下一步负责人，验证非负责人被拒、负责人初审、实际会签人依次审批、审计记录以及后端重启后的持久化。权限验证使用后端成员和角色授权校验，不涉及登录或 Bearer 令牌。`--clean` 会在结束时删除临时数据库和日志；不带该参数且运行成功时，会保留 `.tmp/flow-next-action-*` 现场。失败时可查看现场目录中的 `backend-first-run.log` 和 `backend-after-restart.log`。
+
+## 组织仓库 CSV 导出
+
+安装 Node.js 和 npm 后，在仓库根目录启动前端，打开 `http://localhost:5173`。浏览器需要联网访问 GitHub 的公开 API，单独启动前端即可。
+
+```bash
+npm ci --cache "${TMPDIR:-${RUNNER_TEMP:-/tmp}}/orgflow-npm-cache"
+npm run dev
+```
+
+1. 在顶栏打开「组织仓库」，填写 GitHub 组织名（默认 `octokit`），点击「加载仓库」。页面会分页读取该组织的公开仓库。
+2. 按仓库名称、完整名称或描述搜索，也可以按语言和归档状态筛选。保留默认筛选条件可导出全部结果。
+3. 点击「导出 CSV」下载当前结果。CSV 采用带 BOM 的 UTF-8 编码和中文表头，并对可能被电子表格识别为公式的文本进行转义。筛选结果为空时，页面会显示提示。
+
+GitHub 对匿名 API 请求设有限额。达到限额时，页面会提示稍后重试。
+
+### 浏览器冒烟验证
+
+准备 Node.js、npm、Python 3.10 或更高版本和已有的 Playwright Chromium 后，从仓库根目录复制执行以下命令。保留现有的 `PLAYWRIGHT_BROWSERS_PATH`，也可以将它指向其他已有的浏览器缓存，或向脚本传入 `--browser-executable` 指定 Chromium。
+
+```bash
+(
+  set -e
+  SMOKE_TMPDIR="${TMPDIR:-${RUNNER_TEMP:-/tmp}}"
+  SMOKE_DIR="$(mktemp -d "$SMOKE_TMPDIR/orgflow-repo-inventory.XXXXXX")"
+  trap 'rm -rf -- "$SMOKE_DIR"' EXIT
+  export TMPDIR="$SMOKE_DIR"
+  export PIP_CACHE_DIR="$SMOKE_DIR/pip-cache"
+  export npm_config_cache="$SMOKE_DIR/npm-cache"
+  python3 -m venv "$SMOKE_DIR/venv"
+  . "$SMOKE_DIR/venv/bin/activate"
+  npm ci
+  python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+  python scripts/smoke_org_repo_inventory_export.py
+)
+```
+
+脚本会在临时目录中启动 FastAPI、Vite 和 Chromium，通过 GitHub API 加载 `octokit` 的公开仓库，核对页面筛选与下载的 CSV。可设置 `ORGFLOW_SMOKE_GITHUB_ORG` 改用其他公开组织。CI 可设置可选的 `GITHUB_TOKEN` 以使用鉴权后的请求额度，脚本只在请求所选组织的 GitHub API 时使用该凭据。请求遇到错误或达到 API 限额时，脚本会以非零状态退出。
 
 ## 时区配置与会议查找
 
