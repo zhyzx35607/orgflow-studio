@@ -1,0 +1,24 @@
+HTTP/2 403 
+date: Sat, 19 Dec 2026 11:34:13 GMT
+content-type: application/json; charset=utf-8
+x-github-media-type: github.v3; format=json
+x-github-api-version-selected: 2022-11-28
+access-control-expose-headers: ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, X-GitHub-SSO, X-GitHub-Request-Id, Deprecation, Sunset, Warning
+access-control-allow-origin: *
+strict-transport-security: max-age=31536000; includeSubdomains; preload
+x-frame-options: deny
+x-content-type-options: nosniff
+x-xss-protection: 0
+referrer-policy: origin-when-cross-origin, strict-origin-when-cross-origin
+content-security-policy: default-src 'none'
+vary: Accept-Encoding, Accept, X-Requested-With
+server: github.com
+x-ratelimit-limit: 60
+x-ratelimit-remaining: 16
+x-ratelimit-used: 44
+x-ratelimit-resource: core
+x-ratelimit-reset: 1797683544
+content-length: 180
+x-github-request-id: D6C4:266B7B:1C12405:2CB1D3B:6B266BB4
+x-github-edge-region: southeastasia
+

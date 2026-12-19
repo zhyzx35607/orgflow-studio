@@ -1,0 +1,9 @@
+$ python -m pytest -q tests/test_meeting_actions.py
+.                                                                        [100%]
+=============================== warnings summary ===============================
+../../../tmp/orgflow-ci-round3/venv/lib/python3.12/site-packages/starlette/testclient.py:37
+  /tmp/orgflow-ci-round3/venv/lib/python3.12/site-packages/starlette/testclient.py:37: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 2.92s
