@@ -77,7 +77,7 @@ def request_json(url: str, method: str = "GET", payload: dict[str, Any] | None =
 def require_workflow(snapshot: dict[str, Any], workflow_id: str) -> dict[str, Any]:
     workflows = snapshot.get("workflows")
     if not isinstance(workflows, list):
-        raise RuntimeError("工作空间快照缺少工作流列表。")
+        raise TypeError("工作空间快照缺少工作流列表。")
     matches = [workflow for workflow in workflows if workflow.get("id") == workflow_id]
     if len(matches) != 1:
         raise RuntimeError(f"工作流列表中应恰有一个 {workflow_id}，实际为 {len(matches)}。")
@@ -96,7 +96,7 @@ def verify_saved_clone(
     before_workflows = before_snapshot.get("workflows", [])
     after_workflows = after_snapshot.get("workflows", [])
     if not isinstance(before_workflows, list) or not isinstance(after_workflows, list):
-        raise RuntimeError("工作空间快照缺少工作流列表。")
+        raise TypeError("工作空间快照缺少工作流列表。")
 
     source = require_workflow(before_snapshot, SOURCE_WORKFLOW_ID)
     source_after = require_workflow(after_snapshot, SOURCE_WORKFLOW_ID)
@@ -307,7 +307,7 @@ async def run_browser_flow(
             errors = console_errors + page_errors + http_errors
             if errors:
                 raise RuntimeError("浏览器出现错误：\n" + "\n".join(errors))
-        except Exception as exc:
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
             diagnostics = [str(exc)]
             if page is not None:
                 diagnostics.append(f"页面 URL：{page.url}")
@@ -439,7 +439,7 @@ def main() -> int:
                 f"已在 FastAPI 工作流列表中找到新 ID {clone['id']}，"
                 f"原始流程 {SOURCE_WORKFLOW_ID} 未变，副本节点和分支 ID 独立且引用映射正确。"
             )
-        except Exception as exc:
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
             print(f"工作流复制 smoke 失败：{exc}", file=sys.stderr)
             for log_name in ("backend.log", "vite.log"):
                 log_path = run_dir / log_name
