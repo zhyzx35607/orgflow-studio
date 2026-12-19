@@ -5,6 +5,7 @@ import {
   Check,
   Clock,
   CornerUpLeft,
+  Copy,
   GitBranch,
   RotateCcw,
   Share2,
@@ -17,6 +18,7 @@ import {
   WorkspaceMember,
 } from '../types/domain';
 import { resolveReachableNode } from '../engine/workflowEngine';
+import { cloneWorkflowAsDraft } from '../utils/workflowCopy';
 
 interface WorkflowCenterViewProps {
   workflows: WorkflowDefinition[];
@@ -135,6 +137,7 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
   }, [activeTicket?.status, focusActionTicketId, selectedTicketId]);
 
   const [designWorkflow, setDesignWorkflow] = useState<WorkflowDefinition | null>(null);
+  const [designingWorkflowCopy, setDesigningWorkflowCopy] = useState(false);
   const activeWorkflow = workflows.find((w) => w.id === activeTicket?.workflowId) ?? workflows[0];
   const ticketWorkflow = activeTicket
     ? activeTicket.workflowSnapshot ?? workflows.find((w) => w.id === activeTicket.workflowId)
@@ -220,8 +223,8 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
   return (
     <div className="workflow-layout">
       <SimulationReplay />
-      <button className="btn btn-outline" onClick={() => setDesignWorkflow(structuredClone(activeWorkflow ?? workflows[0] ?? null))}>打开 DAG 流程设计器</button>
-      {designWorkflow && <><WorkflowDesigner workflow={designWorkflow} onChange={setDesignWorkflow}/><button className="btn btn-primary" onClick={async()=>{await onSaveWorkflow(designWorkflow);setDesignWorkflow(null)}}>保存已验证流程</button></>}
+      <button className="btn btn-outline" onClick={() => { setDesignWorkflow(structuredClone(activeWorkflow ?? workflows[0] ?? null)); setDesigningWorkflowCopy(false); }}>打开 DAG 流程设计器</button>
+      {designWorkflow && <><WorkflowDesigner key={designWorkflow.id} workflow={designWorkflow} onChange={setDesignWorkflow}/><button className="btn btn-primary" onClick={async()=>{await onSaveWorkflow(designWorkflow);setDesignWorkflow(null);setDesigningWorkflowCopy(false)}}>{designingWorkflowCopy ? '保存为新流程' : '保存已验证流程'}</button></>}
       {/* Workflow DAG Topology Bar */}
       {displayWorkflow && (
         <section className="panel dag-panel">
@@ -233,6 +236,16 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
               </h3>
               <span className="muted">{displayWorkflow.description}</span>
             </div>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => {
+                setDesignWorkflow(cloneWorkflowAsDraft(displayWorkflow));
+                setDesigningWorkflowCopy(true);
+              }}
+            >
+              <Copy size={14} /> 复制为新流程
+            </button>
             {activeWorkflow?.nodes.some((n) => n.kind === 'parallel_countersign') && (
               <button
                 type="button"
