@@ -143,7 +143,33 @@ python -m playwright install chromium
 python scripts/smoke-meeting-finder.py
 ```
 
-仓库中的其他浏览器流程位于 `scripts/`，例如 `smoke_workflow_copy.py`、`smoke_task_calendar.py`、`smoke_team_absence_calendar.py` 和 `smoke_org_chart_export.py`。这些脚本会启动临时 FastAPI、Vite 和 SQLite 实例，具体依赖以脚本说明和 `examples/*/requirements.txt` 为准。
+仓库中的其他浏览器流程位于 `scripts/`，例如 `smoke_workflow_copy.py`、`smoke_task_calendar.py`、`smoke_team_absence_calendar.py`、`smoke_org_chart_export.py` 和 `smoke_org_repo_inventory_export.py`。完成 Node、后端和 Playwright 依赖安装后，组织仓库清单 CSV 冒烟可复用上面已安装的 Chromium：
+
+```bash
+python scripts/smoke_org_repo_inventory_export.py
+```
+
+该流程会启动临时 FastAPI、Vite 和 SQLite 实例，并用本地确定性 fixture 响应 GitHub API 请求，不需要 GitHub token 或真实 GitHub API 访问。fixture、数据库、CSV 下载、服务日志和 Node 编译缓存位于 `$TMPDIR` 下的独立临时目录，运行结束后会连同服务一起清理；页面截图则会保留。截图目录依次取 `--output-dir`、`ORGFLOW_SMOKE_SCREENSHOT_DIR`、`$RUNNER_TEMP/org-repo-inventory-smoke` 或 `$TMPDIR/org-repo-inventory-smoke`（未设置 `$TMPDIR` 时使用系统临时目录）。
+
+若需独立的 Python 虚拟环境，并将 pip/npm 缓存、截图和运行日志放在 `$TMPDIR` 下，可在仓库根目录执行以下 Bash 命令（需已安装 Node.js 20 和 Chromium）：
+
+```bash
+export TMPDIR="${TMPDIR:-/tmp}"
+mkdir -p "$TMPDIR"
+smoke_env="$(mktemp -d "$TMPDIR/org-repo-inventory-env.XXXXXX")"
+python3 -m venv "$smoke_env/venv"
+. "$smoke_env/venv/bin/activate"
+export PIP_CACHE_DIR="$smoke_env/pip-cache"
+export npm_config_cache="$smoke_env/npm-cache"
+python -m pip install -r backend/requirements.txt -r examples/meeting_finder/requirements.txt
+npm ci
+set -o pipefail
+python scripts/smoke_org_repo_inventory_export.py --output-dir "$smoke_env/screenshots" 2>&1 | tee "$smoke_env/smoke.log"
+```
+
+无需重复安装 Chromium；使用自定义浏览器缓存时，沿用安装时的 `PLAYWRIGHT_BROWSERS_PATH`，也可用 `--browser-executable` 指向已安装的 Chromium 可执行文件。清单和任务日历冒烟优先复用缓存中的无头 Chromium，避免完整 Chromium 的单实例套接字在长 `$TMPDIR` 路径下无法启动。上述 `$smoke_env` 目录保留供检查截图和日志，不再需要时可在退出虚拟环境后自行删除。
+
+CI 按顺序运行工作流复制、组织仓库清单及任务日历等既有浏览器检查，不减少原有断言。清单检查会读取浏览器下载的完整及筛选 CSV，逐行核对 15 列、UTF-8 BOM 和筛选范围，并验证空结果时禁用导出。`repositories-loaded.png`、`repositories-filtered.png`、`repositories-no-match.png` 和运行日志 `smoke.log` 会上传为 `org-repo-inventory-browser-smoke` 构建产物。任务日历使用固定的周三时钟及对应临时任务，保证昨天、今天和明天均位于同一周、同一月，避免周日、周一及跨月时夹具越界。其他脚本的具体依赖以脚本说明和 `examples/*/requirements.txt` 为准。
 
 ## 项目结构
 

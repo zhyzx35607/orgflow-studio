@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE_ID = "ws_nebula"
 ACTOR_ID = "mem_lin"
 TASKS_PATH = f"/api/workspaces/{WORKSPACE_ID}/tasks"
+SMOKE_NOW = datetime(2026, 12, 16, 12, tzinfo=UTC)
 
 
 def free_port() -> int:
@@ -76,7 +77,7 @@ def request_json(url: str, method: str, payload: dict[str, Any]) -> Any:
 
 
 def seed_tasks(api_base_url: str, database_path: Path, run_dir: Path) -> dict[str, Any]:
-    today = datetime.now(UTC).date()
+    today = SMOKE_NOW.date()
     passage = f"Smoke task calendar action item {run_dir.name}"
     meeting = request_json(
         f"{api_base_url}/api/workspaces/{WORKSPACE_ID}/meetings",
@@ -174,12 +175,13 @@ async def run_browser_flow(
 
     async with async_playwright() as playwright:
         executable = browser_executable or Path(playwright.chromium.executable_path)
-        if not executable.is_file() and browser_executable is None:
-            candidates = sorted(browser_cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True)
-            candidates += sorted(
+        if browser_executable is None:
+            candidates = sorted(
                 browser_cache.glob("chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"),
                 reverse=True,
             )
+            if not executable.is_file():
+                candidates += sorted(browser_cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True)
             if candidates:
                 executable = candidates[0]
         if not executable.is_file():
@@ -188,7 +190,9 @@ async def run_browser_flow(
             )
         print(f"复用现有 Chromium：{executable}")
         browser = await playwright.chromium.launch(
-            executable_path=str(executable), headless=True, args=["--no-sandbox"]
+            executable_path=str(executable),
+            headless=True,
+            args=["--no-sandbox"],
         )
         context = None
         page = None
@@ -213,6 +217,7 @@ async def run_browser_flow(
                 else None,
             )
             page.set_default_timeout(30_000)
+            await page.clock.set_fixed_time(SMOKE_NOW)
             await page.goto(frontend_url, wait_until="domcontentloaded")
             await expect(page.locator(".app-shell")).to_be_visible()
             await page.locator(".gateway-switch select").select_option("fastapi")
@@ -227,7 +232,7 @@ async def run_browser_flow(
             calendar = page.locator(".task-due-calendar")
             await expect(calendar).to_be_visible()
             grid = page.get_by_role("grid", name="任务截止日历", exact=True)
-            today = datetime.now(UTC).date()
+            today = SMOKE_NOW.date()
             dated_entries = [
                 ("overdue", tasks["overdue"], today - timedelta(days=1), "overdue", "已逾期"),
                 ("upcoming", tasks["upcoming"], today + timedelta(days=1), "upcoming", "3天内到期"),

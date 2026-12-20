@@ -1,8 +1,4 @@
-"""Verify the organization repository inventory and its CSV in real Chromium.
-
-Playwright fulfills the GitHub API URL from a deterministic local fixture in
-the run's temporary directory, so the smoke does not make real GitHub calls.
-"""
+"""通过真实 Chromium 验证组织仓库清单与 CSV，仅使用临时目录中的本地 API 数据。"""
 
 from __future__ import annotations
 
@@ -220,6 +216,7 @@ async def save_and_verify_csv(
 async def run_browser_flow(
     frontend_url: str,
     run_dir: Path,
+    screenshot_dir: Path,
     organization: str,
     fixture_path: Path,
     browser_executable: Path | None,
@@ -267,18 +264,18 @@ async def run_browser_flow(
         url = urlsplit(request.url)
         query = parse_qs(url.query)
         if url.scheme != "https" or url.netloc != "api.github.com" or url.path != expected_path:
-            errors.append(f"Unexpected API URL was blocked: {request.url}")
+            errors.append(f"已拦截非预期的 API 地址：{request.url}")
             await route.abort("failed")
             return
         if request.method == "OPTIONS":
             if query != expected_query | {"page": ["1"]}:
-                errors.append(f"Unexpected API preflight was blocked: {request.url}")
+                errors.append(f"已拦截非预期的 API 预检：{request.url}")
                 await route.abort("failed")
                 return
             await route.fulfill(status=204, headers=cors_headers, body="")
             return
         if request.method != "GET":
-            errors.append(f"Unexpected API method was blocked: {request.method} {request.url}")
+            errors.append(f"已拦截非预期的 API 方法：{request.method} {request.url}")
             await route.abort("failed")
             return
         page_numbers = query.pop("page", [])
@@ -346,12 +343,13 @@ async def run_browser_flow(
     ))
     async with async_playwright() as playwright:
         executable = browser_executable or Path(playwright.chromium.executable_path)
-        if not executable.is_file() and browser_executable is None:
-            candidates = sorted(browser_cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True)
-            candidates += sorted(
+        if browser_executable is None:
+            candidates = sorted(
                 browser_cache.glob("chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"),
                 reverse=True,
             )
+            if not executable.is_file():
+                candidates += sorted(browser_cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True)
             if candidates:
                 executable = candidates[0]
         if not executable.is_file():
@@ -423,7 +421,7 @@ async def run_browser_flow(
             if not unique_repositories:
                 raise RuntimeError(f"fixture API 没有为组织 {organization} 返回仓库，无法验证非空导出。")
             await verify_table(table, unique_repositories)
-            loaded_screenshot = run_dir / "repositories-loaded.png"
+            loaded_screenshot = screenshot_dir / "repositories-loaded.png"
             await page.screenshot(path=str(loaded_screenshot), full_page=True)
             if not loaded_screenshot.is_file() or loaded_screenshot.stat().st_size == 0:
                 raise RuntimeError("加载后的截图未生成。")
@@ -433,7 +431,7 @@ async def run_browser_flow(
                 raise RuntimeError("导出全部仓库时重新请求了 fixture API，未复用已加载数据。")
 
             query = unique_repositories[0]["full_name"]
-            await page.get_by_role("textbox", name="搜索仓库", exact=True).fill(query)
+            await page.get_by_role("searchbox", name="搜索仓库", exact=True).fill(query)
             filtered_repositories = [repo for repo in unique_repositories if query.casefold() in " ".join(
                 [repo["name"], repo["full_name"], repo.get("description") or ""]
             ).casefold()]
@@ -447,12 +445,16 @@ async def run_browser_flow(
             )
             if fixture_request_count != request_count_before_export:
                 raise RuntimeError("导出筛选结果时重新请求了 fixture API，未复用已加载数据。")
+            filtered_screenshot = screenshot_dir / "repositories-filtered.png"
+            await page.screenshot(path=str(filtered_screenshot), full_page=True)
+            if not filtered_screenshot.is_file() or filtered_screenshot.stat().st_size == 0:
+                raise RuntimeError("筛选结果的截图未生成。")
 
-            await page.get_by_role("textbox", name="搜索仓库", exact=True).fill("orgflow-smoke-no-match-7f35ca95")
+            await page.get_by_role("searchbox", name="搜索仓库", exact=True).fill("orgflow-smoke-no-match-7f35ca95")
             await expect(table_rows).to_have_count(0)
             await expect(page.get_by_text("没有符合筛选条件的仓库。", exact=True)).to_be_visible()
             await expect(page.get_by_role("button", name="导出 CSV", exact=True)).to_be_disabled()
-            no_match_screenshot = run_dir / "repositories-no-match.png"
+            no_match_screenshot = screenshot_dir / "repositories-no-match.png"
             await page.screenshot(path=str(no_match_screenshot), full_page=True)
             if not no_match_screenshot.is_file() or no_match_screenshot.stat().st_size == 0:
                 raise RuntimeError("无匹配结果的截图未生成。")
@@ -513,6 +515,10 @@ def main() -> int:
         "--browser-executable", type=Path,
         help="复用已安装的 Chromium；默认从 PLAYWRIGHT_BROWSERS_PATH 查找。",
     )
+    parser.add_argument(
+        "--output-dir", type=Path,
+        help="保存验证截图的持久目录；默认依次使用 ORGFLOW_SMOKE_SCREENSHOT_DIR、RUNNER_TEMP 或 TMPDIR 下的 org-repo-inventory-smoke。",
+    )
     args = parser.parse_args()
     if not (ROOT / "node_modules/vite").is_dir():
         print("请先运行 npm ci，再执行组织仓库 CSV smoke。", file=sys.stderr)
@@ -524,6 +530,15 @@ def main() -> int:
         return 1
     tmp_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).resolve()
     tmp_root.mkdir(parents=True, exist_ok=True)
+    if args.output_dir is not None:
+        screenshot_dir = args.output_dir.expanduser()
+    elif os.environ.get("ORGFLOW_SMOKE_SCREENSHOT_DIR"):
+        screenshot_dir = Path(os.environ["ORGFLOW_SMOKE_SCREENSHOT_DIR"]).expanduser()
+    elif os.environ.get("RUNNER_TEMP"):
+        screenshot_dir = Path(os.environ["RUNNER_TEMP"]).expanduser() / "org-repo-inventory-smoke"
+    else:
+        screenshot_dir = tmp_root / "org-repo-inventory-smoke"
+    screenshot_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="org-repo-inventory-", dir=tmp_root) as temporary_dir:
         run_dir = Path(temporary_dir)
         fixture_path, _ = write_repository_fixture(run_dir, organization)
@@ -559,9 +574,10 @@ def main() -> int:
                 processes.append(process)
                 wait_for_server(url, process, run_dir / log_name)
             asyncio.run(run_browser_flow(
-                f"http://127.0.0.1:{web_port}", run_dir, organization, fixture_path,
+                f"http://127.0.0.1:{web_port}", run_dir, screenshot_dir, organization, fixture_path,
                 args.browser_executable,
             ))
+            print(f"持久截图目录：{screenshot_dir}")
             print("组织仓库 CSV Chromium smoke 通过，临时数据库、下载、日志和服务已清理。")
             return 0
         except (OSError, RuntimeError, subprocess.SubprocessError, TimeoutError) as exc:
