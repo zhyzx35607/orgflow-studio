@@ -159,14 +159,31 @@ def verify_markdown(markdown: str, workflow: dict[str, Any]) -> dict[str, int]:
     require("交接" in readable.splitlines()[0], "下载的 Markdown 标题不是交接文档。")
     require(LATEST_NAME not in markdown, "历史工单错误地导出了最新流程标题。")
     require(LATEST_DESCRIPTION not in markdown, "历史交接文档混入了最新流程说明。")
+    unfilled_assignee_nodes = 0
     for node in workflow["nodes"]:
         require(node["id"] in readable, f"文档遗漏原始节点 ID：{node['id']}。")
         require(node["name"] in readable, f"文档遗漏节点名称：{node['id']}。")
+        if not node.get("assigneeIds"):
+            heading = f"### {node['name']}\n"
+            start = readable.find(heading)
+            require(start >= 0, f"文档遗漏负责人为空的节点章节：{node['id']}。")
+            section_end = re.search(r"^###? ", readable[start + len(heading) :], re.MULTILINE)
+            section = readable[start:] if section_end is None else readable[start : start + len(heading) + section_end.start()]
+            require(
+                re.search(r"^\| 负责人（assigneeIds） \| 未填写 \|$", section, re.MULTILINE) is not None,
+                f"文档没有如实标记负责人未填写：{node['id']}。",
+            )
+            unfilled_assignee_nodes += 1
         for branch in node.get("branches", []):
             require(branch["expression"] in readable, "文档没有原样保留分支表达式。")
+    require(unfilled_assignee_nodes > 0, "示例未覆盖负责人未填写节点，不能验证该导出行为。")
     blocks = re.findall(r"^```mermaid\s*\n(.*?)^```\s*$", markdown, re.MULTILINE | re.DOTALL)
     require(len(blocks) == 1, "交接文档必须包含一个 Mermaid 流程图。")
-    return verify_mermaid(blocks[0], workflow)
+    counts = verify_mermaid(blocks[0], workflow)
+    require(counts["branch_edges"] > 0, "示例未覆盖条件分支边，不能验证分支导出。")
+    require(counts["return_edges"] > 0, "示例未覆盖显式退回回路，不能验证回路导出。")
+    counts["unfilled_assignee_nodes"] = unfilled_assignee_nodes
+    return counts
 
 
 def verify_mermaid(diagram: str, workflow: dict[str, Any]) -> dict[str, int]:
@@ -320,6 +337,7 @@ async def run_browser_flow(
             ):
                 await page.locator(".gateway-switch select").select_option("fastapi")
             await page.get_by_role("button", name="多级会签与工单流转", exact=False).click()
+            print("正式入口：已进入“多级会签与工单流转”工作区。")
             card = page.locator(".ticket-card").filter(has_text=ticket["title"])
             await expect(card).to_have_count(1)
             await card.click()
@@ -327,6 +345,7 @@ async def run_browser_flow(
             await expect(topology.locator("h3")).to_contain_text(workflow["name"])
             await expect(topology.locator("h3")).to_contain_text(f"v{workflow['version']}")
             await expect(topology.locator("h3")).not_to_contain_text(LATEST_NAME)
+            print("正式入口：已选中合成历史工单；拓扑匹配提交时版本，未显示新版标题。")
             await page.wait_for_load_state("networkidle")
             async with page.expect_download() as download_info:
                 await topology.get_by_role("button", name="导出交接文档", exact=True).click()
@@ -337,6 +356,7 @@ async def run_browser_flow(
             await download.save_as(str(download_path))
             require(await download.failure() is None, "真实浏览器下载失败。")
             counts = verify_markdown(download_path.read_text(encoding="utf-8"), workflow)
+            print("正式入口：已点击拓扑面板“导出交接文档”，并验证真实 Markdown 下载。")
             await topology.screenshot(path=str(run_dir / "workflow-topology.png"), animations="disabled")
             await page.wait_for_load_state("networkidle")
             await page.wait_for_timeout(300)
@@ -440,8 +460,9 @@ def main() -> int:
                     "historical_ticket_snapshot_preferred": True,
                     "chinese_title_and_original_ids": True,
                     "exact_mermaid_nodes_and_edges": True,
-                    "original_branch_expressions": True,
+                    "original_branch_expressions_and_edges": True,
                     "explicit_default_and_return_edges": True,
+                    "unfilled_assignees_preserved": True,
                     "source_json_bytes_unchanged": True,
                     "api_workflow_unchanged": True,
                     "workspace_snapshot_unchanged": True,
@@ -449,6 +470,13 @@ def main() -> int:
                     "existing_browser_only": True,
                 },
                 "counts": result,
+                "ui_operation": {
+                    "entry": "多级会签与工单流转",
+                    "ticket": "合成交接文档验证工单（历史版本）",
+                    "action": "流程编排拓扑中的“导出交接文档”按钮",
+                    "download": "workflow-handoff.md",
+                    "topology_screenshot": "workflow-topology.png",
+                },
                 "sha256": {
                     "fixture": hashlib.sha256(source_bytes).hexdigest(),
                     "markdown": hashlib.sha256((run_dir / "workflow-handoff.md").read_bytes()).hexdigest(),
@@ -462,6 +490,11 @@ def main() -> int:
             for name in report["artifacts"]:
                 shutil.copyfile(run_dir / name, output_dir / name)
             print("中文标题、节点 ID、全部 Mermaid 节点与边、历史工单快照及导出只读性均通过。")
+            print(
+                "条件分支={branch_edges}，默认边={default_edges}，显式退回边={return_edges}，"
+                "负责人未填写节点={unfilled_assignee_nodes}。".format(**result["graph"])
+            )
+            print("源 JSON 字节、API 流程定义与完整工作空间快照保持不变。")
             print("console.error=0，pageerror=0，HTTP 5xx=0，写请求=0。")
             public_output = str(output_dir.relative_to(ROOT)) if output_dir.is_relative_to(ROOT) else "指定输出目录"
             print(f"白名单验证产物：{public_output}")

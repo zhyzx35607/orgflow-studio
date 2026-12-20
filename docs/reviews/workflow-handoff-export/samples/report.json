@@ -7,8 +7,9 @@
     "historical_ticket_snapshot_preferred": true,
     "chinese_title_and_original_ids": true,
     "exact_mermaid_nodes_and_edges": true,
-    "original_branch_expressions": true,
+    "original_branch_expressions_and_edges": true,
     "explicit_default_and_return_edges": true,
+    "unfilled_assignees_preserved": true,
     "source_json_bytes_unchanged": true,
     "api_workflow_unchanged": true,
     "workspace_snapshot_unchanged": true,
@@ -22,7 +23,8 @@
       "branch_edges": 1,
       "default_edges": 1,
       "return_edges": 6,
-      "total_edges": 12
+      "total_edges": 12,
+      "unfilled_assignee_nodes": 3
     },
     "browser": {
       "console_error": 0,
@@ -30,6 +32,13 @@
       "http_5xx": 0,
       "write_requests": 0
     }
+  },
+  "ui_operation": {
+    "entry": "多级会签与工单流转",
+    "ticket": "合成交接文档验证工单（历史版本）",
+    "action": "流程编排拓扑中的“导出交接文档”按钮",
+    "download": "workflow-handoff.md",
+    "topology_screenshot": "workflow-topology.png"
   },
   "sha256": {
     "fixture": "215f225dc72d4a45b942650f8cafa067ea4e3e40b9cbccdbd83b7bf3cdd06bd0",
