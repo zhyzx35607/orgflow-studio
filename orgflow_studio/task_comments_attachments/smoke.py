@@ -40,7 +40,7 @@ async def run_browser_flow(
     second_file_content: bytes,
 ) -> None:
     try:
-        from playwright.async_api import async_playwright
+        from playwright.async_api import async_playwright, expect
     except ImportError as exc:
         raise RuntimeError("请在当前 Python 环境安装 Playwright，并运行 python -m playwright install chromium。") from exc
 
@@ -193,12 +193,14 @@ async def run_browser_flow(
                 "buffer": first_file_content,
             })
             await discussion.get_by_text(first_file_name, exact=True).wait_for()
+            await expect(upload).to_be_enabled()
             await upload.set_input_files({
                 "name": second_file_name,
                 "mimeType": "application/pdf",
                 "buffer": second_file_content,
             })
             await discussion.get_by_text(second_file_name, exact=True).wait_for()
+            await expect(upload).to_be_enabled()
 
             first_download = discussion.get_by_role("link", name=f"下载{first_file_name}", exact=True)
             async with page.expect_download() as download_info:

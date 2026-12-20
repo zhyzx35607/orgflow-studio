@@ -234,10 +234,13 @@ async def run_browser_flow(
                 ("completed", tasks["completed"], today, "completed", "已完成"),
             ]
 
-            async def verify_events() -> None:
+            async def verify_events(expected_keys: set[str]) -> None:
                 for key, task, due_date, status_class, status_label in dated_entries:
                     event = grid.locator(f'.task-calendar-event[data-task-id="{task["id"]}"]')
-                    await expect(event).to_have_count(1)
+                    expected_count = 1 if key in expected_keys else 0
+                    await expect(event).to_have_count(expected_count)
+                    if key not in expected_keys:
+                        continue
                     await expect(event).to_have_attribute(
                         "aria-label",
                         f"打开任务：{task['title']}，{status_label}，截止日期 {due_date.isoformat()}",
@@ -262,11 +265,28 @@ async def run_browser_flow(
                 )
                 await expect(undated_event).to_have_count(0)
 
-            await verify_events()
+            week_start = today - timedelta(days=today.weekday())
+            week_end = week_start + timedelta(days=6)
+            visible_week_keys = {
+                key
+                for key, _, due_date, _, _ in dated_entries
+                if week_start <= due_date <= week_end
+            }
+            await verify_events(visible_week_keys)
             print("周视图状态、截止日期单元格和无截止日期任务过滤通过。")
 
+            if "upcoming" not in visible_week_keys:
+                await calendar.get_by_role("button", name="下一周", exact=True).click()
+                await verify_events({"upcoming"})
+                next_week_start = week_start + timedelta(days=7)
+                await expect(calendar.locator(".task-due-calendar-title p")).to_have_text(
+                    f"{format_date(next_week_start)} 至 {format_date(next_week_start + timedelta(days=6))}"
+                )
+                print("跨周次日任务在下一周视图中通过验证。")
+                await calendar.get_by_role("button", name="本周", exact=True).click()
+
             await calendar.get_by_role("button", name="月视图", exact=True).click()
-            await verify_events()
+            await verify_events({key for key, *_ in dated_entries})
             await expect(calendar.locator(".task-due-calendar-title p")).to_have_text(
                 f"{today.year}年{today.month}月"
             )
