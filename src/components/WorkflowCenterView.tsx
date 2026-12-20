@@ -6,6 +6,7 @@ import {
   Clock,
   CornerUpLeft,
   Copy,
+  Download,
   GitBranch,
   RotateCcw,
   Share2,
@@ -19,6 +20,7 @@ import {
 } from '../types/domain';
 import { resolveReachableNode } from '../engine/workflowEngine';
 import { cloneWorkflowAsDraft } from '../utils/workflowCopy';
+import { exportWorkflowHandoffMarkdown, workflowHandoffFilename } from '../utils/workflowHandoff';
 
 interface WorkflowCenterViewProps {
   workflows: WorkflowDefinition[];
@@ -220,6 +222,23 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
     await onSaveWorkflow(updated);
   };
 
+  const downloadWorkflowHandoff = () => {
+    if (!displayWorkflow) return;
+    const markdown = exportWorkflowHandoffMarkdown(displayWorkflow, members);
+    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+    const downloadUrl = URL.createObjectURL(blob);
+    const downloadLink = document.createElement('a');
+    downloadLink.href = downloadUrl;
+    downloadLink.download = workflowHandoffFilename(displayWorkflow);
+    try {
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+    } finally {
+      downloadLink.remove();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+    }
+  };
+
   return (
     <div className="workflow-layout">
       <SimulationReplay />
@@ -236,6 +255,13 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
               </h3>
               <span className="muted">{displayWorkflow.description}</span>
             </div>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={downloadWorkflowHandoff}
+            >
+              <Download size={14} /> 导出交接文档
+            </button>
             <button
               type="button"
               className="btn btn-outline"
@@ -256,6 +282,8 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
               </button>
             )}
           </div>
+
+          <p className="muted">普通 Markdown 可查看步骤，支持 Mermaid 的阅读器可查看流程图；文档只包含现有信息。</p>
 
           <div className="dag-nodes-track">
             {displayWorkflow.nodes.map((node, i) => {

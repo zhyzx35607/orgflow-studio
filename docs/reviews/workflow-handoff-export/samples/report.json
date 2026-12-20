@@ -1,0 +1,43 @@
+{
+  "result": "PASS",
+  "fixture": "仓库内合成采购流程示例；仅在临时数据库运行",
+  "assertions": {
+    "real_api_fixture_roundtrip": true,
+    "real_ui_download": true,
+    "historical_ticket_snapshot_preferred": true,
+    "chinese_title_and_original_ids": true,
+    "exact_mermaid_nodes_and_edges": true,
+    "original_branch_expressions": true,
+    "explicit_default_and_return_edges": true,
+    "source_json_bytes_unchanged": true,
+    "api_workflow_unchanged": true,
+    "workspace_snapshot_unchanged": true,
+    "no_write_requests": true,
+    "existing_browser_only": true
+  },
+  "counts": {
+    "graph": {
+      "nodes": 6,
+      "forward_edges": 4,
+      "branch_edges": 1,
+      "default_edges": 1,
+      "return_edges": 6,
+      "total_edges": 12
+    },
+    "browser": {
+      "console_error": 0,
+      "pageerror": 0,
+      "http_5xx": 0,
+      "write_requests": 0
+    }
+  },
+  "sha256": {
+    "fixture": "215f225dc72d4a45b942650f8cafa067ea4e3e40b9cbccdbd83b7bf3cdd06bd0",
+    "markdown": "b81e024332682aea3e94bfb275984ed14d31410c0f28b6de47eee418c915b6e9"
+  },
+  "artifacts": [
+    "workflow-handoff.md",
+    "workflow-topology.png",
+    "report.json"
+  ]
+}

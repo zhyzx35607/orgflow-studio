@@ -1,0 +1,65 @@
+{
+  "id": "wf_handoff_example",
+  "workspaceId": "ws_nebula",
+  "formSchemaId": "schema_capex_procure",
+  "name": "采购流程交接示例",
+  "description": "主管初审与联合会签后按含税总金额路由；审批可退回申请人补充后重提。",
+  "version": 1,
+  "nodes": [
+    {
+      "id": "handoff_start",
+      "name": "申请人发起",
+      "kind": "start",
+      "nextNodeId": "handoff_review"
+    },
+    {
+      "id": "handoff_review",
+      "name": "部门主管初审",
+      "kind": "serial_approval",
+      "assigneeIds": ["mem_zhou"],
+      "slaHours": 24,
+      "nextNodeId": "handoff_countersign",
+      "allowReturnToNodeIds": ["handoff_start"]
+    },
+    {
+      "id": "handoff_countersign",
+      "name": "架构与供应链联合会签",
+      "kind": "parallel_countersign",
+      "assigneeIds": ["mem_lin", "mem_chen"],
+      "countersignPolicy": "unanimous",
+      "passRatio": 1,
+      "slaHours": 48,
+      "nextNodeId": "handoff_gateway",
+      "allowReturnToNodeIds": ["handoff_start", "handoff_review"]
+    },
+    {
+      "id": "handoff_gateway",
+      "name": "采购金额条件路由",
+      "kind": "condition_gateway",
+      "branches": [
+        {
+          "id": "handoff_high_value",
+          "label": "含税总金额不少于 50,000 元",
+          "expression": "grandTotal >= 50000",
+          "targetNodeId": "handoff_finance",
+          "priority": 1
+        }
+      ],
+      "defaultNextNodeId": "handoff_end"
+    },
+    {
+      "id": "handoff_finance",
+      "name": "财务终审",
+      "kind": "serial_approval",
+      "assigneeIds": ["mem_su"],
+      "slaHours": 24,
+      "nextNodeId": "handoff_end",
+      "allowReturnToNodeIds": ["handoff_start", "handoff_review", "handoff_countersign"]
+    },
+    {
+      "id": "handoff_end",
+      "name": "采购立项归档",
+      "kind": "end"
+    }
+  ]
+}
