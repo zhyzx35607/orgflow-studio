@@ -404,6 +404,11 @@ def main() -> int:
         type=Path,
         help="保存正式页面截图；默认保存到 TMPDIR/workflow-handoff-report.png",
     )
+    parser.add_argument(
+        "--report-output",
+        type=Path,
+        help="在下载校验和源数据不变检查均通过后，原样保留 Markdown 文件",
+    )
     args = parser.parse_args()
     if not (ROOT / "node_modules/vite").is_dir():
         print("请先运行 npm ci，再执行交接报告 smoke。", file=sys.stderr)
@@ -522,6 +527,11 @@ def main() -> int:
             for key, label in (("tickets", "工单"), ("workflows", "工作流")):
                 if after_snapshot.get(key) != before_snapshot.get(key):
                     raise RuntimeError(f"导出前后工作空间{label}记录发生变化。")
+            if args.report_output:
+                report_output = args.report_output.expanduser().resolve()
+                report_output.parent.mkdir(parents=True, exist_ok=True)
+                report_output.write_bytes(download_path.read_bytes())
+                print(f"已原样保留核验通过的 Markdown：{report_output}")
             print(
                 f"已通过正式 UI 下载并独立核验 {suggested_filename}："
                 f"流程名称、运行标识、状态、{len(source_ticket['auditLogs'])} 条审计顺序/动作/意见均匹配。"

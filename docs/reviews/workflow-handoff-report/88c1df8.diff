@@ -1,0 +1,1050 @@
+commit 88c1df88bbe63b7519da183f0b51594257f5636f
+Author:     zhyzx35607 <zhyzx35607@users.noreply.github.com>
+AuthorDate: Sun Dec 20 10:33:48 2026 +0000
+Commit:     zhyzx35607 <zhyzx35607@users.noreply.github.com>
+CommitDate: Sun Dec 20 10:33:48 2026 +0000
+
+    feat(continuous_business_upgrades): 把流程运行结果导出为可交接的步骤记录
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 0f411d4..6cef5d4 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -35,7 +35,7 @@ jobs:
+           pip install -r backend/requirements.txt
+           pip install ruff
+       - run: ruff check backend --ignore B008,B023,TRY004,F841
+-      - run: ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_timezone_invitation_export.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py scripts/smoke_task_calendar.py scripts/smoke_workflow_copy.py
++      - run: ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_timezone_invitation_export.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py scripts/smoke_task_calendar.py scripts/smoke_workflow_copy.py scripts/smoke_workflow_handoff_report.py
+       - name: Run pytest
+         run: pytest backend/tests -v
+       - name: Run Meeting Actions persistence and export tests
+@@ -118,6 +118,8 @@ jobs:
+         run: python -m playwright install --with-deps chromium
+       - name: Exercise workflow copy in Chromium
+         run: python scripts/smoke_workflow_copy.py
++      - name: Exercise workflow handoff report in Chromium
++        run: python scripts/smoke_workflow_handoff_report.py
+       - name: Exercise task calendar in Chromium
+         env:
+           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tmp/playwright-browsers
+diff --git a/README.md b/README.md
+index 6e059db..5d7236e 100644
+--- a/README.md
++++ b/README.md
+@@ -37,6 +37,41 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接
+ 2. 副本会作为独立草稿在 DAG 流程设计器中打开，可继续编辑；未保存的修改不会改动原工作流。
+ 3. 完成编辑后点击「保存为新流程」，即可将副本作为独立工作流保存到当前组织空间。
+ 
++## 导出工单交接记录
++
++### 从启动到导出
++
++需要 Python 3、Node.js、npm 和 Chromium。首次使用时，在仓库根目录安装依赖；虚拟环境和临时数据库放在 `TMPDIR` 中：
++
++```bash
++export TMPDIR="${TMPDIR:-$PWD/.tmp}"
++mkdir -p "$TMPDIR"
++python3 -m venv "$TMPDIR/venv"
++. "$TMPDIR/venv/bin/activate"
++python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
++npm ci
++```
++
++如当前环境尚未安装 Playwright Chromium，请运行一次 `python -m playwright install chromium`。然后在两个终端分别启动后端和前端：
++
++```bash
++ORGFLOW_DB_PATH="$TMPDIR/workflow-handoff.sqlite3" uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
++```
++
++```bash
++npm run dev -- --host 127.0.0.1 --port 5173
++```
++
++打开 `http://127.0.0.1:5173`，将右上角运行模式切换为在线后端，进入「多级会签与工单流转」，选择示例工单「边缘推理集群 GPU 扩容采购」，再点击「导出交接记录」。浏览器会下载以工单编号命名的 Markdown（`.md`）文件。
++
++报告根据该工单当前状态和实际已记录的审计事件生成，列出流程名称、工单编号与状态；审批流转中的工单还会列出当前节点和待办负责人。审计事件按记录顺序列出时间、操作人、节点、动作和已有意见。报告不是完整的工作流或逐节点状态快照，不会根据流程定义推断节点是否执行，也不会导出完整表单字段值。
++
++可用真实后端、前端和浏览器运行端到端验证；该脚本会独立读取下载文件，并与后端返回的运行记录比对：
++
++```bash
++python scripts/smoke_workflow_handoff_report.py
++```
++
+ ## 快速运行
+ 
+ ### 一键启动完整应用
+diff --git a/scripts/smoke_workflow_handoff_report.py b/scripts/smoke_workflow_handoff_report.py
+new file mode 100644
+index 0000000..e31aa5b
+--- /dev/null
++++ b/scripts/smoke_workflow_handoff_report.py
+@@ -0,0 +1,549 @@
++"""通过真实 FastAPI、Vite 和 Chromium 验证工单 Markdown 交接报告导出。"""
++
++from __future__ import annotations
++
++import argparse
++import asyncio
++import json
++import os
++import re
++import signal
++import socket
++import subprocess
++import sys
++import tempfile
++import time
++from pathlib import Path
++from typing import Any
++from urllib.error import HTTPError, URLError
++from urllib.request import Request, urlopen
++
++ROOT = Path(__file__).resolve().parents[1]
++WORKSPACE_ID = "ws_nebula"
++WORKFLOW_ID = "wf_capex_approval"
++WORKFLOW_NAME = "研发采购多级会签与大额财务路由流"
++TICKET_ID = "tkt_seed_gpu_cluster"
++TICKET_TITLE = "边缘推理集群 GPU 扩容采购"
++SNAPSHOT_PATH = f"/api/workspaces/{WORKSPACE_ID}/snapshot"
++
++STATUS_LABELS = {
++    "draft": "草稿",
++    "in_review": "审批流转中",
++    "returned": "已退回待修改",
++    "approved": "已批准归档",
++    "rejected": "已驳回终止",
++    "withdrawn": "已撤销",
++}
++ACTION_LABELS = {
++    "submit": "提交",
++    "approve": "通过",
++    "reject": "驳回",
++    "return_to_node": "退回节点",
++    "delegate": "转交",
++    "resubmit": "重新提交",
++    "withdraw": "撤销",
++    "add_approver": "加签",
++    "cc": "抄送",
++    "auto_skip": "自动跳过",
++}
++ACTION_RESULTS = {
++    "submit": "已提交",
++    "approve": "已提交通过意见",
++    "reject": "已驳回",
++    "return_to_node": "已退回",
++    "delegate": "已转交",
++    "resubmit": "已重新提交",
++    "withdraw": "已撤销",
++    "add_approver": "已加签",
++    "cc": "已抄送",
++    "auto_skip": "已自动跳过",
++}
++EVENT_HEADER = re.compile(
++    r"^(\d+)\. \*\*(.+?)\*\*｜节点「(.*?)」｜步骤状态：(.*?)｜操作人：(.*?)｜动作：(.*?)$"
++)
++
++
++def free_port() -> int:
++    with socket.socket() as listener:
++        listener.bind(("127.0.0.1", 0))
++        return int(listener.getsockname()[1])
++
++
++def wait_for_server(url: str, process: subprocess.Popen[bytes], log_path: Path) -> None:
++    deadline = time.monotonic() + 60
++    while time.monotonic() < deadline:
++        if process.poll() is not None:
++            break
++        try:
++            with urlopen(url, timeout=1):
++                return
++        except (OSError, URLError):
++            time.sleep(0.2)
++    raise RuntimeError(f"服务启动失败：{url}\n{log_path.read_text(errors='replace')}")
++
++
++def stop(process: subprocess.Popen[bytes]) -> None:
++    try:
++        os.killpg(process.pid, signal.SIGTERM)
++    except ProcessLookupError:
++        pass
++    try:
++        process.wait(timeout=10)
++    except subprocess.TimeoutExpired:
++        try:
++            os.killpg(process.pid, signal.SIGKILL)
++        except ProcessLookupError:
++            pass
++        process.wait(timeout=5)
++
++
++def request_json(url: str) -> dict[str, Any]:
++    request = Request(url, method="GET")
++    try:
++        with urlopen(request, timeout=15) as response:
++            payload = json.loads(response.read())
++    except HTTPError as exc:
++        detail = exc.read().decode("utf-8", errors="replace")
++        raise RuntimeError(f"GET {url} 失败：HTTP {exc.code}，{detail}") from exc
++    if not isinstance(payload, dict):
++        raise TypeError(f"GET {url} 未返回 JSON 对象。")
++    return payload
++
++
++def require_one(records: Any, record_id: str, label: str) -> dict[str, Any]:
++    if not isinstance(records, list):
++        raise TypeError(f"工作空间快照缺少{label}列表。")
++    matches = [record for record in records if record.get("id") == record_id]
++    if len(matches) != 1:
++        raise RuntimeError(f"{label}中应恰有一个 {record_id}，实际为 {len(matches)}。")
++    return matches[0]
++
++
++def member_name(member_id: str, ticket: dict[str, Any], members: list[dict[str, Any]]) -> str:
++    member = next(
++        (
++            candidate
++            for candidate in members
++            if candidate.get("id") == member_id
++            and candidate.get("workspaceId") == ticket.get("workspaceId")
++        ),
++        None,
++    )
++    return member.get("name") or f"成员编号 {member_id}" if member else f"成员编号 {member_id}"
++
++
++def report_workflow_name(ticket: dict[str, Any], workflow: dict[str, Any]) -> str:
++    snapshot = ticket.get("workflowSnapshot")
++    if isinstance(snapshot, dict) and snapshot.get("name"):
++        return snapshot["name"]
++    if (
++        workflow.get("id") == ticket.get("workflowId")
++        and workflow.get("workspaceId") == ticket.get("workspaceId")
++        and workflow.get("name")
++    ):
++        return workflow["name"]
++    return ticket.get("workflowId") or "未提供"
++
++
++def verify_report(
++    report_path: Path,
++    suggested_filename: str,
++    ticket: dict[str, Any],
++    workflow: dict[str, Any],
++    members: list[dict[str, Any]],
++) -> None:
++    expected_filename = f"workflow-handoff-{TICKET_ID}.md"
++    if suggested_filename != expected_filename or report_path.suffix != ".md":
++        raise RuntimeError(
++            f"下载文件名不符：建议文件名 {suggested_filename!r}，落盘路径 {report_path.name!r}。"
++        )
++    try:
++        text = report_path.read_text(encoding="utf-8")
++    except UnicodeDecodeError as exc:
++        raise RuntimeError("下载的 Markdown 不是有效 UTF-8。") from exc
++
++    if not text.startswith("# 审批运行交接报告\n"):
++        raise RuntimeError("下载内容缺少交接报告 Markdown 标题。")
++    expected_status = STATUS_LABELS.get(ticket.get("status"))
++    if expected_status is None:
++        raise RuntimeError(f"快照中存在未知工单状态：{ticket.get('status')!r}。")
++    expected_fields = (
++        f"- **流程名称：** {report_workflow_name(ticket, workflow)}",
++        f"- **工单/运行标识：** {ticket['id']}",
++        f"- **工单状态：** {expected_status}",
++    )
++    for field in expected_fields:
++        if field not in text:
++            raise RuntimeError(f"Markdown 未按源快照呈现字段：{field}")
++
++    lines = text.splitlines()
++    workflow_snapshot = ticket.get("workflowSnapshot")
++    ticket_workflow = workflow_snapshot if isinstance(workflow_snapshot, dict) else workflow
++    if ticket.get("status") == "in_review":
++        current_node_id = ticket.get("currentNodeId")
++        nodes = ticket_workflow.get("nodes", [])
++        current_node = next(
++            (node for node in nodes if node.get("id") == current_node_id), None
++        )
++        node_name = (current_node or {}).get("name") or current_node_id or "未提供"
++        assignees = ticket.get("currentAssignees", [])
++        assignee_names = "、".join(member_name(item, ticket, members) for item in assignees)
++        if not assignee_names:
++            assignee_names = "未分配"
++        if f"- **节点：** {node_name}" not in lines:
++            raise RuntimeError(f"Markdown 未按源快照呈现当前待处理节点：{node_name}。")
++        if f"- **负责人：** {assignee_names}" not in lines:
++            raise RuntimeError(f"Markdown 未按源快照呈现实际待办负责人：{assignee_names}。")
++
++    audit_logs = ticket.get("auditLogs")
++    if not isinstance(audit_logs, list) or not audit_logs:
++        raise RuntimeError("示例工单没有审计记录，无法验证交接报告的事件顺序。")
++    if not any(event.get("comment") for event in audit_logs):
++        raise RuntimeError("示例工单没有实际意见，无法验证报告的意见内容。")
++
++    section_title = f"## 实际步骤与结果（按记录顺序，共 {len(audit_logs)} 条记录）"
++    if section_title not in lines:
++        raise RuntimeError(f"Markdown 未按源快照呈现审计记录数量：{len(audit_logs)}。")
++    header_indexes = [index for index, line in enumerate(lines) if EVENT_HEADER.match(line)]
++    if len(header_indexes) != len(audit_logs):
++        raise RuntimeError(
++            f"Markdown 中审计事件数量不符：源快照 {len(audit_logs)} 条，报告 {len(header_indexes)} 条。"
++        )
++
++    parsed_events: list[dict[str, str]] = []
++    for position, line_index in enumerate(header_indexes):
++        match = EVENT_HEADER.match(lines[line_index])
++        if match is None:
++            raise RuntimeError("无法解析 Markdown 审计事件标题。")
++        event_lines = lines[line_index + 1 : header_indexes[position + 1] if position + 1 < len(header_indexes) else len(lines)]
++        while event_lines and not event_lines[-1].strip():
++            event_lines.pop()
++        comment = ""
++        if "   - 意见：" in event_lines:
++            comment_index = event_lines.index("   - 意见：")
++            comment_lines = event_lines[comment_index + 1 :]
++            if any(not value.startswith("     ") for value in comment_lines):
++                raise RuntimeError(f"第 {position + 1} 条审计意见的 Markdown 缩进格式异常。")
++            comment = "\n".join(value[5:] for value in comment_lines)
++        elif any(value.strip() for value in event_lines):
++            raise RuntimeError(f"第 {position + 1} 条审计事件包含无法解析的 Markdown 内容。")
++        parsed_events.append(
++            {
++                "index": match.group(1),
++                "timestamp": match.group(2),
++                "node": match.group(3),
++                "result": match.group(4),
++                "actor": match.group(5),
++                "action": match.group(6),
++                "comment": comment,
++            }
++        )
++
++    for position, (parsed, event) in enumerate(zip(parsed_events, audit_logs), start=1):
++        action = event.get("action", "")
++        expected = {
++            "index": str(position),
++            "node": event.get("nodeName") or event.get("nodeId") or "未记录节点",
++            "result": ACTION_RESULTS.get(action, ""),
++            "actor": event.get("actorName") or member_name(event.get("actorId", ""), ticket, members),
++            "action": ACTION_LABELS.get(action, action),
++            "comment": event.get("comment", ""),
++        }
++        for key, expected_value in expected.items():
++            if parsed[key] != expected_value:
++                raise RuntimeError(
++                    f"第 {position} 条审计记录的 {key} 与源快照不符："
++                    f"报告 {parsed[key]!r}，源快照 {expected_value!r}。"
++                )
++        if not parsed["timestamp"]:
++            raise RuntimeError(f"第 {position} 条审计记录缺少时间。")
++
++
++async def run_browser_flow(
++    frontend_url: str,
++    browser_executable: Path | None,
++    download_path: Path,
++    screenshot_path: Path,
++) -> str:
++    try:
++        from playwright.async_api import Error as PlaywrightError
++        from playwright.async_api import async_playwright, expect
++    except ImportError as exc:
++        raise RuntimeError("请在 Python 环境安装 Playwright Python 包；本脚本不会下载浏览器。") from exc
++
++    browser_cache = Path(
++        os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache/ms-playwright"))
++    ).expanduser()
++    console_errors: list[str] = []
++    page_errors: list[str] = []
++    http_errors: list[str] = []
++    expect.set_options(timeout=30_000)
++    screenshot_path.parent.mkdir(parents=True, exist_ok=True)
++
++    async with async_playwright() as playwright:
++        executable = browser_executable or Path(playwright.chromium.executable_path)
++        if not executable.is_file() and browser_executable is None:
++            candidates = sorted(browser_cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True)
++            candidates += sorted(
++                browser_cache.glob(
++                    "chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"
++                ),
++                reverse=True,
++            )
++            if candidates:
++                executable = candidates[0]
++        if not executable.is_file():
++            raise RuntimeError(
++                f"找不到已安装的 Chromium；请复用 {browser_cache}，或通过 --browser-executable 指定现有浏览器。"
++            )
++
++        browser = await playwright.chromium.launch(
++            executable_path=str(executable), headless=True, args=["--no-sandbox"]
++        )
++        context = None
++        page = None
++        suggested_filename = ""
++        try:
++            context = await browser.new_context(
++                accept_downloads=True,
++                timezone_id="UTC",
++                viewport={"width": 1440, "height": 1100},
++            )
++            context.on(
++                "response",
++                lambda response: http_errors.append(f"HTTP {response.status}: {response.url}")
++                if response.status >= 500
++                else None,
++            )
++            page = await context.new_page()
++            page.on("pageerror", lambda error: page_errors.append(str(error)))
++            page.on(
++                "console",
++                lambda message: console_errors.append(
++                    f"{message.text} ({message.location.get('url', '')})"
++                )
++                if message.type == "error"
++                else None,
++            )
++            page.set_default_timeout(30_000)
++            await page.goto(frontend_url, wait_until="domcontentloaded", timeout=90_000)
++            await expect(page.locator(".app-shell")).to_be_visible()
++            async with page.expect_response(
++                lambda response: response.url.endswith(SNAPSHOT_PATH)
++                and response.request.method == "GET"
++                and response.status == 200
++            ):
++                await page.locator(".gateway-switch select").select_option("fastapi")
++
++            workspace_select = page.locator("label.ctx-select").filter(has_text="空间:").locator("select")
++            if await workspace_select.input_value() != WORKSPACE_ID:
++                async with page.expect_response(
++                    lambda response: response.url.endswith(SNAPSHOT_PATH)
++                    and response.request.method == "GET"
++                    and response.status == 200
++                ):
++                    await workspace_select.select_option(WORKSPACE_ID)
++
++            await page.get_by_role("button", name="多级会签与工单流转", exact=False).click()
++            ticket_card = page.locator(".ticket-card").filter(has_text=TICKET_TITLE)
++            await expect(ticket_card).to_have_count(1)
++            await ticket_card.click()
++            await expect(page.locator(".workflow-layout")).to_contain_text(TICKET_ID)
++            export_button = page.get_by_role("button", name="导出交接记录", exact=True)
++            await expect(export_button).to_be_visible()
++            async with page.expect_download() as download_info:
++                await export_button.click()
++            download = await download_info.value
++            suggested_filename = download.suggested_filename
++            await download.save_as(str(download_path))
++            await page.screenshot(path=str(screenshot_path), full_page=True)
++
++            errors = console_errors + page_errors + http_errors
++            if errors:
++                raise RuntimeError("浏览器出现错误：\n" + "\n".join(errors))
++        except Exception as exc:
++            diagnostics = [str(exc)]
++            if page is not None:
++                diagnostics.append(f"页面 URL：{page.url}")
++                try:
++                    diagnostics.append(
++                        f"页面内容：{(await page.locator('body').inner_text(timeout=5_000))[:6_000]}"
++                    )
++                except PlaywrightError as diagnostic_error:
++                    diagnostics.append(f"无法读取页面内容：{diagnostic_error}")
++                try:
++                    await page.screenshot(path=str(screenshot_path), full_page=True)
++                except PlaywrightError as screenshot_error:
++                    diagnostics.append(f"无法保存页面截图：{screenshot_error}")
++            diagnostics.append(
++                f"console.error={len(console_errors)}，pageerror={len(page_errors)}，HTTP 5xx={len(http_errors)}"
++            )
++            diagnostics.extend(console_errors + page_errors + http_errors)
++            raise RuntimeError("\n".join(diagnostics)) from exc
++        finally:
++            try:
++                if context is not None:
++                    await context.close()
++            finally:
++                await browser.close()
++
++    print(f"复用现有 Chromium：{executable}")
++    print("console.error=0，pageerror=0，HTTP 5xx=0。")
++    return suggested_filename
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser(
++        description="启动真实应用并验证审批运行交接 Markdown 下载；复用现有浏览器，不安装浏览器。"
++    )
++    parser.add_argument(
++        "--browser-executable", type=Path, help="复用现有 Chromium；默认自动查找 Playwright 缓存"
++    )
++    parser.add_argument(
++        "--screenshot",
++        type=Path,
++        help="保存正式页面截图；默认保存到 TMPDIR/workflow-handoff-report.png",
++    )
++    args = parser.parse_args()
++    if not (ROOT / "node_modules/vite").is_dir():
++        print("请先运行 npm ci，再执行交接报告 smoke。", file=sys.stderr)
++        return 1
++
++    tmp_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).resolve()
++    tmp_root.mkdir(parents=True, exist_ok=True)
++    screenshot_path = (
++        args.screenshot.expanduser().resolve()
++        if args.screenshot
++        else tmp_root / "workflow-handoff-report.png"
++    )
++    with tempfile.TemporaryDirectory(prefix="workflow-handoff-", dir=tmp_root) as temporary_dir:
++        run_dir = Path(temporary_dir)
++        processes: list[subprocess.Popen[bytes]] = []
++        try:
++            api_port = free_port()
++            web_port = free_port()
++            while web_port == api_port:
++                web_port = free_port()
++            env = {
++                **os.environ,
++                "TMPDIR": str(run_dir),
++                "PYTHONDONTWRITEBYTECODE": "1",
++                "NODE_COMPILE_CACHE": str(run_dir / "node-cache"),
++            }
++            env["PYTHONPATH"] = os.pathsep.join(
++                filter(None, [str(ROOT), env.get("PYTHONPATH")])
++            )
++            env["ORGFLOW_DB_PATH"] = str(run_dir / "orgflow.sqlite3")
++            env["ORGFLOW_API_TARGET"] = f"http://127.0.0.1:{api_port}"
++            commands = [
++                (
++                    [
++                        sys.executable,
++                        "-m",
++                        "uvicorn",
++                        "app.main:app",
++                        "--host",
++                        "127.0.0.1",
++                        "--port",
++                        str(api_port),
++                    ],
++                    ROOT / "backend",
++                    f"http://127.0.0.1:{api_port}/api/health",
++                    "backend.log",
++                ),
++                (
++                    [
++                        "npm",
++                        "run",
++                        "dev",
++                        "--",
++                        "--host",
++                        "127.0.0.1",
++                        "--port",
++                        str(web_port),
++                        "--strictPort",
++                    ],
++                    ROOT,
++                    f"http://127.0.0.1:{web_port}",
++                    "vite.log",
++                ),
++            ]
++            for command, cwd, url, log_name in commands:
++                log_path = run_dir / log_name
++                with log_path.open("wb") as log_handle:
++                    process = subprocess.Popen(
++                        command,
++                        cwd=cwd,
++                        env=env,
++                        stdout=log_handle,
++                        stderr=subprocess.STDOUT,
++                        start_new_session=True,
++                    )
++                processes.append(process)
++                wait_for_server(url, process, log_path)
++
++            api_base_url = f"http://127.0.0.1:{api_port}"
++            before_snapshot = request_json(f"{api_base_url}{SNAPSHOT_PATH}")
++            source_workflow = require_one(before_snapshot.get("workflows"), WORKFLOW_ID, "工作流")
++            if source_workflow.get("name") != WORKFLOW_NAME:
++                raise RuntimeError(f"示例流程名称不符：{source_workflow.get('name')!r}。")
++            source_ticket = require_one(before_snapshot.get("tickets"), TICKET_ID, "工单")
++            if source_ticket.get("workflowId") != WORKFLOW_ID:
++                raise RuntimeError(f"示例工单未关联预期流程 {WORKFLOW_ID}。")
++            if source_ticket.get("title") != TICKET_TITLE:
++                raise RuntimeError(f"示例工单标题不符：{source_ticket.get('title')!r}。")
++            if source_ticket.get("status") != "in_review":
++                raise RuntimeError(f"示例工单状态应为 in_review，实际为 {source_ticket.get('status')!r}。")
++            members = before_snapshot.get("members")
++            if not isinstance(members, list):
++                raise TypeError("工作空间快照缺少成员列表。")
++
++            download_path = run_dir / "workflow-handoff-report.md"
++            suggested_filename = asyncio.run(
++                run_browser_flow(
++                    f"http://127.0.0.1:{web_port}",
++                    args.browser_executable,
++                    download_path,
++                    screenshot_path,
++                )
++            )
++            verify_report(
++                download_path,
++                suggested_filename,
++                source_ticket,
++                source_workflow,
++                members,
++            )
++
++            after_snapshot = request_json(f"{api_base_url}{SNAPSHOT_PATH}")
++            after_ticket = require_one(after_snapshot.get("tickets"), TICKET_ID, "工单")
++            if after_ticket != source_ticket:
++                raise RuntimeError("导出前后示例工单源记录发生变化。")
++            for key, label in (("tickets", "工单"), ("workflows", "工作流")):
++                if after_snapshot.get(key) != before_snapshot.get(key):
++                    raise RuntimeError(f"导出前后工作空间{label}记录发生变化。")
++            print(
++                f"已通过正式 UI 下载并独立核验 {suggested_filename}："
++                f"流程名称、运行标识、状态、{len(source_ticket['auditLogs'])} 条审计顺序/动作/意见均匹配。"
++            )
++            print("导出前后 FastAPI 工单与工作流记录完全一致。")
++            print(f"页面截图：{screenshot_path}")
++        except (OSError, RuntimeError, TypeError, ValueError) as exc:
++            print(f"工作流交接报告 smoke 失败：{exc}", file=sys.stderr)
++            for log_name in ("backend.log", "vite.log"):
++                log_path = run_dir / log_name
++                if log_path.is_file():
++                    print(
++                        f"{log_name}：\n{log_path.read_text(errors='replace')[-6_000:]}",
++                        file=sys.stderr,
++                    )
++            return 1
++        finally:
++            for process in reversed(processes):
++                stop(process)
++    print("工作流交接报告 smoke 通过；浏览器、临时数据库、日志和服务已清理。")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/src/components/WorkflowCenterView.tsx b/src/components/WorkflowCenterView.tsx
+index feb00e9..1712d3e 100644
+--- a/src/components/WorkflowCenterView.tsx
++++ b/src/components/WorkflowCenterView.tsx
+@@ -6,6 +6,7 @@ import {
+   Clock,
+   CornerUpLeft,
+   Copy,
++  Download,
+   GitBranch,
+   RotateCcw,
+   Share2,
+@@ -19,6 +20,7 @@ import {
+ } from '../types/domain';
+ import { resolveReachableNode } from '../engine/workflowEngine';
+ import { cloneWorkflowAsDraft } from '../utils/workflowCopy';
++import { downloadWorkflowHandoffReport } from '../utils/workflowHandoffReport';
+ 
+ interface WorkflowCenterViewProps {
+   workflows: WorkflowDefinition[];
+@@ -378,6 +380,16 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
+                 <span className={`status-pill ${activeTicket.status}`}>
+                   {STATUS_LABELS[activeTicket.status]}
+                 </span>
++                <button
++                  type="button"
++                  className="btn btn-outline"
++                  onClick={() => {
++                    if (!activeTicket) return;
++                    downloadWorkflowHandoffReport(activeTicket, ticketWorkflow, members);
++                  }}
++                >
++                  <Download size={14} /> 导出交接记录
++                </button>
+               </div>
+ 
+               <div className="kv-summary">
+diff --git a/src/utils/workflowHandoffReport.test.ts b/src/utils/workflowHandoffReport.test.ts
+new file mode 100644
+index 0000000..683d348
+--- /dev/null
++++ b/src/utils/workflowHandoffReport.test.ts
+@@ -0,0 +1,197 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { WorkflowDefinition, WorkflowTicket, WorkspaceMember } from '../types/domain';
++import {
++  downloadWorkflowHandoffReport,
++  formatWorkflowHandoffReport,
++} from './workflowHandoffReport';
++
++const workflow: WorkflowDefinition = {
++  id: 'workflow-1',
++  workspaceId: 'workspace-1',
++  formSchemaId: 'schema-1',
++  name: '备用流程名称',
++  description: '',
++  version: 1,
++  nodes: [{ id: 'review', name: '部门审批', kind: 'serial_approval', assigneeIds: ['member-1'] }],
++};
++
++const members: WorkspaceMember[] = [
++  {
++    id: 'member-1',
++    workspaceId: 'workspace-1',
++    departmentId: 'department-1',
++    name: '李明',
++    title: '审批人',
++    email: 'li@example.test',
++    roleIds: [],
++  },
++];
++
++function makeTicket(changes: Partial<WorkflowTicket> = {}): WorkflowTicket {
++  return {
++    id: 'ticket-123',
++    workspaceId: 'workspace-1',
++    formSchemaId: 'schema-1',
++    formVersion: 1,
++    workflowId: 'workflow-1',
++    title: '采购申请',
++    applicantId: 'applicant-1',
++    applicantName: '申请人',
++    status: 'in_review',
++    currentNodeId: 'review',
++    currentAssignees: ['member-1'],
++    nodeVotes: {},
++    values: { credential: 'must-not-export' },
++    nodeEnteredAt: '2026-12-20T08:00:00.000Z',
++    isOverdue: false,
++    createdAt: '2026-12-20T08:00:00.000Z',
++    updatedAt: '2026-12-20T08:00:00.000Z',
++    auditLogs: [
++      {
++        id: 'audit-2',
++        ticketId: 'ticket-123',
++        workspaceId: 'workspace-1',
++        nodeId: 'review',
++        nodeName: '部门审批',
++        actorId: 'member-1',
++        actorName: '李明',
++        action: 'approve',
++        comment: '第二条事件',
++        targetNodeId: 'next-node',
++        createdAt: '2026-12-20T09:00:00.000Z',
++      },
++      {
++        id: 'audit-1',
++        ticketId: 'ticket-123',
++        workspaceId: 'workspace-1',
++        nodeId: 'start',
++        nodeName: '发起',
++        actorId: 'applicant-1',
++        actorName: '申请人',
++        action: 'submit',
++        comment: '首行意见\n第二行意见',
++        createdAt: '2026-12-20T08:30:00.000Z',
++      },
++    ],
++    ...changes,
++  };
++}
++
++describe('formatWorkflowHandoffReport', () => {
++  it('labels recorded step results, reports actual pending assignees, and preserves order and multiline opinions', () => {
++    const ticket = makeTicket({
++      workflowSnapshot: { ...workflow, name: '工单快照中的流程' },
++    });
++
++    const report = formatWorkflowHandoffReport(ticket, workflow, members);
++
++    expect(report).toContain('# 审批运行交接报告');
++    expect(report).toContain('- **流程名称：** 工单快照中的流程');
++    expect(report).toContain('- **工单/运行标识：** ticket-123');
++    expect(report).toContain('- **工单状态：** 审批流转中');
++    expect(report).toContain('## 当前待处理\n\n- **节点：** 部门审批\n- **负责人：** 李明');
++    expect(report).toContain('## 实际步骤与结果（按记录顺序，共 2 条记录）');
++    expect(report).toContain('单人通过仅表示其提交了通过意见，不代表节点全部完成');
++    expect(report.indexOf('节点「部门审批」｜步骤状态：已提交通过意见｜操作人：李明'))
++      .toBeLessThan(report.indexOf('节点「发起」｜步骤状态：已提交｜操作人：申请人'));
++    expect(report).toContain('意见：\n     首行意见\n     第二行意见');
++    expect(report).not.toContain('must-not-export');
++  });
++
++  it('falls back to a matching workflow name or workflow ID and omits pending details outside review', () => {
++    const returned = makeTicket({
++      workflowSnapshot: undefined,
++      status: 'returned',
++      currentNodeId: 'review',
++      currentAssignees: ['member-1'],
++    });
++
++    const report = formatWorkflowHandoffReport(returned, workflow, members);
++    const mismatchedWorkflowReport = formatWorkflowHandoffReport(returned, {
++      ...workflow,
++      id: 'other-workflow',
++      name: '不应使用的流程',
++    });
++
++    expect(report).toContain('- **流程名称：** 备用流程名称');
++    expect(report).toContain('- **工单状态：** 已退回待修改');
++    expect(report).not.toContain('## 当前待处理');
++    expect(mismatchedWorkflowReport).toContain('- **流程名称：** workflow-1');
++    expect(mismatchedWorkflowReport).not.toContain('不应使用的流程');
++  });
++
++  it('shows unassigned only from the actual current assignee list and keeps an empty audit section clear', () => {
++    const report = formatWorkflowHandoffReport(makeTicket({
++      currentAssignees: [],
++      auditLogs: [],
++    }));
++
++    expect(report).toContain('- **负责人：** 未分配');
++    expect(report).toContain('## 实际步骤与结果（按记录顺序，共 0 条记录）\n\n暂无已记录的步骤操作。');
++  });
++
++  it('uses recorded rejection status without listing steps absent from the run record', () => {
++    const report = formatWorkflowHandoffReport(makeTicket({
++      workflowSnapshot: {
++        ...workflow,
++        nodes: [...workflow.nodes, { id: 'unvisited', name: '未经过的节点', kind: 'end' }],
++      },
++      status: 'rejected',
++      currentAssignees: [],
++      auditLogs: [{
++        id: 'audit-reject',
++        ticketId: 'ticket-123',
++        workspaceId: 'workspace-1',
++        nodeId: 'review',
++        nodeName: '部门审批',
++        actorId: 'member-1',
++        actorName: '李明',
++        action: 'reject',
++        comment: '资料不完整，暂不通过。',
++        createdAt: '2026-12-20T09:00:00.000Z',
++      }],
++    }));
++
++    expect(report).toContain('- **工单状态：** 已驳回终止');
++    expect(report).toContain('步骤状态：已驳回');
++    expect(report).not.toContain('未经过的节点');
++  });
++});
++
++describe('downloadWorkflowHandoffReport', () => {
++  const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
++  const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
++
++  beforeEach(() => {
++    vi.useFakeTimers();
++    Object.defineProperty(URL, 'createObjectURL', {
++      configurable: true,
++      value: vi.fn(() => 'blob:workflow-report'),
++    });
++    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
++    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
++  });
++
++  afterEach(() => {
++    vi.useRealTimers();
++    if (originalCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURL);
++    else Reflect.deleteProperty(URL, 'createObjectURL');
++    if (originalRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
++    else Reflect.deleteProperty(URL, 'revokeObjectURL');
++    vi.restoreAllMocks();
++  });
++
++  it('downloads UTF-8 Markdown with Chinese content and a safe ticket-based filename', () => {
++    const appendChild = vi.spyOn(document.body, 'appendChild');
++
++    downloadWorkflowHandoffReport(makeTicket({ id: 'ticket/123' }), workflow, members);
++    vi.runAllTimers();
++
++    const link = appendChild.mock.calls[0][0] as HTMLAnchorElement;
++    expect(link.download).toBe('workflow-handoff-ticket-123.md');
++    expect(link.href).toBe('blob:workflow-report');
++    const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
++    expect(blob.type).toBe('text/markdown;charset=utf-8');
++    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:workflow-report');
++  });
++});
+diff --git a/src/utils/workflowHandoffReport.ts b/src/utils/workflowHandoffReport.ts
+new file mode 100644
+index 0000000..a03470e
+--- /dev/null
++++ b/src/utils/workflowHandoffReport.ts
+@@ -0,0 +1,173 @@
++import type {
++  ApprovalActionType,
++  AuditLogEntry,
++  TicketStatus,
++  WorkflowDefinition,
++  WorkflowTicket,
++  WorkspaceMember,
++} from '../types/domain';
++
++const STATUS_LABELS: Record<TicketStatus, string> = {
++  draft: '草稿',
++  in_review: '审批流转中',
++  returned: '已退回待修改',
++  approved: '已批准归档',
++  rejected: '已驳回终止',
++  withdrawn: '已撤销',
++};
++
++const ACTION_LABELS: Record<ApprovalActionType, string> = {
++  submit: '提交',
++  approve: '通过',
++  reject: '驳回',
++  return_to_node: '退回节点',
++  delegate: '转交',
++  resubmit: '重新提交',
++  withdraw: '撤销',
++  add_approver: '加签',
++  cc: '抄送',
++  auto_skip: '自动跳过',
++};
++
++function getActionResult(event: AuditLogEntry): string {
++  switch (event.action) {
++    case 'submit':
++      return '已提交';
++    case 'approve':
++      return '已提交通过意见';
++    case 'reject':
++      return '已驳回';
++    case 'return_to_node':
++      return '已退回';
++    case 'delegate':
++      return '已转交';
++    case 'resubmit':
++      return '已重新提交';
++    case 'withdraw':
++      return '已撤销';
++    case 'add_approver':
++      return '已加签';
++    case 'cc':
++      return '已抄送';
++    case 'auto_skip':
++      return '已自动跳过';
++  }
++}
++
++function getWorkflowName(
++  ticket: WorkflowTicket,
++  workflow: WorkflowDefinition | undefined,
++): string {
++  if (ticket.workflowSnapshot?.name) return ticket.workflowSnapshot.name;
++  if (
++    workflow?.id === ticket.workflowId &&
++    workflow.workspaceId === ticket.workspaceId &&
++    workflow.name
++  ) {
++    return workflow.name;
++  }
++  return ticket.workflowId || '未提供';
++}
++
++function getMemberName(
++  memberId: string,
++  ticket: WorkflowTicket,
++  members: WorkspaceMember[],
++): string {
++  const member = members.find(
++    (candidate) => candidate.id === memberId && candidate.workspaceId === ticket.workspaceId,
++  );
++  return member?.name || `成员编号 ${memberId}`;
++}
++
++function formatTimestamp(value: string): string {
++  if (!value) return '时间缺失';
++  const date = new Date(value);
++  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN');
++}
++
++function formatAuditEvent(
++  event: AuditLogEntry,
++  index: number,
++  ticket: WorkflowTicket,
++  members: WorkspaceMember[],
++): string {
++  const actorName = event.actorName || getMemberName(event.actorId, ticket, members);
++  const nodeName = event.nodeName || event.nodeId || '未记录节点';
++  const action = ACTION_LABELS[event.action] || event.action;
++  const lines = [
++    `${index + 1}. **${formatTimestamp(event.createdAt)}**｜节点「${nodeName}」｜步骤状态：${getActionResult(event)}｜操作人：${actorName}｜动作：${action}`,
++  ];
++  if (event.comment) {
++    lines.push('   - 意见：');
++    lines.push(...event.comment.split('\n').map((line) => `     ${line}`));
++  }
++  return lines.join('\n');
++}
++
++export function formatWorkflowHandoffReport(
++  ticket: WorkflowTicket,
++  workflow?: WorkflowDefinition,
++  members: WorkspaceMember[] = [],
++): string {
++  const ticketWorkflow = ticket.workflowSnapshot ?? (
++    workflow?.id === ticket.workflowId && workflow.workspaceId === ticket.workspaceId
++      ? workflow
++      : undefined
++  );
++  const lines = [
++    '# 审批运行交接报告',
++    '',
++    `- **流程名称：** ${getWorkflowName(ticket, workflow)}`,
++    `- **工单/运行标识：** ${ticket.id}`,
++    `- **工单状态：** ${STATUS_LABELS[ticket.status]}`,
++    '',
++    '本报告汇总工单当前状态和系统已记录的实际步骤操作。以下按记录顺序展示；每条步骤状态只描述该条记录的实际动作。并行会签中，单人通过仅表示其提交了通过意见，不代表节点全部完成。未在记录中出现的节点不会被标为已执行或未执行。',
++  ];
++
++  if (ticket.status === 'in_review') {
++    const currentNodeName = ticketWorkflow?.nodes.find(
++      (node) => node.id === ticket.currentNodeId,
++    )?.name;
++    lines.push(
++      '',
++      '## 当前待处理',
++      '',
++      `- **节点：** ${currentNodeName || ticket.currentNodeId || '未提供'}`,
++      `- **负责人：** ${ticket.currentAssignees.length > 0
++        ? ticket.currentAssignees.map((id) => getMemberName(id, ticket, members)).join('、')
++        : '未分配'}`,
++    );
++  }
++
++  lines.push('', `## 实际步骤与结果（按记录顺序，共 ${ticket.auditLogs.length} 条记录）`, '');
++  if (ticket.auditLogs.length === 0) {
++    lines.push('暂无已记录的步骤操作。');
++  } else {
++    ticket.auditLogs.forEach((event, index) => {
++      if (index > 0) lines.push('');
++      lines.push(formatAuditEvent(event, index, ticket, members));
++    });
++  }
++
++  return lines.join('\n');
++}
++
++export function downloadWorkflowHandoffReport(
++  ticket: WorkflowTicket,
++  workflow?: WorkflowDefinition,
++  members: WorkspaceMember[] = [],
++): void {
++  const report = formatWorkflowHandoffReport(ticket, workflow, members);
++  const blob = new Blob([report], { type: 'text/markdown;charset=utf-8' });
++  const downloadUrl = URL.createObjectURL(blob);
++  const downloadLink = document.createElement('a');
++  const safeTicketId = ticket.id.replace(/[^a-zA-Z0-9._-]/g, '-') || 'ticket';
++
++  downloadLink.href = downloadUrl;
++  downloadLink.download = `workflow-handoff-${safeTicketId}.md`;
++  document.body.appendChild(downloadLink);
++  downloadLink.click();
++  downloadLink.remove();
++  window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
++}
