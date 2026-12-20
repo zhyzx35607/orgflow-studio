@@ -6,6 +6,7 @@ import {
   Clock,
   CornerUpLeft,
   Copy,
+  Download,
   GitBranch,
   RotateCcw,
   Share2,
@@ -19,6 +20,7 @@ import {
 } from '../types/domain';
 import { resolveReachableNode } from '../engine/workflowEngine';
 import { cloneWorkflowAsDraft } from '../utils/workflowCopy';
+import { downloadWorkflowHandoffReport } from '../utils/workflowHandoffReport';
 
 interface WorkflowCenterViewProps {
   workflows: WorkflowDefinition[];
@@ -378,6 +380,16 @@ export const WorkflowCenterView: React.FC<WorkflowCenterViewProps> = ({
                 <span className={`status-pill ${activeTicket.status}`}>
                   {STATUS_LABELS[activeTicket.status]}
                 </span>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => {
+                    if (!activeTicket) return;
+                    downloadWorkflowHandoffReport(activeTicket, ticketWorkflow, members);
+                  }}
+                >
+                  <Download size={14} /> 导出交接记录
+                </button>
               </div>
 
               <div className="kv-summary">

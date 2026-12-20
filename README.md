@@ -37,6 +37,41 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 2. 副本会作为独立草稿在 DAG 流程设计器中打开，可继续编辑；未保存的修改不会改动原工作流。
 3. 完成编辑后点击「保存为新流程」，即可将副本作为独立工作流保存到当前组织空间。
 
+## 导出工单交接记录
+
+### 从启动到导出
+
+需要 Python 3、Node.js、npm 和 Chromium。首次使用时，在仓库根目录安装依赖；虚拟环境和临时数据库放在 `TMPDIR` 中：
+
+```bash
+export TMPDIR="${TMPDIR:-$PWD/.tmp}"
+mkdir -p "$TMPDIR"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+npm ci
+```
+
+如当前环境尚未安装 Playwright Chromium，请运行一次 `python -m playwright install chromium`。然后在两个终端分别启动后端和前端：
+
+```bash
+ORGFLOW_DB_PATH="$TMPDIR/workflow-handoff.sqlite3" uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
+
+```bash
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+打开 `http://127.0.0.1:5173`，将右上角运行模式切换为在线后端，进入「多级会签与工单流转」，选择示例工单「边缘推理集群 GPU 扩容采购」，再点击「导出交接记录」。浏览器会下载以工单编号命名的 Markdown（`.md`）文件。
+
+报告根据该工单当前状态和实际已记录的审计事件生成，列出流程名称、工单编号与状态；审批流转中的工单还会列出当前节点和待办负责人。审计事件按记录顺序列出时间、操作人、节点、动作和已有意见。报告不是完整的工作流或逐节点状态快照，不会根据流程定义推断节点是否执行，也不会导出完整表单字段值。
+
+可用真实后端、前端和浏览器运行端到端验证；该脚本会独立读取下载文件，并与后端返回的运行记录比对：
+
+```bash
+python scripts/smoke_workflow_handoff_report.py
+```
+
 ## 快速运行
 
 ### 一键启动完整应用
