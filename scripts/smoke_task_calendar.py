@@ -75,8 +75,9 @@ def request_json(url: str, method: str, payload: dict[str, Any]) -> Any:
         raise RuntimeError(f"{method} {url} 失败：HTTP {exc.code}，{detail}") from exc
 
 
-def seed_tasks(api_base_url: str, database_path: Path, run_dir: Path) -> dict[str, Any]:
-    today = datetime.now(UTC).date()
+def seed_tasks(
+    api_base_url: str, database_path: Path, run_dir: Path, today: date
+) -> dict[str, Any]:
     passage = f"Smoke task calendar action item {run_dir.name}"
     meeting = request_json(
         f"{api_base_url}/api/workspaces/{WORKSPACE_ID}/meetings",
@@ -91,9 +92,10 @@ def seed_tasks(api_base_url: str, database_path: Path, run_dir: Path) -> dict[st
     if not meeting.get("id"):
         raise RuntimeError(f"会议创建结果缺少编号：{meeting}")
 
+    upcoming_due_date = today if today.weekday() == 6 else today + timedelta(days=1)
     task_specs = [
         ("overdue", today - timedelta(days=1)),
-        ("upcoming", today + timedelta(days=1)),
+        ("upcoming", upcoming_due_date),
         ("completed", today),
         ("undated", today),
     ]
@@ -157,6 +159,7 @@ async def run_browser_flow(
     run_dir: Path,
     browser_executable: Path | None,
     tasks: dict[str, Any],
+    today: date,
 ) -> None:
     try:
         from playwright.async_api import Error as PlaywrightError
@@ -227,11 +230,28 @@ async def run_browser_flow(
             calendar = page.locator(".task-due-calendar")
             await expect(calendar).to_be_visible()
             grid = page.get_by_role("grid", name="任务截止日历", exact=True)
-            today = datetime.now(UTC).date()
             dated_entries = [
-                ("overdue", tasks["overdue"], today - timedelta(days=1), "overdue", "已逾期"),
-                ("upcoming", tasks["upcoming"], today + timedelta(days=1), "upcoming", "3天内到期"),
-                ("completed", tasks["completed"], today, "completed", "已完成"),
+                (
+                    "overdue",
+                    tasks["overdue"],
+                    date.fromisoformat(tasks["overdue"]["dueDate"]),
+                    "overdue",
+                    "已逾期",
+                ),
+                (
+                    "upcoming",
+                    tasks["upcoming"],
+                    date.fromisoformat(tasks["upcoming"]["dueDate"]),
+                    "upcoming",
+                    "3天内到期",
+                ),
+                (
+                    "completed",
+                    tasks["completed"],
+                    date.fromisoformat(tasks["completed"]["dueDate"]),
+                    "completed",
+                    "已完成",
+                ),
             ]
 
             async def verify_events() -> None:
@@ -390,12 +410,17 @@ def main() -> int:
                 processes.append(process)
                 wait_for_server(url, process, log_path)
 
+            today = datetime.now(UTC).date()
             tasks = seed_tasks(
-                f"http://127.0.0.1:{api_port}", run_dir / "orgflow.sqlite3", run_dir
+                f"http://127.0.0.1:{api_port}", run_dir / "orgflow.sqlite3", run_dir, today
             )
             asyncio.run(
                 run_browser_flow(
-                    f"http://127.0.0.1:{web_port}", run_dir, args.browser_executable, tasks
+                    f"http://127.0.0.1:{web_port}",
+                    run_dir,
+                    args.browser_executable,
+                    tasks,
+                    today,
                 )
             )
         except (OSError, RuntimeError, subprocess.SubprocessError, TimeoutError) as exc:
