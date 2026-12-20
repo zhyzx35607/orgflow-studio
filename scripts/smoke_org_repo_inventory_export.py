@@ -1,3 +1,5 @@
+#!/usr/bin/env python3
+
 """通过真实 Chromium 验证组织仓库清单与 CSV，仅使用临时目录中的本地 API 数据。"""
 
 from __future__ import annotations
