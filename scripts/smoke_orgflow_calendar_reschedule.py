@@ -14,6 +14,7 @@ import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import UTC, date, datetime, timedelta
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -245,6 +246,7 @@ def verify_state(before: dict[str, Any], after: dict[str, Any], changed: dict[st
 async def run_browser(web_url: str, api_url: str, database: Path, run_dir: Path,
                       executable: Path | None, fixtures: dict[str, Any], targets: dict[str, Any],
                       baseline: dict[str, Any], today: date, report: dict[str, Any]) -> None:
+    from playwright.async_api import Error as PlaywrightError
     from playwright.async_api import async_playwright, expect
 
     errors: dict[str, list[Any]] = {"console.error": [], "pageerror": [], "http5xx": []}
@@ -551,13 +553,24 @@ async def run_browser(web_url: str, api_url: str, database: Path, run_dir: Path,
             ensure_reference_date(today)
             ensure(not any(errors.values()), f"浏览器出现错误：{errors!r}")
             print("刷新与离开重开：三个任务的编辑器、原任务详情、API 和持久化日期完全一致。", flush=True)
-        except Exception:
+        except (
+            PlaywrightError,
+            AssertionError,
+            RuntimeError,
+            OSError,
+            HTTPException,
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            sqlite3.Error,
+        ):
             if page is not None:
                 try:
                     await page.screenshot(path=str(run_dir / "failure.png"), full_page=True, timeout=5_000)
                     (run_dir / "failure-page.txt").write_text(await page.locator("body").inner_text(timeout=5_000), encoding="utf-8")
                     report["failureUrl"] = page.url
-                except Exception as diagnostic_error:
+                except (PlaywrightError, OSError) as diagnostic_error:
                     report["diagnosticError"] = str(diagnostic_error)
             raise
         finally:
@@ -585,6 +598,8 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, help="当前 TMPDIR 内的空目录；默认创建带时间戳的独立证据目录")
     parser.add_argument("--browser-executable", type=Path, help="复用现有 Chromium；不下载浏览器或安装依赖")
     args = parser.parse_args()
+    from playwright.async_api import Error as PlaywrightError
+
     if not os.environ.get("TMPDIR"):
         parser.error("必须设置 TMPDIR；所有运行产物仅写入该目录。")
     temporary_root = Path(os.environ["TMPDIR"]).resolve()
@@ -618,7 +633,19 @@ def main() -> int:
             ensure(report["servicesStopped"] and report["browserClosed"], "浏览器或隔离服务未干净退出。")
             report["status"] = "passed"
             result = 0
-        except Exception as error:
+        except (
+            PlaywrightError,
+            AssertionError,
+            RuntimeError,
+            OSError,
+            HTTPException,
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            sqlite3.Error,
+            subprocess.SubprocessError,
+        ) as error:
             report.update(status="failed", error=str(error))
             traceback.print_exc()
             for log_name in ("backend.log", "vite.log"):
