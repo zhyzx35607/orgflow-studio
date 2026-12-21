@@ -1,6 +1,6 @@
 # 任务日历 smoke：原始失败证据与诊断
 
-核对日期：2026-12-21。本文区分修复前证据、已通过的本地单项验证与尚待完成的整轮及远端验收，不将其他分支的绿色运行当作本次修复验证。
+核对日期：2026-12-21。本文保留原始失败及最短复现；本轮完整运行、逐项断言审计和公开截图见 [交付审计](audit.md)。严格区分修复前基线、接手时已恢复的输入提交与最终提交，不将其他分支的绿色运行当作本次验收。
 
 ## 原始远端失败
 
@@ -12,9 +12,9 @@
 - 从公开镜像 `https://nightly.link/zhyzx35607/orgflow-studio/actions/runs/50557443756/task-calendar-browser-smoke-log.zip` 取回 ZIP；其中唯一成员 `task-calendar-browser-smoke.log` 为 3348 字节。ZIP 与未脱敏源文件仅保留在 `$TMPDIR/remote-failure-evidence/`，不提交仓库。
 - 完整脱敏日志：`run-206-task-calendar-browser-smoke.log.txt`；首个异常是 `Locator expected to have count '1'` / `Actual value: 0`，locator 等待 30000ms，64 次解析为 0 个元素。
 
-## 最新已核验远端失败：#212
+## 已核验历史远端失败：#212
 
-- 仓库：`zhyzx35607/orgflow-studio`；PR #69；CI run #212，run ID `50672142090`。#206 不是最新已核验失败。
+- 仓库：`zhyzx35607/orgflow-studio`；PR #69；CI run #212，run ID `50672142090`。这是已核验的历史失败，不声称其为当前最新运行。
 - 触发时间：`2026-12-20T19:52:19Z`（周日）；完整提交：`7b7bf01c71a2d55712d0f0c9a2cd3a1af9ad2ef8`，由公开 job 页及提交页交叉确认。
 - 运行：`https://github.com/zhyzx35607/orgflow-studio/actions/runs/50672142090`；失败 job：`Time Off Browser Smoke`（`156358382264`）。
 - 失败步骤：第 8 步 `Exercise task calendar in Chromium`，退出码 1；job 链接：`https://github.com/zhyzx35607/orgflow-studio/actions/runs/50672142090/job/156358382264#step:8:115`。
@@ -34,7 +34,7 @@
 | 远端 #212，周日 2026-12-20 | 2026-12-14 至 2026-12-20 | 页面没有下一周的 upcoming 任务 | 同一首异常；64 次解析为 0 |
 | 本地周一 2026-12-21 | 2026-12-21 至 2026-12-27 | overdue：2026-12-20，在上一周 | 60 次解析为 0；断言失败 |
 
-本地基线提交为 `3fe8280fffb4b408d396261c29700de985309683`；它与远端 #206 失败提交中的 `scripts/smoke_task_calendar.py` blob 均为 `da47183d7da3bafdf7e5c98c377556538e29895d`。本地完整短日志见 `local-baseline-task-calendar-smoke.log.txt`。这项代码相等核验不涵盖 #212。
+本地基线提交为 `3fe8280fffb4b408d396261c29700de985309683`；它与远端 #206、#212 失败提交中的 `scripts/smoke_task_calendar.py` blob 均为 `da47183d7da3bafdf7e5c98c377556538e29895d`。此前本地单项日志见 `local-baseline-task-calendar-smoke.log.txt`；本轮另外保留完整工作流失败日志、原异常和浏览器采证，见 [交付审计](audit.md)。
 
 三份修复前日志均显示 `console.error=0，pageerror=0，HTTP 5xx=0`，后端请求返回 200/201；页面只展示落在当前周的任务。现有证据指向 **smoke 场景日期与所选视图范围不一致**，不支持将本次失败归因于产品周过滤、任务持久化或 Chromium 故障。修复前失败发生在首次周视图检查，不能据此声称后续月视图、打开任务流程已验证。修复不应放宽计数断言或修改产品日期语义。
 

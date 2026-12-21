@@ -285,7 +285,7 @@ PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.
 
 ### 安装与临时目录
 
-需要 Python 3.12、Node.js 20、npm，以及已安装的 Chromium。在仓库根目录执行以下命令，将 Python 虚拟环境、pip/npm/Node 编译缓存、Python 字节码和临时数据库放在 `$TMPDIR`。浏览器复用现有缓存：保留已设置的 `PLAYWRIGHT_BROWSERS_PATH`，或将它指向已有 Chromium 缓存；本流程不下载浏览器，不要执行 `playwright install`。
+需要 Python 3.12、Node.js 20、npm，以及已安装的 Chromium。在仓库根目录执行以下命令，将 Python 虚拟环境、pip/npm/Node 编译缓存、Python 字节码和临时数据库放在 `$TMPDIR`。浏览器复用现有缓存：保留已设置的 `PLAYWRIGHT_BROWSERS_PATH`，或将它指向已有 Chromium 缓存；本节单项恢复流程不下载浏览器。下文完整工作流复跑则仍执行原有 `playwright install --with-deps chromium`，不跳过 CI 安装步骤。
 
 ```bash
 export TMPDIR="${TMPDIR:-/tmp/orgflow-task-calendar-recovery}"
@@ -350,9 +350,31 @@ python3 scripts/smoke_orgflow_task_calendar_recovery.py --output-dir "$RECOVERY_
 
 控制台证据分别保留在 `$TMPDIR/evidence/task-calendar-smoke.log` 和 `$TMPDIR/evidence/task-calendar-recovery.log`。原冒烟退出时会停止服务并清理临时数据库和服务日志。恢复验证同样停止服务，但在 `$RECOVERY_OUTPUT_DIR` 保留 `smoke.log`（完整执行日志）、`backend.log`、`vite.log`、`report.json` 和 `orgflow.sqlite3`；阶段快照包括 `00-original-before.json`、`00-original-after.json`、`01-baseline.json`、`02-after-edit.json`、`03-after-complete.json`、`04-after-navigation.json`，页面证据包括 `01-calendar-before.png`、`02-task-edited.png`、`03-task-completed.png`、`04-calendar-completed.png` 和 `boundary-*.png`。恢复浏览器流程异常时还会尝试保存 `failure.png`、`failure-page.txt`；提前失败时后续产物可能尚未生成。
 
-截至 2026 年 12 月 21 日，最新已核验的远端失败为运行 **#212**（run ID `50672142090`，触发时间 `2026-12-20T19:52:19Z`），对应完整提交 `7b7bf01c71a2d55712d0f0c9a2cd3a1af9ad2ef8`。较早的 **#206**（run ID `50557443756`，`2026-12-20T00:06:46Z`，提交 `e8521a0fa3d2eb6f6af4e612f3a6671bb120c89d`）不是最新失败。两次周日失败都在 12 月 14–20 日的当前周查找下一周的任务；12 月 21 日（周一）的本地基线复现则错误要求当前周显示前一周任务。完整脱敏日志、原始证据来源和核验边界见 [任务日历恢复诊断](docs/task-calendar-recovery-evidence/diagnosis.md)。
+已核验的历史失败包括 **#212**（run ID `50672142090`，触发时间 `2026-12-20T19:52:19Z`），对应完整提交 `7b7bf01c71a2d55712d0f0c9a2cd3a1af9ad2ef8`，以及较早的 **#206**（run ID `50557443756`，`2026-12-20T00:06:46Z`，提交 `e8521a0fa3d2eb6f6af4e612f3a6671bb120c89d`）。两次周日失败都在 12 月 14–20 日的当前周查找下一周的任务；12 月 21 日（周一）的本地基线复现则错误要求当前周显示前一周任务。完整脱敏日志、原始证据来源和最短复现见 [任务日历恢复诊断](docs/task-calendar-recovery-evidence/diagnosis.md)。
 
-产品的周一至周日范围正确；修复让冒烟按每条任务的截止日期导航到所属周/月，并保留任务数量、日期单元格、状态、无截止日期过滤和详情跳转断言，而不是改变产品范围或弱化断言。本地验证不能替代本次最终提交的远端必需检查，不据此宣称历史失败已重跑或当前 CI 已全部转绿。
+产品的周一至周日范围正确；修复让冒烟按每条任务的截止日期导航到所属周/月，并保留任务数量、日期单元格、状态、无截止日期过滤和详情跳转断言，而不是改变产品范围或弱化断言。本轮接手的 `8e0775b61b2047fcae019ac54d9262734aead42a` 已有 [CI #215 成功运行](https://github.com/zhyzx35607/orgflow-studio/actions/runs/50734035694)（`2026-12-21T05:17:07Z`）；本轮只补审计和公开证据，不为制造修复而增加业务改动，也不将输入提交的绿色冒充最终提交的验收。
+
+### 完整工作流复跑与只读审计
+
+完成上述虚拟环境安装后，在仓库根目录复制执行以下命令。执行器逐字读取 `.github/workflows/ci.yml` 的 `run:`，保留原 shell、环境和失败后跳过规则；包括全部浏览器冒烟，以及额外验证 Pages 的安装和构建。`uses:` 托管动作、真正的 Pages 部署及其条件重试不伪装成本地执行。系统需允许 `playwright install --with-deps` 安装依赖。
+
+```bash
+set -o pipefail
+python3 -m pip install PyYAML
+mkdir -p "$TMPDIR/evidence"
+unset PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD
+WORKFLOW_OUTPUT_DIR="$(mktemp -d "$TMPDIR/evidence/workflow.XXXXXX")"
+python3 docs/task-calendar-recovery-evidence/tools/run_workflow.py \
+  --repo "$PWD" --output-dir "$WORKFLOW_OUTPUT_DIR" \
+  2>&1 | tee "$TMPDIR/evidence/workflow.log"
+AUDIT_OUTPUT_DIR="$(mktemp -d "$TMPDIR/evidence/preservation.XXXXXX")"
+python3 docs/task-calendar-recovery-evidence/tools/audit_preservation.py \
+  --output-dir "$AUDIT_OUTPUT_DIR"
+```
+
+共享主机若已有其他服务占用工作流固定的 8000 端口，可给执行器追加 `--isolate-fixed-port`；它需要 Linux 的 `unshare`/`ip` 和网络命名空间权限，仅隔离该重启冒烟的回环网络，原工作流命令不变，不停止其他人的服务。
+
+完整原脚本差异、逐项断言保留表、217 个基线文件的只读审计、基线与交付的整轮日志、可直接打开的 PNG、页面/API/SQLite 对照及脱敏规则，集中在新增中文文档 [任务日历恢复交付审计](docs/task-calendar-recovery-evidence/audit.md)。日志记录实际输入 SHA 和退出码；最终 SHA 的远端检查仍须单独核对。
 
 ## 项目成员任务负载
 
