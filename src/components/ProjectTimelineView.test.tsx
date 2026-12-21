@@ -48,7 +48,7 @@ it('schedules an existing unscheduled project task by dragging, saves exact date
   const view = render(editable(true));
   expect(await screen.findByLabelText('未排期任务')).toBeTruthy();
   // The demo dataset already contains one unscheduled task for this project.
-  expect(screen.getAllByTestId('timeline-unscheduled-task')).toHaveLength(3);
+  await waitFor(() => expect(screen.getAllByTestId('timeline-unscheduled-task')).toHaveLength(3));
   fireEvent.change(screen.getByLabelText('按负责人筛选'), { target: { value: 'mem_zhou' } });
   expect(screen.getAllByTestId('timeline-unscheduled-task')).toHaveLength(2);
   expect(within(screen.getByLabelText('未排期任务')).getByText('待排期任务')).toBeTruthy();
