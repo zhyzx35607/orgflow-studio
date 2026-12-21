@@ -23,6 +23,7 @@ WORKSPACE_ID = "ws_nebula"
 PROJECT_ID = "meeting_seed_nebula"
 TASK_ID = "project_task_seed_nebula"
 WORKSPACE_PATH = f"/api/workspaces/{WORKSPACE_ID}"
+logger = logging.getLogger(__name__)
 
 
 def get_json(url: str) -> Any:
@@ -71,9 +72,11 @@ def read_state(api_url: str, database_path: Path) -> dict[str, Any]:
 async def browser_flow(frontend_url: str, api_url: str, run_dir: Path,
                        executable: Path | None, state: dict[str, Any],
                        report: dict[str, Any]) -> None:
-    from orgflow_studio.time_entries.smoke import select_fastapi
+    from playwright.async_api import Error as PlaywrightError
     from playwright.async_api import async_playwright, expect
     from smoke_task_calendar import find_browser, show_task_date
+
+    from orgflow_studio.time_entries.smoke import select_fastapi
 
     task = state["tasks"]["api"][TASK_ID]
     entries = list(state["timeEntries"]["api"].values())
@@ -180,7 +183,7 @@ async def browser_flow(frontend_url: str, api_url: str, run_dir: Path,
             except Exception:
                 try:
                     await screenshot("failure-sanitized.png")
-                except Exception as diagnostic_error:
+                except (OSError, PlaywrightError) as diagnostic_error:
                     report["diagnosticError"] = str(diagnostic_error)
                 raise
         finally:
@@ -223,7 +226,11 @@ def main() -> int:
         (run_dir / "smoke.log").open("w", encoding="utf-8", buffering=1) as log_handle,
         redirect_stdout(log_handle), redirect_stderr(log_handle),
     ):
-        from smoke_orgflow_task_calendar_recovery import browser_tempdir, services, write_json
+        from smoke_orgflow_task_calendar_recovery import (
+            browser_tempdir,
+            services,
+            write_json,
+        )
 
         try:
             from orgflow_studio.time_entries.smoke import assert_seed_data
@@ -259,7 +266,7 @@ def main() -> int:
             result = 0
         except Exception as exc:
             report.update(status="failed", error=str(exc))
-            logging.exception("只读 smoke 失败")
+            logger.exception("只读 smoke 失败")
         finally:
             report["finishedAt"] = datetime.now(UTC).isoformat()
             write_json(run_dir / "review.json", report)
