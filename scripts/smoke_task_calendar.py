@@ -75,8 +75,13 @@ def request_json(url: str, method: str, payload: dict[str, Any]) -> Any:
         raise RuntimeError(f"{method} {url} 失败：HTTP {exc.code}，{detail}") from exc
 
 
-def seed_tasks(api_base_url: str, database_path: Path, run_dir: Path) -> dict[str, Any]:
-    today = datetime.now(UTC).date()
+def seed_tasks(
+    api_base_url: str,
+    database_path: Path,
+    run_dir: Path,
+    reference_date: date | None = None,
+) -> dict[str, Any]:
+    today = reference_date or datetime.now(UTC).date()
     passage = f"Smoke task calendar action item {run_dir.name}"
     meeting = request_json(
         f"{api_base_url}/api/workspaces/{WORKSPACE_ID}/meetings",
@@ -152,11 +157,77 @@ def format_date(date_value: date) -> str:
     return f"{date_value.year}年{date_value.month}月{date_value.day}日"
 
 
+def ensure_reference_date(reference_date: date) -> None:
+    current_date = datetime.now(UTC).date()
+    if current_date != reference_date:
+        raise RuntimeError(
+            f"任务日历 smoke 执行期间跨越 UTC 日期：种子日期 {reference_date.isoformat()}，"
+            f"当前日期 {current_date.isoformat()}；请重新运行。"
+        )
+
+
+def find_browser(playwright: Any, browser_executable: Path | None) -> Path:
+    executable = browser_executable or Path(playwright.chromium.executable_path)
+    browser_cache = Path(
+        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache/ms-playwright"))
+    ).expanduser()
+    if not executable.is_file() and browser_executable is None:
+        candidates = sorted(browser_cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True)
+        candidates += sorted(
+            browser_cache.glob("chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"),
+            reverse=True,
+        )
+        if candidates:
+            executable = candidates[0]
+    if not executable.is_file():
+        raise RuntimeError(
+            f"找不到已安装的 Chromium；请复用 {browser_cache}，或通过 --browser-executable 指定现有浏览器。"
+        )
+    return executable
+
+
+async def show_task_date(calendar: Any, due_date: date, period: str, today: date) -> None:
+    from playwright.async_api import expect
+
+    ensure_reference_date(today)
+    await calendar.get_by_role(
+        "button", name="周视图" if period == "week" else "月视图", exact=True
+    ).click()
+    await calendar.get_by_role(
+        "button", name="本周" if period == "week" else "本月", exact=True
+    ).click()
+    if period == "week":
+        current_start = today - timedelta(days=today.weekday())
+        target_start = due_date - timedelta(days=due_date.weekday())
+    else:
+        current_start = today.replace(day=1)
+        target_start = due_date.replace(day=1)
+    while True:
+        expected_heading = (
+            f"{format_date(current_start)} 至 {format_date(current_start + timedelta(days=6))}"
+            if period == "week" else f"{current_start.year}年{current_start.month}月"
+        )
+        await expect(calendar.locator(".task-due-calendar-title p")).to_have_text(expected_heading)
+        if current_start == target_start:
+            break
+        direction = 1 if target_start > current_start else -1
+        if period == "week":
+            button_name = "下一周" if direction > 0 else "上一周"
+            current_start += timedelta(days=direction * 7)
+        else:
+            button_name = "下个月" if direction > 0 else "上个月"
+            year, month_index = divmod(current_start.year * 12 + current_start.month - 1 + direction, 12)
+            current_start = date(year, month_index + 1, 1)
+        await calendar.get_by_role("button", name=button_name, exact=True).click()
+    ensure_reference_date(today)
+
+
 async def run_browser_flow(
     frontend_url: str,
     run_dir: Path,
     browser_executable: Path | None,
     tasks: dict[str, Any],
+    reference_date: date | None = None,
 ) -> None:
     try:
         from playwright.async_api import Error as PlaywrightError
@@ -164,28 +235,15 @@ async def run_browser_flow(
     except ImportError as exc:
         raise RuntimeError("请在 Python 虚拟环境安装 examples/team_time_off/requirements.txt。") from exc
 
-    browser_cache = Path(
-        os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache/ms-playwright"))
-    ).expanduser()
+    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache/ms-playwright"))
     console_errors: list[str] = []
     page_errors: list[str] = []
     http_errors: list[str] = []
+    today = reference_date or date.fromisoformat(tasks["completed"]["dueDate"])
     expect.set_options(timeout=30_000)
 
     async with async_playwright() as playwright:
-        executable = browser_executable or Path(playwright.chromium.executable_path)
-        if not executable.is_file() and browser_executable is None:
-            candidates = sorted(browser_cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True)
-            candidates += sorted(
-                browser_cache.glob("chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell"),
-                reverse=True,
-            )
-            if candidates:
-                executable = candidates[0]
-        if not executable.is_file():
-            raise RuntimeError(
-                f"找不到已安装的 Chromium；请复用 {browser_cache}，或通过 --browser-executable 指定现有浏览器。"
-            )
+        executable = find_browser(playwright, browser_executable)
         print(f"复用现有 Chromium：{executable}")
         browser = await playwright.chromium.launch(
             executable_path=str(executable), headless=True, args=["--no-sandbox"]
@@ -193,6 +251,7 @@ async def run_browser_flow(
         context = None
         page = None
         try:
+            ensure_reference_date(today)
             context = await browser.new_context(
                 timezone_id="UTC", viewport={"width": 1440, "height": 1100}
             )
@@ -227,15 +286,18 @@ async def run_browser_flow(
             calendar = page.locator(".task-due-calendar")
             await expect(calendar).to_be_visible()
             grid = page.get_by_role("grid", name="任务截止日历", exact=True)
-            today = datetime.now(UTC).date()
+            undated_event = grid.locator(
+                f'.task-calendar-event[data-task-id="{tasks["undated"]["id"]}"]'
+            )
             dated_entries = [
                 ("overdue", tasks["overdue"], today - timedelta(days=1), "overdue", "已逾期"),
                 ("upcoming", tasks["upcoming"], today + timedelta(days=1), "upcoming", "3天内到期"),
                 ("completed", tasks["completed"], today, "completed", "已完成"),
             ]
 
-            async def verify_events() -> None:
+            async def verify_events(period: str) -> None:
                 for key, task, due_date, status_class, status_label in dated_entries:
+                    await show_task_date(calendar, date.fromisoformat(task["dueDate"]), period, today)
                     event = grid.locator(f'.task-calendar-event[data-task-id="{task["id"]}"]')
                     await expect(event).to_have_count(1)
                     await expect(event).to_have_attribute(
@@ -257,22 +319,23 @@ async def run_browser_flow(
                         raise RuntimeError(
                             f"{key} 任务未显示在截止日期所在单元格：期望 {expected_label}，实际 {cell_label}。"
                         )
-                undated_event = grid.locator(
-                    f'.task-calendar-event[data-task-id="{tasks["undated"]["id"]}"]'
-                )
                 await expect(undated_event).to_have_count(0)
 
-            await verify_events()
+            await show_task_date(calendar, today, "week", today)
+            await verify_events("week")
             print("周视图状态、截止日期单元格和无截止日期任务过滤通过。")
 
             await calendar.get_by_role("button", name="月视图", exact=True).click()
-            await verify_events()
+            await show_task_date(calendar, today, "month", today)
+            await verify_events("month")
+            await show_task_date(calendar, today, "month", today)
             await expect(calendar.locator(".task-due-calendar-title p")).to_have_text(
                 f"{today.year}年{today.month}月"
             )
             print("月视图状态、截止日期单元格和无截止日期任务过滤通过。")
 
             selected_task = tasks["upcoming"]
+            await show_task_date(calendar, date.fromisoformat(selected_task["dueDate"]), "month", today)
             await grid.locator(
                 f'.task-calendar-event[data-task-id="{selected_task["id"]}"]'
             ).click()
@@ -286,6 +349,7 @@ async def run_browser_flow(
             errors = console_errors + page_errors + http_errors
             if errors:
                 raise RuntimeError("浏览器出现错误：\n" + "\n".join(errors))
+            ensure_reference_date(today)
         except Exception as exc:
             diagnostics = [str(exc)]
             if page is not None:
@@ -296,6 +360,12 @@ async def run_browser_flow(
                     )
                 except PlaywrightError as diagnostic_error:
                     diagnostics.append(f"无法读取页面内容：{diagnostic_error}")
+            current_date = datetime.now(UTC).date()
+            if current_date != today:
+                diagnostics.append(
+                    f"执行期间跨越 UTC 日期：种子日期 {today.isoformat()}，"
+                    f"当前日期 {current_date.isoformat()}；请重新运行。"
+                )
             diagnostics.append(
                 f"console.error={len(console_errors)}，pageerror={len(page_errors)}，HTTP 5xx={len(http_errors)}"
             )
@@ -307,6 +377,7 @@ async def run_browser_flow(
                     await context.close()
             finally:
                 await browser.close()
+    ensure_reference_date(today)
     print("console.error=0，pageerror=0，HTTP 5xx=0。")
 
 
@@ -390,12 +461,20 @@ def main() -> int:
                 processes.append(process)
                 wait_for_server(url, process, log_path)
 
+            reference_date = datetime.now(UTC).date()
             tasks = seed_tasks(
-                f"http://127.0.0.1:{api_port}", run_dir / "orgflow.sqlite3", run_dir
+                f"http://127.0.0.1:{api_port}",
+                run_dir / "orgflow.sqlite3",
+                run_dir,
+                reference_date=reference_date,
             )
             asyncio.run(
                 run_browser_flow(
-                    f"http://127.0.0.1:{web_port}", run_dir, args.browser_executable, tasks
+                    f"http://127.0.0.1:{web_port}",
+                    run_dir,
+                    args.browser_executable,
+                    tasks,
+                    reference_date=reference_date,
                 )
             )
         except (OSError, RuntimeError, subprocess.SubprocessError, TimeoutError) as exc:

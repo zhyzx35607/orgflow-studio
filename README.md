@@ -281,16 +281,78 @@ PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.
 
 ## 工作区任务日历
 
-从导航打开「任务日历」，可在周视图和月视图间切换，查看工作区所有项目中有截止日期的任务。逾期、即将到期和已完成任务会使用醒目的视觉状态标记；没有截止日期的任务不会列入日历。点击任务可打开对应的现有任务详情。
+从导航打开「任务日历」，可在周视图和月视图间切换，查看工作区所有项目中有截止日期的任务。周视图采用周一至周日的自然周，使用「上一周」「本周」「下一周」导航；月视图使用「上个月」「本月」「下个月」导航。任务仅显示在截止日期所属的日期单元格中，逾期、3 天内到期和已完成任务有不同状态标记；没有截止日期的任务不会列入日历。点击任务可打开对应的现有任务详情。
 
-在仓库根目录的 Python 环境中安装后端与 Playwright 依赖，并准备 npm 包。保留已设置的 `PLAYWRIGHT_BROWSERS_PATH`；若 Chromium 缓存在其他目录，可将变量指向该已有缓存，无需重复下载：
+### 安装与临时目录
+
+需要 Python 3.12、Node.js 20、npm，以及已安装的 Chromium。在仓库根目录执行以下命令，将 Python 虚拟环境、pip/npm/Node 编译缓存、Python 字节码和临时数据库放在 `$TMPDIR`。浏览器复用现有缓存：保留已设置的 `PLAYWRIGHT_BROWSERS_PATH`，或将它指向已有 Chromium 缓存；本流程不下载浏览器，不要执行 `playwright install`。
 
 ```bash
-python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
-npm ci
+export TMPDIR="${TMPDIR:-/tmp/orgflow-task-calendar-recovery}"
+export PIP_CACHE_DIR="$TMPDIR/pip-cache"
+export npm_config_cache="$TMPDIR/npm-cache"
+export NODE_COMPILE_CACHE="$TMPDIR/node-cache"
+export PYTHONPYCACHEPREFIX="$TMPDIR/pycache"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
-python scripts/smoke_task_calendar.py
+export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+mkdir -p "$TMPDIR/fixtures" "$TMPDIR/evidence"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+python3 -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+npm ci
 ```
+
+### 真实服务与页面操作
+
+在两个终端中分别从仓库根目录启动真实 FastAPI 后端与 Vite 前端；两个终端的 `$TMPDIR` 应与安装时一致。
+
+终端一：
+
+```bash
+export TMPDIR="${TMPDIR:-/tmp/orgflow-task-calendar-recovery}"
+export PYTHONPYCACHEPREFIX="$TMPDIR/pycache"
+mkdir -p "$TMPDIR/fixtures"
+ORGFLOW_DB_PATH="$TMPDIR/fixtures/task-calendar.sqlite3" \
+  "$TMPDIR/venv/bin/python3" -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
+
+终端二：
+
+```bash
+export TMPDIR="${TMPDIR:-/tmp/orgflow-task-calendar-recovery}"
+export npm_config_cache="$TMPDIR/npm-cache"
+export NODE_COMPILE_CACHE="$TMPDIR/node-cache"
+ORGFLOW_API_TARGET=http://127.0.0.1:8000 \
+  npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+打开 `http://127.0.0.1:5173`，在右上角选择「FastAPI 后端网关」，再点击顶栏「任务日历」。检查周/月视图、跨周或跨月导航及任务状态，点击任务确认进入现有详情。若任务截止日期不在当前时段，先导航到其所属周或月，而不是要求当前周显示相邻周的任务。
+
+### 浏览器冒烟与当前 CI 恢复
+
+在完成安装的同一终端中运行原任务日历冒烟；脚本自行启动真实后端、`npm run dev` 和已有 Chromium，使用 `$TMPDIR` 下的隔离数据库，不需要先启动上面的手动服务：
+
+```bash
+set -o pipefail
+python3 scripts/smoke_task_calendar.py 2>&1 | tee "$TMPDIR/evidence/task-calendar-smoke.log"
+```
+
+一次运行本次恢复验证：先复用原完整冒烟，再通过真实详情页编辑任务标题和截止日期、完成任务并返回日历，对照 UI、API、SQLite 快照检查其他任务未变，以及周/月/年边界。以下命令为每次运行创建独立的空证据目录：
+
+```bash
+set -o pipefail
+RECOVERY_OUTPUT_DIR="$(mktemp -d "$TMPDIR/evidence/task-calendar-recovery.XXXXXX")"
+python3 scripts/smoke_orgflow_task_calendar_recovery.py --output-dir "$RECOVERY_OUTPUT_DIR" \
+  2>&1 | tee "$TMPDIR/evidence/task-calendar-recovery.log"
+```
+
+两个入口都支持 `--browser-executable` 指定已有 Chromium 可执行文件，不会安装浏览器。恢复入口要求已设置 `$TMPDIR`；`--output-dir` 必须是其内部的独立空目录。省略该参数时，默认保留到 `$TMPDIR/orgflow-calendar-recovery-<UTC时间戳>`。
+
+控制台证据分别保留在 `$TMPDIR/evidence/task-calendar-smoke.log` 和 `$TMPDIR/evidence/task-calendar-recovery.log`。原冒烟退出时会停止服务并清理临时数据库和服务日志。恢复验证同样停止服务，但在 `$RECOVERY_OUTPUT_DIR` 保留 `smoke.log`（完整执行日志）、`backend.log`、`vite.log`、`report.json` 和 `orgflow.sqlite3`；阶段快照包括 `00-original-before.json`、`00-original-after.json`、`01-baseline.json`、`02-after-edit.json`、`03-after-complete.json`、`04-after-navigation.json`，页面证据包括 `01-calendar-before.png`、`02-task-edited.png`、`03-task-completed.png`、`04-calendar-completed.png` 和 `boundary-*.png`。恢复浏览器流程异常时还会尝试保存 `failure.png`、`failure-page.txt`；提前失败时后续产物可能尚未生成。
+
+截至 2026 年 12 月 21 日，最新已核验的远端失败为运行 **#212**（run ID `50672142090`，触发时间 `2026-12-20T19:52:19Z`），对应完整提交 `7b7bf01c71a2d55712d0f0c9a2cd3a1af9ad2ef8`。较早的 **#206**（run ID `50557443756`，`2026-12-20T00:06:46Z`，提交 `e8521a0fa3d2eb6f6af4e612f3a6671bb120c89d`）不是最新失败。两次周日失败都在 12 月 14–20 日的当前周查找下一周的任务；12 月 21 日（周一）的本地基线复现则错误要求当前周显示前一周任务。完整脱敏日志、原始证据来源和核验边界见 [任务日历恢复诊断](docs/task-calendar-recovery-evidence/diagnosis.md)。
+
+产品的周一至周日范围正确；修复让冒烟按每条任务的截止日期导航到所属周/月，并保留任务数量、日期单元格、状态、无截止日期过滤和详情跳转断言，而不是改变产品范围或弱化断言。本地验证不能替代本次最终提交的远端必需检查，不据此宣称历史失败已重跑或当前 CI 已全部转绿。
 
 ## 项目成员任务负载
 
