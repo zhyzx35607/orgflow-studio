@@ -10,6 +10,8 @@ interface TaskDueCalendarViewProps {
   tasks: ProjectTask[];
   loading: boolean;
   error: string;
+  canEditTaskSchedule?: boolean;
+  onSaveTaskSchedule?(taskId: string, startDate: string | null, endDate: string | null): Promise<void>;
   onOpenTask(taskId: string): void;
 }
 
@@ -171,12 +173,74 @@ export const TaskDueCalendarView: React.FC<TaskDueCalendarViewProps> = ({
   tasks,
   loading,
   error,
+  canEditTaskSchedule = false,
+  onSaveTaskSchedule,
   onOpenTask,
 }) => {
   const [period, setPeriod] = useState<CalendarPeriod>('week');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
   const [exportMessage, setExportMessage] = useState('');
+  const [selectedTaskId, setSelectedTaskId] = useState('');
+  const [editingSchedule, setEditingSchedule] = useState(false);
+  const [draftStartDate, setDraftStartDate] = useState('');
+  const [draftEndDate, setDraftEndDate] = useState('');
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [scheduleError, setScheduleError] = useState('');
+  const [scheduleNotice, setScheduleNotice] = useState('');
   const today = dateKey(new Date());
+  const selectedTask = tasks.find((task) => task.id === selectedTaskId);
+  const canSaveSchedule = canEditTaskSchedule && Boolean(onSaveTaskSchedule);
+
+  const selectTask = (task: ProjectTask) => {
+    if (savingSchedule) return;
+    setSelectedTaskId(task.id);
+    setDraftStartDate(task.startDate ?? '');
+    setDraftEndDate(task.endDate ?? '');
+    setEditingSchedule(false);
+    setScheduleError('');
+    setScheduleNotice('');
+  };
+
+  const cancelScheduleEdit = () => {
+    setDraftStartDate(selectedTask?.startDate ?? '');
+    setDraftEndDate(selectedTask?.endDate ?? '');
+    setEditingSchedule(false);
+    setScheduleError('');
+    setScheduleNotice('');
+  };
+
+  const saveSchedule = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedTask || !canEditTaskSchedule || !onSaveTaskSchedule || savingSchedule) return;
+    if (Boolean(draftStartDate) !== Boolean(draftEndDate)) {
+      setScheduleError('请同时填写开始日期和结束日期，或同时清空。');
+      return;
+    }
+    if ((draftStartDate && !parseDateKey(draftStartDate)) || (draftEndDate && !parseDateKey(draftEndDate))) {
+      setScheduleError('请选择有效的开始日期和结束日期。');
+      return;
+    }
+    if (draftStartDate && draftEndDate && draftStartDate > draftEndDate) {
+      setScheduleError('结束日期不能早于开始日期。');
+      return;
+    }
+
+    setSavingSchedule(true);
+    setScheduleError('');
+    setScheduleNotice('');
+    try {
+      await onSaveTaskSchedule(selectedTask.id, draftStartDate || null, draftEndDate || null);
+      const savedEndDate = parseDateKey(draftEndDate);
+      if (savedEndDate) setAnchorDate(savedEndDate);
+      setExportMessage('');
+      setEditingSchedule(false);
+      setScheduleNotice('任务排期已保存。');
+    } catch (cause) {
+      setScheduleError(`任务排期未保存：${cause instanceof Error ? cause.message : String(cause)}`);
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
 
   const datedTasks = useMemo(() => tasks.flatMap((task) => {
     if (!task.dueDate?.trim()) return [];
@@ -285,6 +349,7 @@ export const TaskDueCalendarView: React.FC<TaskDueCalendarViewProps> = ({
                 <div
                   className={`task-due-calendar-day${day.inVisibleMonth ? '' : ' is-outside-month'}${isToday ? ' is-today' : ''}`}
                   role="gridcell"
+                  data-date={day.key}
                   aria-label={`${formatDate(day.date)}${isToday ? '，今天' : ''}`}
                   key={day.key}
                 >
@@ -297,11 +362,15 @@ export const TaskDueCalendarView: React.FC<TaskDueCalendarViewProps> = ({
                         <button
                           type="button"
                           className={`task-calendar-event task-calendar-event-${status}`}
+                          data-testid="calendar-task-event"
                           data-task-id={task.id}
                           aria-label={`打开任务：${task.title}，${statusLabels[status]}，截止日期 ${dueDate}`}
+                          aria-expanded={selectedTaskId === task.id}
+                          aria-controls={selectedTaskId === task.id ? 'calendar-task-details' : undefined}
                           title={`${task.title} · ${statusLabels[status]}`}
                           key={task.id}
-                          onClick={() => onOpenTask(task.id)}
+                          disabled={savingSchedule}
+                          onClick={() => selectTask(task)}
                         >
                           <span className="task-calendar-event-title">{task.title}</span>
                           <span className="task-calendar-event-status">{statusLabels[status]}</span>
@@ -318,6 +387,70 @@ export const TaskDueCalendarView: React.FC<TaskDueCalendarViewProps> = ({
 
       {!loading && !error && visibleTaskCount === 0 && (
         <p className="task-due-calendar-message">当前时段没有截止任务</p>
+      )}
+      {selectedTask && (
+        <section
+          className="task-calendar-details"
+          id="calendar-task-details"
+          data-testid="calendar-task-details"
+          aria-label="任务详情"
+        >
+          <div className="task-calendar-details-header">
+            <div>
+              <h3>任务详情</h3>
+              <h4>{selectedTask.title}</h4>
+            </div>
+            <button type="button" className="task-calendar-detail-action" aria-label="关闭任务详情"
+              disabled={savingSchedule} onClick={() => setSelectedTaskId('')}>
+              关闭
+            </button>
+          </div>
+          <p>项目：{selectedTask.meetingTitle} · 负责人：{selectedTask.assigneeName || '未分配'}</p>
+          <p>截止日期：{selectedTask.dueDate || '未设置'} · 状态：{selectedTask.status === 'completed' ? '已完成' : '进行中'}</p>
+          <p data-testid="calendar-task-schedule">任务排期：{selectedTask.startDate && selectedTask.endDate
+            ? `${selectedTask.startDate} 至 ${selectedTask.endDate}`
+            : '未安排'}</p>
+          {editingSchedule && canSaveSchedule ? (
+            <form className="task-calendar-schedule-editor" data-testid="calendar-schedule-editor" onSubmit={(event) => { void saveSchedule(event); }}>
+              <div className="task-calendar-schedule-fields">
+                <label>开始日期
+                  <input type="date" aria-label={`开始日期 ${selectedTask.title}`} data-testid="calendar-schedule-start-date"
+                    value={draftStartDate} disabled={savingSchedule} onChange={(event) => setDraftStartDate(event.target.value)} />
+                </label>
+                <label>结束日期
+                  <input type="date" aria-label={`结束日期 ${selectedTask.title}`} data-testid="calendar-schedule-end-date"
+                    value={draftEndDate} disabled={savingSchedule} onChange={(event) => setDraftEndDate(event.target.value)} />
+                </label>
+              </div>
+              <p className="task-due-calendar-message">开始和结束日期可为同一天；保存后截止日期同步为结束日期。同时清空仅取消排期。</p>
+              {scheduleError && <p className="task-due-calendar-error" role="alert">{scheduleError}</p>}
+              <div className="task-calendar-details-actions">
+                <button type="submit" className="task-calendar-detail-action is-primary" data-testid="calendar-schedule-save" disabled={savingSchedule}>
+                  {savingSchedule ? '正在保存…' : '保存排期'}
+                </button>
+                <button type="button" className="task-calendar-detail-action" data-testid="calendar-schedule-cancel"
+                  disabled={savingSchedule} onClick={cancelScheduleEdit}>取消</button>
+              </div>
+            </form>
+          ) : (
+            <>
+              {scheduleNotice && <p className="task-due-calendar-message" role="status">{scheduleNotice}</p>}
+              {!canSaveSchedule && <p className="task-due-calendar-message">当前账号仅有查看权限，无法调整任务日期。</p>}
+              <div className="task-calendar-details-actions">
+                {canSaveSchedule && <button type="button" className="task-calendar-detail-action is-primary" data-testid="calendar-schedule-edit"
+                  onClick={() => {
+                    setDraftStartDate(selectedTask.startDate ?? '');
+                    setDraftEndDate(selectedTask.endDate ?? '');
+                    setScheduleError('');
+                    setScheduleNotice('');
+                    setEditingSchedule(true);
+                  }}>调整任务日期</button>}
+                <button type="button" className="task-calendar-detail-action" data-testid="calendar-task-original"
+                  onClick={() => onOpenTask(selectedTask.id)}>打开原任务</button>
+              </div>
+            </>
+          )}
+        </section>
       )}
       <div className="task-due-calendar-legend" aria-label="任务状态">
         <span><i className="task-calendar-legend-overdue" aria-hidden="true" />已逾期</span>

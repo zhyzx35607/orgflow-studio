@@ -45,11 +45,15 @@ async def run_browser_flow(frontend_url: str) -> None:
             "Install examples/team_time_off/requirements.txt in the active Python environment"
         ) from exc
 
-    browser_path = Path(
-        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".tmp" / "playwright-browsers")
-    ).resolve()
-    if not browser_path.is_relative_to(ROOT.resolve()):
-        raise RuntimeError(f"Keep the Playwright browser installation inside the workspace: {browser_path}")
+    configured_browser_path = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    browser_path = Path(configured_browser_path or ROOT / ".tmp" / "playwright-browsers").resolve()
+    if not browser_path.is_relative_to(ROOT.resolve()) and not (
+        configured_browser_path and browser_path.is_dir()
+    ):
+        raise RuntimeError(
+            "External Playwright browser caches must be explicitly configured via "
+            f"PLAYWRIGHT_BROWSERS_PATH and already exist: {browser_path}"
+        )
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
 
     async with async_playwright() as playwright:

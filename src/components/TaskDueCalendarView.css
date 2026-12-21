@@ -57,7 +57,8 @@
 
 .task-due-calendar-navigation button,
 .task-due-calendar-period button,
-.task-due-calendar-export {
+.task-due-calendar-export,
+.task-calendar-detail-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -75,8 +76,14 @@
 
 .task-due-calendar-navigation button:hover,
 .task-due-calendar-period button:hover,
-.task-due-calendar-export:hover {
+.task-due-calendar-export:hover,
+.task-calendar-detail-action:hover {
   background: #f8fafc;
+}
+
+.task-due-calendar button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .task-due-calendar-navigation button svg {
@@ -208,6 +215,10 @@
   filter: brightness(0.97);
 }
 
+.task-calendar-event[aria-expanded='true'] {
+  box-shadow: inset 0 0 0 2px #2563eb;
+}
+
 .task-calendar-event-title {
   width: 100%;
   overflow: hidden;
@@ -253,6 +264,88 @@
 
 .task-due-calendar-error {
   color: #b91c1c;
+}
+
+.task-calendar-details {
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid var(--task-calendar-border);
+  border-radius: 10px;
+}
+
+.task-calendar-details-header,
+.task-calendar-details-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.task-calendar-details-header {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.task-calendar-details h3,
+.task-calendar-details h4 {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.task-calendar-details h3 {
+  color: var(--task-calendar-muted);
+  font-size: 13px;
+}
+
+.task-calendar-details h4 {
+  font-size: 16px;
+}
+
+.task-calendar-details > p {
+  color: var(--task-calendar-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.task-calendar-schedule-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 240px));
+  gap: 12px;
+}
+
+.task-calendar-schedule-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.task-calendar-schedule-fields input {
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--task-calendar-ink);
+  background: #fff;
+  border: 1px solid var(--task-calendar-border);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.task-calendar-schedule-fields input:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.32);
+  outline-offset: 2px;
+}
+
+.task-calendar-details-actions {
+  flex-wrap: wrap;
+}
+
+.task-calendar-detail-action.is-primary {
+  color: #fff;
+  background: #2563eb;
+  border-color: #2563eb;
+}
+
+.task-calendar-detail-action.is-primary:hover {
+  background: #1d4ed8;
 }
 
 .task-due-calendar-legend {

@@ -339,6 +339,12 @@ async def run_browser_flow(
             await grid.locator(
                 f'.task-calendar-event[data-task-id="{selected_task["id"]}"]'
             ).click()
+            details = calendar.get_by_role("region", name="任务详情", exact=True)
+            await expect(details).to_be_visible()
+            await expect(details.get_by_role("heading", level=4)).to_have_text(
+                selected_task["title"]
+            )
+            await details.get_by_role("button", name="打开原任务", exact=True).click()
             task_row = page.locator(f"#project-task-{selected_task['id']}")
             await expect(task_row).to_be_visible()
             await expect(task_row.locator(".meeting-task-title")).to_have_text(

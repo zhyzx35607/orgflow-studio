@@ -13,7 +13,7 @@ it('creates a task from an edited template draft in another project', async () =
   const [sourceTask] = await defaultGateway.createProjectTasks('ws_nebula', sourceProject.id, 'mem_zhou', [{
     title: '确认发布', assigneeId: 'mem_zhou', dueDate: '2026-12-13', sourcePassage,
   }]);
-  await defaultGateway.updateProjectTask('ws_nebula', sourceTask.id, 'mem_zhou', { checklistItems: ['检查环境'] });
+  await defaultGateway.updateProjectTask('ws_nebula', sourceTask.id, 'mem_lin', { checklistItems: ['检查环境'] });
   const template = await defaultGateway.saveProjectChecklistTemplate(
     'ws_nebula', 'mem_zhou', '发布检查模板', sourceProject.id, [sourceTask.id],
   );

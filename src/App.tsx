@@ -111,6 +111,9 @@ export const App: React.FC = () => {
     defaultGateway.setMode(mode);
     return mode;
   });
+  const taskCalendarContext = `${currentWorkspaceId}:${activeActorId}:${gatewayMode}`;
+  const taskCalendarContextRef = useRef(taskCalendarContext);
+  taskCalendarContextRef.current = taskCalendarContext;
   const [backendAvailable, setBackendAvailable] = useState<boolean>(false);
   const [compilerDraft, setCompilerDraft] = useState<any>(null);
   const [compilerError, setCompilerError] = useState<string>('');
@@ -656,11 +659,26 @@ export const App: React.FC = () => {
             }}
           />
         )}
-        {activeTab === 'task-calendar' && (
+        {activeTab === 'task-calendar' && currentActor && (
           <TaskDueCalendarView
+            key={`${currentWorkspaceId}:${currentActor.id}:${gatewayMode}`}
             tasks={taskCalendarTasks}
             loading={taskCalendarLoading}
             error={taskCalendarError}
+            canEditTaskSchedule={canEditTaskSchedule}
+            onSaveTaskSchedule={async (taskId, startDate, endDate) => {
+              if (!canEditTaskSchedule) throw new Error('当前成员没有编辑任务排期的权限。');
+              const saveContext = taskCalendarContext;
+              const updated = await defaultGateway.updateProjectTask(
+                currentWorkspaceId,
+                taskId,
+                currentActor.id,
+                { startDate, endDate, ...(endDate ? { dueDate: endDate } : {}) },
+              );
+              if (taskCalendarContextRef.current !== saveContext) return;
+              setTaskCalendarTasks((current) => current.map((task) =>
+                task.id === updated.id && task.workspaceId === updated.workspaceId ? updated : task));
+            }}
             onOpenTask={(taskId) => {
               setFocusedMeetingId('');
               setOriginalTaskFocus({ taskId });

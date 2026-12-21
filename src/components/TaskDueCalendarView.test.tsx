@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectTask } from '../types/domain';
@@ -56,7 +56,7 @@ async function readBlob(blob: Blob): Promise<string> {
   });
 }
 
-it('groups dated tasks in the week view, marks status by local date, and opens a task when clicked', () => {
+it('groups dated tasks by local date, opens inline details, and keeps explicit original-task navigation', () => {
   const tasks = [
     makeTask({ id: 'overdue', title: '逾期任务', dueDate: '2026-12-15' }),
     makeTask({ id: 'today', title: '今日任务', dueDate: '2026-12-16' }),
@@ -82,6 +82,11 @@ it('groups dated tasks in the week view, marks status by local date, and opens a
   const todayEvent = screen.getByRole('button', { name: /^打开任务：今日任务/ });
   expect(todayEvent).toHaveAttribute('data-task-id', 'today');
   fireEvent.click(todayEvent);
+  expect(onOpenTask).not.toHaveBeenCalled();
+  const details = screen.getByRole('region', { name: '任务详情' });
+  expect(within(details).getByRole('heading', { name: '今日任务' })).toBeTruthy();
+  expect(details).toHaveTextContent('截止日期：2026-12-16');
+  fireEvent.click(within(details).getByRole('button', { name: '打开原任务' }));
   expect(onOpenTask).toHaveBeenCalledWith('today');
 
   expect(screen.getByRole('button', { name: '上一周' })).toBeTruthy();
@@ -249,4 +254,215 @@ it('clears export feedback when the displayed calendar range changes', () => {
   exportCalendar();
   fireEvent.click(screen.getByRole('button', { name: '周视图' }));
   expect(screen.queryByRole('status')).toBeNull();
+});
+
+const openScheduleEditor = (title: string) => {
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^打开任务：${title}`) }));
+  const details = screen.getByRole('region', { name: '任务详情' });
+  fireEvent.click(within(details).getByRole('button', { name: '调整任务日期' }));
+  return details;
+};
+
+const changeSchedule = (details: HTMLElement, title: string, startDate: string, endDate: string) => {
+  fireEvent.change(within(details).getByLabelText(`开始日期 ${title}`), { target: { value: startDate } });
+  fireEvent.change(within(details).getByLabelText(`结束日期 ${title}`), { target: { value: endDate } });
+};
+
+it.each([
+  { description: 'single-day', startDate: '2026-12-17', endDate: '2026-12-17' },
+  { description: 'multi-day', startDate: '2026-12-14', endDate: '2026-12-19' },
+])('saves a $description schedule inline and reflects the returned task without opening the original page', async ({ startDate, endDate }) => {
+  const task = makeTask({
+    id: 'reschedule',
+    title: '日历内改期任务',
+    dueDate: '2026-12-16',
+    startDate: '2026-12-15',
+    endDate: '2026-12-16',
+  });
+  const onSaveTaskSchedule = vi.fn().mockResolvedValue(undefined);
+  const onOpenTask = vi.fn();
+  const props = { loading: false, error: '', canEditTaskSchedule: true, onSaveTaskSchedule, onOpenTask };
+  const { rerender } = render(<TaskDueCalendarView tasks={[task]} {...props} />);
+
+  const details = openScheduleEditor(task.title);
+  expect(within(details).getByLabelText(`开始日期 ${task.title}`)).toHaveValue('2026-12-15');
+  expect(within(details).getByLabelText(`结束日期 ${task.title}`)).toHaveValue('2026-12-16');
+  changeSchedule(details, task.title, startDate, endDate);
+  fireEvent.click(within(details).getByRole('button', { name: '保存排期' }));
+
+  await waitFor(() => {
+    expect(onSaveTaskSchedule).toHaveBeenCalledTimes(1);
+    expect(onSaveTaskSchedule).toHaveBeenCalledWith(task.id, startDate, endDate);
+  });
+  await within(details).findByRole('status');
+  rerender(<TaskDueCalendarView tasks={[{ ...task, startDate, endDate, dueDate: endDate }]} {...props} />);
+
+  expect(details).toHaveTextContent(`任务排期：${startDate} 至 ${endDate}`);
+  expect(details).toHaveTextContent(`截止日期：${endDate}`);
+  expect(within(details).getByRole('status')).toHaveTextContent('任务排期已保存。');
+  expect(within(details).queryByLabelText(`开始日期 ${task.title}`)).toBeNull();
+  const calendar = screen.getByRole('grid', { name: '任务截止日历' });
+  const event = within(calendar).getByRole('button', { name: new RegExp(`^打开任务：${task.title}`) });
+  expect(event.closest('[role="gridcell"]')).toHaveAttribute('data-date', endDate);
+  expect(onOpenTask).not.toHaveBeenCalled();
+});
+
+it.each([
+  { period: '周视图', startDate: '2026-12-28', endDate: '2026-12-30', cellCount: 7 },
+  { period: '月视图', startDate: '2027-01-11', endDate: '2027-01-14', cellCount: 35 },
+])('follows a saved task outside the visible $period without changing the selected view', async ({ period, startDate, endDate, cellCount }) => {
+  const task = makeTask({ id: 'outside-range', title: '移出当前视图任务', dueDate: '2026-12-16' });
+  const onSaveTaskSchedule = vi.fn().mockResolvedValue(undefined);
+  const props = { loading: false, error: '', canEditTaskSchedule: true, onSaveTaskSchedule, onOpenTask: vi.fn() };
+  const { rerender } = render(<TaskDueCalendarView tasks={[task]} {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: period }));
+  expect(screen.getByRole('grid', { name: '任务截止日历' }).querySelector(`[data-date="${endDate}"]`)).toBeNull();
+
+  const details = openScheduleEditor(task.title);
+  changeSchedule(details, task.title, startDate, endDate);
+  fireEvent.click(within(details).getByRole('button', { name: '保存排期' }));
+  await within(details).findByRole('status');
+  rerender(<TaskDueCalendarView tasks={[{ ...task, startDate, endDate, dueDate: endDate }]} {...props} />);
+
+  expect(screen.getByRole('button', { name: period })).toHaveAttribute('aria-pressed', 'true');
+  const calendar = screen.getByRole('grid', { name: '任务截止日历' });
+  expect(calendar.querySelectorAll('[role="gridcell"]')).toHaveLength(cellCount);
+  expect(within(calendar).getByRole('button', { name: new RegExp(`^打开任务：${task.title}`) })
+    .closest('[role="gridcell"]')).toHaveAttribute('data-date', endDate);
+  expect(onSaveTaskSchedule).toHaveBeenCalledWith(task.id, startDate, endDate);
+  expect(props.onOpenTask).not.toHaveBeenCalled();
+});
+
+it('clears only schedule dates and retains the task deadline and its calendar position', async () => {
+  const task = makeTask({
+    id: 'clear-schedule', title: '清空排期任务', dueDate: '2026-12-16', startDate: '2026-12-15', endDate: '2026-12-16',
+  });
+  const onSaveTaskSchedule = vi.fn().mockResolvedValue(undefined);
+  const props = { loading: false, error: '', canEditTaskSchedule: true, onSaveTaskSchedule, onOpenTask: vi.fn() };
+  const { rerender } = render(<TaskDueCalendarView tasks={[task]} {...props} />);
+
+  const details = openScheduleEditor(task.title);
+  changeSchedule(details, task.title, '', '');
+  fireEvent.click(within(details).getByRole('button', { name: '保存排期' }));
+  await within(details).findByRole('status');
+  rerender(<TaskDueCalendarView tasks={[{ ...task, startDate: null, endDate: null }]} {...props} />);
+
+  expect(onSaveTaskSchedule).toHaveBeenCalledTimes(1);
+  expect(onSaveTaskSchedule).toHaveBeenCalledWith(task.id, null, null);
+  expect(details).toHaveTextContent('任务排期：未安排');
+  expect(details).toHaveTextContent('截止日期：2026-12-16');
+  const calendar = screen.getByRole('grid', { name: '任务截止日历' });
+  expect(within(calendar).getByRole('button', { name: new RegExp(`^打开任务：${task.title}`) })
+    .closest('[role="gridcell"]')).toHaveAttribute('data-date', task.dueDate);
+});
+
+it('discards cancelled schedule drafts and restores persisted dates when editing again', () => {
+  const task = makeTask({
+    id: 'cancel', title: '取消改期任务', dueDate: '2026-12-16', startDate: '2026-12-15', endDate: '2026-12-16',
+  });
+  const onSaveTaskSchedule = vi.fn().mockResolvedValue(undefined);
+  render(<TaskDueCalendarView tasks={[task]} loading={false} error="" canEditTaskSchedule
+    onSaveTaskSchedule={onSaveTaskSchedule} onOpenTask={vi.fn()} />);
+
+  const details = openScheduleEditor(task.title);
+  changeSchedule(details, task.title, '2026-12-18', '2026-12-20');
+  fireEvent.click(within(details).getByRole('button', { name: '取消' }));
+
+  expect(onSaveTaskSchedule).not.toHaveBeenCalled();
+  expect(details).toHaveTextContent('任务排期：2026-12-15 至 2026-12-16');
+  expect(details).toHaveTextContent('截止日期：2026-12-16');
+  expect(within(details).queryByLabelText(`开始日期 ${task.title}`)).toBeNull();
+  fireEvent.click(within(details).getByRole('button', { name: '调整任务日期' }));
+  expect(within(details).getByLabelText(`开始日期 ${task.title}`)).toHaveValue('2026-12-15');
+  expect(within(details).getByLabelText(`结束日期 ${task.title}`)).toHaveValue('2026-12-16');
+  fireEvent.click(within(details).getByRole('button', { name: '关闭任务详情' }));
+  expect(screen.queryByRole('region', { name: '任务详情' })).toBeNull();
+});
+
+it.each([
+  { startDate: '2026-12-17', endDate: '', message: '请同时填写开始日期和结束日期，或同时清空。' },
+  { startDate: '', endDate: '2026-12-17', message: '请同时填写开始日期和结束日期，或同时清空。' },
+  { startDate: '2026-12-18', endDate: '2026-12-17', message: '结束日期不能早于开始日期。' },
+])('rejects invalid schedule $startDate to $endDate without saving or losing the draft', ({ startDate, endDate, message }) => {
+  const task = makeTask({ id: 'invalid-schedule', title: '校验排期任务', dueDate: '2026-12-16' });
+  const onSaveTaskSchedule = vi.fn().mockResolvedValue(undefined);
+  render(<TaskDueCalendarView tasks={[task]} loading={false} error="" canEditTaskSchedule
+    onSaveTaskSchedule={onSaveTaskSchedule} onOpenTask={vi.fn()} />);
+
+  const details = openScheduleEditor(task.title);
+  changeSchedule(details, task.title, startDate, endDate);
+  fireEvent.click(within(details).getByRole('button', { name: '保存排期' }));
+
+  expect(within(details).getByRole('alert')).toHaveTextContent(message);
+  expect(within(details).getByLabelText(`开始日期 ${task.title}`)).toHaveValue(startDate);
+  expect(within(details).getByLabelText(`结束日期 ${task.title}`)).toHaveValue(endDate);
+  expect(onSaveTaskSchedule).not.toHaveBeenCalled();
+});
+
+it('keeps schedule drafts after a failed save and retries the same dates successfully', async () => {
+  const task = makeTask({ id: 'retry', title: '保存失败重试任务', dueDate: '2026-12-16' });
+  const onSaveTaskSchedule = vi.fn()
+    .mockRejectedValueOnce(new Error('网络暂时不可用，请重试。'))
+    .mockResolvedValueOnce(undefined);
+  render(<TaskDueCalendarView tasks={[task]} loading={false} error="" canEditTaskSchedule
+    onSaveTaskSchedule={onSaveTaskSchedule} onOpenTask={vi.fn()} />);
+
+  const details = openScheduleEditor(task.title);
+  changeSchedule(details, task.title, '2026-12-17', '2026-12-19');
+  fireEvent.click(within(details).getByRole('button', { name: '保存排期' }));
+
+  expect(await within(details).findByRole('alert')).toHaveTextContent('任务排期未保存：网络暂时不可用，请重试。');
+  expect(within(details).getByLabelText(`开始日期 ${task.title}`)).toHaveValue('2026-12-17');
+  expect(within(details).getByLabelText(`结束日期 ${task.title}`)).toHaveValue('2026-12-19');
+  expect(details).toHaveTextContent('截止日期：2026-12-16');
+  expect(details).toHaveTextContent('任务排期：未安排');
+  expect(within(details).getByRole('button', { name: '保存排期' })).toBeEnabled();
+  fireEvent.click(within(details).getByRole('button', { name: '保存排期' }));
+
+  expect(await within(details).findByRole('status')).toHaveTextContent('任务排期已保存。');
+  expect(onSaveTaskSchedule).toHaveBeenCalledTimes(2);
+  expect(onSaveTaskSchedule).toHaveBeenNthCalledWith(1, task.id, '2026-12-17', '2026-12-19');
+  expect(onSaveTaskSchedule).toHaveBeenNthCalledWith(2, task.id, '2026-12-17', '2026-12-19');
+  expect(within(details).queryByRole('alert')).toBeNull();
+});
+
+it('prevents duplicate submissions and conflicting edits while a schedule save is pending', async () => {
+  const task = makeTask({ id: 'pending', title: '正在保存任务', dueDate: '2026-12-16' });
+  let resolveSave: () => void = () => undefined;
+  const onSaveTaskSchedule = vi.fn(() => new Promise<void>((resolve) => { resolveSave = resolve; }));
+  render(<TaskDueCalendarView tasks={[task]} loading={false} error="" canEditTaskSchedule
+    onSaveTaskSchedule={onSaveTaskSchedule} onOpenTask={vi.fn()} />);
+
+  const details = openScheduleEditor(task.title);
+  changeSchedule(details, task.title, '2026-12-17', '2026-12-18');
+  fireEvent.click(within(details).getByRole('button', { name: '保存排期' }));
+
+  expect(within(details).getByRole('button', { name: '正在保存…' })).toBeDisabled();
+  expect(within(details).getByRole('button', { name: '取消' })).toBeDisabled();
+  expect(within(details).getByRole('button', { name: '关闭任务详情' })).toBeDisabled();
+  expect(within(details).getByLabelText(`开始日期 ${task.title}`)).toBeDisabled();
+  expect(within(details).getByLabelText(`结束日期 ${task.title}`)).toBeDisabled();
+  fireEvent.click(within(details).getByRole('button', { name: '正在保存…' }));
+  expect(onSaveTaskSchedule).toHaveBeenCalledTimes(1);
+
+  resolveSave();
+  expect(await within(details).findByRole('status')).toHaveTextContent('任务排期已保存。');
+});
+
+it('keeps task details and original navigation available to a read-only member but never exposes schedule editing', () => {
+  const task = makeTask({ id: 'readonly', title: '只读任务', dueDate: '2026-12-16' });
+  const onSaveTaskSchedule = vi.fn().mockResolvedValue(undefined);
+  const onOpenTask = vi.fn();
+  render(<TaskDueCalendarView tasks={[task]} loading={false} error="" canEditTaskSchedule={false}
+    onSaveTaskSchedule={onSaveTaskSchedule} onOpenTask={onOpenTask} />);
+
+  fireEvent.click(screen.getByRole('button', { name: /^打开任务：只读任务/ }));
+  const details = screen.getByRole('region', { name: '任务详情' });
+  expect(details).toHaveTextContent('当前账号仅有查看权限，无法调整任务日期。');
+  expect(within(details).queryByRole('button', { name: '调整任务日期' })).toBeNull();
+  expect(within(details).queryByLabelText(`开始日期 ${task.title}`)).toBeNull();
+  fireEvent.click(within(details).getByRole('button', { name: '打开原任务' }));
+  expect(onOpenTask).toHaveBeenCalledTimes(1);
+  expect(onOpenTask).toHaveBeenCalledWith(task.id);
+  expect(onSaveTaskSchedule).not.toHaveBeenCalled();
 });

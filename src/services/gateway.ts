@@ -58,6 +58,20 @@ function validateLeaveDates(startDate: string, endDate: string): void {
   if (startDate > endDate) throw new Error('End date must be on or after start date.');
 }
 
+function validateProjectTaskDates(startDate: string | null, endDate: string | null): void {
+  if ((startDate === null) !== (endDate === null)) {
+    throw new Error('请同时填写开始日期和结束日期，或同时清空。');
+  }
+  if (startDate === null || endDate === null) return;
+  if (
+    !isValidTimeEntryDate(startDate) || !isValidTimeEntryDate(endDate)
+    || startDate < '0001-01-01' || endDate < '0001-01-01'
+  ) {
+    throw new Error('请选择有效的任务开始日期和结束日期。');
+  }
+  if (startDate > endDate) throw new Error('结束日期不能早于开始日期。');
+}
+
 interface MeetingStore {
   meetings: Meeting[];
   actions: MeetingAction[];
@@ -1553,11 +1567,20 @@ export class OrgFlowGateway {
     const bundle = loadLocalBundle();
     const actor = bundle.members.find((member) => member.id === actorId && member.workspaceId === workspaceId);
     const isAssigned = existing.assigneeId === actorId;
-    const canEdit = isAssigned || actor?.roleIds.some((roleId) => {
+    const canEditTask = actor?.roleIds.some((roleId) => {
       const role = bundle.roles.find((item) => item.id === roleId && item.workspaceId === workspaceId);
       return role?.permissions.includes('schema:edit') || role?.permissions.includes('org:admin');
     });
-    if (!canEdit) throw new Error('当前成员没有编辑此任务的权限。');
+    const providedFields = Object.entries(edits).filter(([, value]) => value !== undefined);
+    const canEditAssignedFields = Boolean(actor) && isAssigned && providedFields.length > 0
+      && providedFields.every(([field]) => field === 'status' || field === 'dueDate');
+    if (!canEditTask && !canEditAssignedFields) throw new Error('当前成员没有编辑此任务的权限。');
+    const hasScheduleEdits = edits.startDate !== undefined || edits.endDate !== undefined;
+    const startDate = edits.startDate === undefined ? existing.startDate ?? null : edits.startDate;
+    const endDate = edits.endDate === undefined ? existing.endDate ?? null : edits.endDate;
+    if (hasScheduleEdits) {
+      validateProjectTaskDates(startDate, endDate);
+    }
     const assignee = edits.assigneeId
       ? bundle.members.find((member) => member.id === edits.assigneeId && member.workspaceId === workspaceId)
       : undefined;
@@ -1595,6 +1618,8 @@ export class OrgFlowGateway {
     const updated: ProjectTask = {
       ...existing,
       ...edits,
+      startDate,
+      endDate,
       dueDate: edits.dueDate ?? existing.dueDate,
       ...(assignee ? { assigneeName: assignee.name } : {}),
       updatedAt: new Date().toISOString(),
@@ -1610,12 +1635,7 @@ export class OrgFlowGateway {
     startDate: string | null,
     endDate: string | null,
   ): Promise<ProjectTask> {
-    if (Boolean(startDate) !== Boolean(endDate)) {
-      throw new Error('请同时填写开始日期和结束日期，或同时清空。');
-    }
-    if (startDate && endDate && startDate > endDate) {
-      throw new Error('结束日期不能早于开始日期。');
-    }
+    validateProjectTaskDates(startDate, endDate);
     if (this.mode === 'fastapi') {
       const response = await fetch(`${this.apiBaseUrl}/workspaces/${workspaceId}/tasks/${taskId}`, {
         method: 'PATCH',
