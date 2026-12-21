@@ -1,0 +1,101 @@
+任务日历 smoke 失败：Locator expected to have count '1'
+Actual value: 0
+Call log:
+  - Expect "to_have_count" get_by_role("grid", name="任务截止日历", exact=True).locator(".task-calendar-event[data-task-id=\"task_ab9de5db5aa6\"]") with timeout 30000ms
+  - waiting for get_by_role("grid", name="任务截止日历", exact=True).locator(".task-calendar-event[data-task-id=\"task_ab9de5db5aa6\"]")
+    64 × locator resolved to 0 elements
+       - unexpected value "0"
+
+页面 URL：http://<回环地址>:34983/
+页面内容：OrgFlow Studio
+元数据驱动组织协同与安全 AST 动态表单底座
+项目日历
+任务日历
+个人今日清单
+成员任务负载
+成员周负载
+Form Studio 设计器
+多级会签与工单流转
+1
+制度一键编译
+会议纪要行动项
+Meeting Finder
+组织权限与知识卡片
+休假与团队日历
+Team Directory
+组织仓库
+项目工时与周报
+空间:
+海港生科研究院
+星云智造协同空间
+林知夏 · 首席平台架构师
+周牧野 · 研发总监
+陈予安 · 供应链合规专家
+苏瑾言 · 财务风控总监 (CFO)
+许星河 · 硬件系统工程师
+离线 LocalStorage 网关
+FastAPI 后端网关 (在线)
+任务截止日历
+
+2026年12月14日 至 2026年12月20日
+
+周视图
+月视图
+上一周
+本周
+下一周
+一
+二
+三
+四
+五
+六
+日
+14
+15
+16
+17
+18
+19
+Smoke overdue task task-calendar-j7kt0jjc
+已逾期
+20
+今天
+Smoke completed task task-calendar-j7kt0jjc
+已完成
+已逾期
+3天内到期
+已完成
+进行中
+console.error=0，pageerror=0，HTTP 5xx=0
+backend.log：
+INFO:     Started server process [3254]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://<回环地址>:58899 (Press CTRL+C to quit)
+INFO:     <回环地址>:59094 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     <回环地址>:54568 - "POST /api/workspaces/ws_nebula/meetings HTTP/1.1" 201 Created
+INFO:     <回环地址>:54584 - "POST /api/workspaces/ws_nebula/meetings/meeting_21b83b6496cd/tasks HTTP/1.1" 201 Created
+INFO:     <回环地址>:54586 - "PATCH /api/workspaces/ws_nebula/tasks/task_141fa9e028c8 HTTP/1.1" 200 OK
+INFO:     <回环地址>:54594 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     <回环地址>:54602 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     <回环地址>:54616 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     <回环地址>:54630 - "GET /api/workspaces HTTP/1.1" 200 OK
+INFO:     <回环地址>:54632 - "GET /api/workspaces/ws_nebula/snapshot HTTP/1.1" 200 OK
+INFO:     <回环地址>:54650 - "GET /api/workspaces/ws_nebula/leave-requests?employeeId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:54642 - "GET /api/workspaces/ws_nebula/leave-requests HTTP/1.1" 200 OK
+INFO:     <回环地址>:54658 - "GET /api/workspaces/ws_nebula/leave-requests?managerId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:54674 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+
+vite.log：
+
+> orgflow-studio@1.0.0 dev
+> vite --host <回环地址> --port 34983 --strictPort
+
+
+  VITE v6.4.6  ready in 173 ms
+
+  ➜  Local:   http://<回环地址>:34983/
+
+已准备 3 条带截止日期的任务（逾期、3 天内到期、已完成）和 1 条无截止日期任务。
+复用现有 Chromium：<CI工作目录>/.tmp/playwright-browsers/chromium-1260/chrome-linux64/chrome

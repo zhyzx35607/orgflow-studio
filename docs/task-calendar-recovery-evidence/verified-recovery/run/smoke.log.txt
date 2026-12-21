@@ -1,0 +1,10 @@
+启动：<Python解释器> -m uvicorn app.main:app --host <回环地址> --port 40999（cwd=<仓库目录>/backend）
+启动：npm run dev -- --host <回环地址> --port 47357 --strictPort --config <恢复运行目录>/vite.recovery.config.mjs --configLoader runner（cwd=<仓库目录>）
+已准备 3 条带截止日期的任务（逾期、3 天内到期、已完成）和 1 条无截止日期任务。
+Chromium 短运行路径：<Chromium短运行目录> -> <恢复运行目录>/browser-tmp
+复用现有 Chromium：<Playwright缓存>/chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell
+周视图状态、截止日期单元格和无截止日期任务过滤通过。
+月视图状态、截止日期单元格和无截止日期任务过滤通过。
+console.error=0，pageerror=0，HTTP 5xx=0。
+真实编辑、完成、返回日历及周/月/年边界验证通过；其他任务未变。
+console.error=0，pageerror=0，HTTP 5xx=0。

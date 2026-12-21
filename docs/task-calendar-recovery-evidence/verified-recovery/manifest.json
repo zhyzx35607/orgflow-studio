@@ -1,0 +1,245 @@
+{
+  "policy": "仅发布顶层及 runner-temp 白名单文件；.log 更名为 .log.txt；保留所有文本行、异常和请求状态；PNG 原样复制；不发布 SQLite、ZIP 或缓存",
+  "loopbackPolicy": "不发布任何 IP 地址（含回环地址）；网络位置使用跨文件一致的占位符",
+  "provenance": {
+    "runId": "orgflow-calendar-recovery-20261221T074354.793498Z",
+    "sourceLabel": "$TMPDIR/orgflow-calendar-recovery-20261221T074354.793498Z",
+    "capture": "无参数恢复运行；报告 status=passed；时间为 2026-12-21T07:43:54.793892Z 至 2026-12-21T07:44:51.887236Z",
+    "browser": "cached headless_shell-1260",
+    "syntheticIsolation": "仅含合成 seed 工作区 ws_nebula 及其生成的 smoke tasks；未包含真实用户或客户资料、邮箱、地址、令牌、评论或附件",
+    "sourcePublicRelationship": "sourceSha256 是恢复运行源文件摘要；publishedSha256 是本目录脱敏后文件摘要；摘要相同表示文件按源字节复制",
+    "pngIntegrity": "16 张 PNG 均按源字节复制，源摘要与发布摘要相同；8 个唯一摘要来自边界捕获的相同画面",
+    "textIntegrity": "发布文本保留源行数；源 .log 文件统一发布为 .log.txt",
+    "sanitizationRules": [
+      "替换源运行目录、仓库目录、浏览器缓存、临时目录、Python 和 Chromium 运行路径",
+      "将所有 IP 地址替换为占位符；扫描未发现真实邮箱或秘密模式",
+      "移除 ANSI 转义和尾随空白（本次计数均为 0）",
+      "排除 SQLite、ZIP、缓存、browser-tmp、node-cache、npm-cache、vite-cache 及恢复配置"
+    ],
+    "replacementAccounting": "publisher 的 machinePath=68 是合并计数，涵盖路径、网络地址和 npm banner 的显式替换；ansi=0、secretPattern=0、trailingWhitespaceLines=0"
+  },
+  "replacements": {
+    "ansi": 0,
+    "machinePath": 68,
+    "secretPattern": 0,
+    "trailingWhitespaceLines": 0
+  },
+  "excluded": [
+    "run/browser-tmp",
+    "run/node-cache",
+    "run/npm-cache",
+    "run/orgflow.sqlite3",
+    "run/vite-cache",
+    "run/vite.recovery.config.mjs"
+  ],
+  "files": [
+    {
+      "path": "run/00-original-after.json",
+      "sourceSha256": "f94c697e7e120b2e9be36207cdb5c271ce8ed10c25498a769cccebacb973fc9a",
+      "publishedSha256": "f94c697e7e120b2e9be36207cdb5c271ce8ed10c25498a769cccebacb973fc9a",
+      "publishedBytes": 8699,
+      "sourceLines": 229,
+      "publishedLines": 229
+    },
+    {
+      "path": "run/00-original-before.json",
+      "sourceSha256": "f94c697e7e120b2e9be36207cdb5c271ce8ed10c25498a769cccebacb973fc9a",
+      "publishedSha256": "f94c697e7e120b2e9be36207cdb5c271ce8ed10c25498a769cccebacb973fc9a",
+      "publishedBytes": 8699,
+      "sourceLines": 229,
+      "publishedLines": 229
+    },
+    {
+      "path": "run/01-baseline.json",
+      "sourceSha256": "0ae69f13626d3d7ced9080870655f0b9206c340494c0498e30c86edc316342e8",
+      "publishedSha256": "0ae69f13626d3d7ced9080870655f0b9206c340494c0498e30c86edc316342e8",
+      "publishedBytes": 19391,
+      "sourceLines": 493,
+      "publishedLines": 493
+    },
+    {
+      "path": "run/01-calendar-before.png",
+      "sourceSha256": "e075698d4dff00fccf74c5f943ded231c8501e894d7d88a04e21cf853c60de65",
+      "publishedSha256": "e075698d4dff00fccf74c5f943ded231c8501e894d7d88a04e21cf853c60de65",
+      "publishedBytes": 89313,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/02-after-edit.json",
+      "sourceSha256": "b7e827872c26dd09b7960ebe707e8823b74042a8659aa616e6f638dce5bf4f57",
+      "publishedSha256": "b7e827872c26dd09b7960ebe707e8823b74042a8659aa616e6f638dce5bf4f57",
+      "publishedBytes": 19383,
+      "sourceLines": 493,
+      "publishedLines": 493
+    },
+    {
+      "path": "run/02-task-edited.png",
+      "sourceSha256": "78024af30c3fae84c7d07f14099e3f5239d5d04e17605547157670015b22d563",
+      "publishedSha256": "78024af30c3fae84c7d07f14099e3f5239d5d04e17605547157670015b22d563",
+      "publishedBytes": 660438,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/03-after-complete.json",
+      "sourceSha256": "bcf951dd118fd5e8f2a6af369f0c57cbe1dfcb9ae1fd86d15f8a3e2bf75ae9f2",
+      "publishedSha256": "bcf951dd118fd5e8f2a6af369f0c57cbe1dfcb9ae1fd86d15f8a3e2bf75ae9f2",
+      "publishedBytes": 19393,
+      "sourceLines": 493,
+      "publishedLines": 493
+    },
+    {
+      "path": "run/03-task-completed.png",
+      "sourceSha256": "00db33f4b6bc344b6a203aa0745ae7829149f9b3df92fe16e81ac48fa849d130",
+      "publishedSha256": "00db33f4b6bc344b6a203aa0745ae7829149f9b3df92fe16e81ac48fa849d130",
+      "publishedBytes": 660315,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/04-after-navigation.json",
+      "sourceSha256": "bcf951dd118fd5e8f2a6af369f0c57cbe1dfcb9ae1fd86d15f8a3e2bf75ae9f2",
+      "publishedSha256": "bcf951dd118fd5e8f2a6af369f0c57cbe1dfcb9ae1fd86d15f8a3e2bf75ae9f2",
+      "publishedBytes": 19393,
+      "sourceLines": 493,
+      "publishedLines": 493
+    },
+    {
+      "path": "run/04-calendar-completed.png",
+      "sourceSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedBytes": 97335,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/backend.log.txt",
+      "sourceSha256": "3b5191c0daeea97444dfbf4c2aa2c5c4ccd1d7303c673858f9a8068eba558ece",
+      "publishedSha256": "df64727daa8d2f58d966096fe458868f9b1d4f9574b99e477792ab9975abcf75",
+      "publishedBytes": 5346,
+      "sourceLines": 60,
+      "publishedLines": 60
+    },
+    {
+      "path": "run/boundary-month-month_end.png",
+      "sourceSha256": "7bf428afe5054020b4d9c68fc6b0e48035563156865c7134ae805a63d993fdb2",
+      "publishedSha256": "7bf428afe5054020b4d9c68fc6b0e48035563156865c7134ae805a63d993fdb2",
+      "publishedBytes": 118892,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/boundary-month-month_start.png",
+      "sourceSha256": "b6b60db2c0a8ca4298f74a8323e22602222db9a96c9ccc76c4034891b43503b5",
+      "publishedSha256": "b6b60db2c0a8ca4298f74a8323e22602222db9a96c9ccc76c4034891b43503b5",
+      "publishedBytes": 104843,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/boundary-month-week_end.png",
+      "sourceSha256": "7bf428afe5054020b4d9c68fc6b0e48035563156865c7134ae805a63d993fdb2",
+      "publishedSha256": "7bf428afe5054020b4d9c68fc6b0e48035563156865c7134ae805a63d993fdb2",
+      "publishedBytes": 118892,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/boundary-month-week_start.png",
+      "sourceSha256": "7bf428afe5054020b4d9c68fc6b0e48035563156865c7134ae805a63d993fdb2",
+      "publishedSha256": "7bf428afe5054020b4d9c68fc6b0e48035563156865c7134ae805a63d993fdb2",
+      "publishedBytes": 118892,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/boundary-month-year_end.png",
+      "sourceSha256": "1dfa1a7cbd67610065f44aee684736120c86468db5c42d75353422c1eec2b7f0",
+      "publishedSha256": "1dfa1a7cbd67610065f44aee684736120c86468db5c42d75353422c1eec2b7f0",
+      "publishedBytes": 118901,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/boundary-month-year_start.png",
+      "sourceSha256": "b6b60db2c0a8ca4298f74a8323e22602222db9a96c9ccc76c4034891b43503b5",
+      "publishedSha256": "b6b60db2c0a8ca4298f74a8323e22602222db9a96c9ccc76c4034891b43503b5",
+      "publishedBytes": 104843,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/boundary-week-month_end.png",
+      "sourceSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedBytes": 97335,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/boundary-week-month_start.png",
+      "sourceSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedBytes": 97335,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/boundary-week-week_end.png",
+      "sourceSha256": "a875405e014b7a0a9eb94721ffe99e923316f688298e33628303fc4d460750a1",
+      "publishedSha256": "a875405e014b7a0a9eb94721ffe99e923316f688298e33628303fc4d460750a1",
+      "publishedBytes": 85794,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/boundary-week-week_start.png",
+      "sourceSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedBytes": 97335,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/boundary-week-year_end.png",
+      "sourceSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedBytes": 97335,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/boundary-week-year_start.png",
+      "sourceSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedSha256": "5ba42857446934763514715e63b0c43007a4a30648805e5e68cea113da6faf44",
+      "publishedBytes": 97335,
+      "sourceLines": null,
+      "publishedLines": null
+    },
+    {
+      "path": "run/report.json",
+      "sourceSha256": "90c83fe5ba51e631c1a59c5c4d1d6d684cf30854ae27432cf4636e6964b28d36",
+      "publishedSha256": "3a5be01b8cbea810660114e375feac8b3461b4ebbd490635e78cada99ba2a0fb",
+      "publishedBytes": 5056,
+      "sourceLines": 198,
+      "publishedLines": 198
+    },
+    {
+      "path": "run/smoke.log.txt",
+      "sourceSha256": "0114cc017f6835ab6d729ab0b4c500a0b616b00915ba9e7dc16a99d96a28b9db",
+      "publishedSha256": "4d67c015ca408d8b71f735999ab8986cd99ad7f5f7df6d4eed2e708f638a2852",
+      "publishedBytes": 961,
+      "sourceLines": 10,
+      "publishedLines": 10
+    },
+    {
+      "path": "run/vite.log.txt",
+      "sourceSha256": "352df92e1ca25be76bd7f8103ac1ab9f65a1f4d9b67b10282690e11bf83feb68",
+      "publishedSha256": "effcc210705050132e279a11de14435969e38d44fe912d4c04a18bda770bb35e",
+      "publishedBytes": 252,
+      "sourceLines": 8,
+      "publishedLines": 8
+    }
+  ]
+}

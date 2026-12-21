@@ -1,0 +1,60 @@
+INFO:     Started server process [2531108]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://<回环地址>:40999 (Press CTRL+C to quit)
+INFO:     <回环地址>:48100 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     <回环地址>:48106 - "POST /api/workspaces/ws_nebula/meetings HTTP/1.1" 201 Created
+INFO:     <回环地址>:48114 - "POST /api/workspaces/ws_nebula/meetings/meeting_c4d6f9596413/tasks HTTP/1.1" 201 Created
+INFO:     <回环地址>:48122 - "PATCH /api/workspaces/ws_nebula/tasks/task_2a0d91ba21e2 HTTP/1.1" 200 OK
+INFO:     <回环地址>:48132 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+INFO:     <回环地址>:36418 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     <回环地址>:36426 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     <回环地址>:36434 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     <回环地址>:36442 - "GET /api/workspaces HTTP/1.1" 200 OK
+INFO:     <回环地址>:36446 - "GET /api/workspaces/ws_nebula/snapshot HTTP/1.1" 200 OK
+INFO:     <回环地址>:36466 - "GET /api/workspaces/ws_nebula/leave-requests?employeeId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:36452 - "GET /api/workspaces/ws_nebula/leave-requests HTTP/1.1" 200 OK
+INFO:     <回环地址>:36474 - "GET /api/workspaces/ws_nebula/leave-requests?managerId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:36488 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+INFO:     <回环地址>:43052 - "GET /api/workspaces/ws_nebula/meetings HTTP/1.1" 200 OK
+INFO:     <回环地址>:43060 - "GET /api/workspaces/ws_nebula/tasks?actorId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43076 - "GET /api/workspaces/ws_nebula/time-entries?actorId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43088 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+INFO:     <回环地址>:43092 - "GET /api/workspaces/ws_nebula/tasks?actorId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43090 - "GET /api/workspaces/ws_nebula/meetings HTTP/1.1" 200 OK
+INFO:     <回环地址>:43114 - "GET /api/workspaces/ws_nebula/tasks/task_f951a1d7f76b/attachments HTTP/1.1" 200 OK
+INFO:     <回环地址>:43098 - "GET /api/workspaces/ws_nebula/tasks/task_f951a1d7f76b/comments?actorId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43116 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+INFO:     <回环地址>:43122 - "POST /api/workspaces/ws_nebula/meetings/meeting_c4d6f9596413/tasks HTTP/1.1" 201 Created
+INFO:     <回环地址>:43138 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+INFO:     <回环地址>:43152 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     <回环地址>:43166 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     <回环地址>:43168 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     <回环地址>:43176 - "GET /api/workspaces HTTP/1.1" 200 OK
+INFO:     <回环地址>:43180 - "GET /api/workspaces/ws_nebula/snapshot HTTP/1.1" 200 OK
+INFO:     <回环地址>:43192 - "GET /api/workspaces/ws_nebula/leave-requests?employeeId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43182 - "GET /api/workspaces/ws_nebula/leave-requests HTTP/1.1" 200 OK
+INFO:     <回环地址>:43208 - "GET /api/workspaces/ws_nebula/leave-requests?managerId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43222 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+INFO:     <回环地址>:43226 - "GET /api/workspaces/ws_nebula/meetings HTTP/1.1" 200 OK
+INFO:     <回环地址>:43248 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+INFO:     <回环地址>:43228 - "GET /api/workspaces/ws_nebula/tasks?actorId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43260 - "GET /api/workspaces/ws_nebula/meetings HTTP/1.1" 200 OK
+INFO:     <回环地址>:43238 - "GET /api/workspaces/ws_nebula/time-entries?actorId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43274 - "GET /api/workspaces/ws_nebula/tasks?actorId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43290 - "GET /api/workspaces/ws_nebula/tasks/task_f951a1d7f76b/attachments HTTP/1.1" 200 OK
+INFO:     <回环地址>:43276 - "GET /api/workspaces/ws_nebula/tasks/task_f951a1d7f76b/comments?actorId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43296 - "GET /api/workspaces/ws_nebula/tasks/task_f951a1d7f76b/comments?actorId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43292 - "GET /api/workspaces/ws_nebula/tasks/task_f951a1d7f76b/attachments HTTP/1.1" 200 OK
+INFO:     <回环地址>:43314 - "GET /api/workspaces/ws_nebula/tasks?actorId=mem_lin HTTP/1.1" 200 OK
+INFO:     <回环地址>:43308 - "GET /api/workspaces/ws_nebula/meetings HTTP/1.1" 200 OK
+INFO:     <回环地址>:43320 - "PATCH /api/workspaces/ws_nebula/tasks/task_f951a1d7f76b HTTP/1.1" 200 OK
+INFO:     <回环地址>:43324 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+INFO:     <回环地址>:43330 - "PATCH /api/workspaces/ws_nebula/tasks/task_f951a1d7f76b HTTP/1.1" 200 OK
+INFO:     <回环地址>:43336 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+INFO:     <回环地址>:36512 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+INFO:     <回环地址>:50222 - "GET /api/workspaces/ws_nebula/tasks HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [2531108]

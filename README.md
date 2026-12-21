@@ -63,7 +63,7 @@ npm ci && npm run dev
 
 ### 前后端完整运行
 
-需要 Python 3、Node.js 和 npm。在仓库根目录创建独立 Python 环境并安装依赖，避免与系统中已有的包混用。虚拟环境和临时数据使用 `TMPDIR`，未设置时使用 Git 忽略的 `.tmp` 目录：
+以下示例使用 Python 3.12、Node.js 20 和 npm。从仓库根目录运行以下命令，创建 Python 虚拟环境并安装依赖。`TMPDIR` 未设置时，虚拟环境和临时数据使用仓库的 `.tmp` 目录。
 
 ```bash
 export TMPDIR="${TMPDIR:-$PWD/.tmp}"
@@ -74,22 +74,23 @@ python -m pip install -r backend/requirements.txt
 npm ci
 ```
 
-安装后端依赖时也会以可编辑模式安装仓库内的 `orgflow_studio` 包，因此从 `backend` 目录启动服务无需额外设置 `PYTHONPATH`。
+安装后端依赖时会一并安装仓库内的 `orgflow_studio` 包。
 
-在一个终端启动后端：
-
-```bash
-cd backend
-uvicorn app.main:app --reload --port 8000
-```
-
-在另一个终端从仓库根目录启动前端：
+在已激活虚拟环境的终端中，从仓库根目录启动后端。
 
 ```bash
-npm run dev
+python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-在页面右上角切换到 FastAPI 后端模式。SQLite 默认数据库位于 `backend/data/orgflow.sqlite3`。测试或临时运行时，可通过 `ORGFLOW_DB_PATH` 指定数据库文件，例如 `ORGFLOW_DB_PATH="$TMPDIR/orgflow.sqlite3"`。
+SQLite 默认数据库位于 `backend/data/orgflow.sqlite3`。试用时可以在后端启动命令前加 `ORGFLOW_DB_PATH="$TMPDIR/orgflow.sqlite3"`，使用独立的数据库文件。
+
+另开一个终端，从仓库根目录启动前端。
+
+```bash
+ORGFLOW_API_TARGET=http://127.0.0.1:8000 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+打开 `http://127.0.0.1:5173`，在页面右上角选择「FastAPI 后端网关 (在线)」。如果需要更换后端端口，同时修改前端命令中的 `ORGFLOW_API_TARGET`。
 
 ### 审批工作流下一步负责人冒烟验证
 
@@ -281,16 +282,106 @@ PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.
 
 ## 工作区任务日历
 
-从导航打开「任务日历」，可在周视图和月视图间切换，查看工作区所有项目中有截止日期的任务。逾期、即将到期和已完成任务会使用醒目的视觉状态标记；没有截止日期的任务不会列入日历。点击任务可打开对应的现有任务详情。
+从导航打开「任务日历」，可在周视图和月视图间切换，查看工作区所有项目中有截止日期的任务。周视图采用周一至周日的自然周，使用「上一周」「本周」「下一周」导航；月视图使用「上个月」「本月」「下个月」导航。任务仅显示在截止日期所属的日期单元格中，逾期、3 天内到期和已完成任务有不同状态标记；没有截止日期的任务不会列入日历。点击任务可打开对应的现有任务详情。
 
-在仓库根目录的 Python 环境中安装后端与 Playwright 依赖，并准备 npm 包。保留已设置的 `PLAYWRIGHT_BROWSERS_PATH`；若 Chromium 缓存在其他目录，可将变量指向该已有缓存，无需重复下载：
+### 安装与临时目录
+
+使用 Python 3.12、Node.js 20、npm 和已有的 Chromium。在仓库根目录运行以下命令，导出可写的 `TMPDIR` 并安装后端和冒烟依赖。虚拟环境、构建缓存和临时数据保存在 `$TMPDIR`。将 `PLAYWRIGHT_BROWSERS_PATH` 指向已有的 Chromium 缓存，默认使用 `$HOME/.cache/ms-playwright`。
 
 ```bash
-python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
-npm ci
+export TMPDIR="${TMPDIR:-/tmp/orgflow-task-calendar-recovery}"
+export PIP_CACHE_DIR="$TMPDIR/pip-cache"
+export npm_config_cache="$TMPDIR/npm-cache"
+export NODE_COMPILE_CACHE="$TMPDIR/node-cache"
+export PYTHONPYCACHEPREFIX="$TMPDIR/pycache"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
-python scripts/smoke_task_calendar.py
+export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+mkdir -p "$TMPDIR/fixtures" "$TMPDIR/evidence"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+python3 -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+npm ci
 ```
+
+### 真实服务与页面操作
+
+从仓库根目录启动 FastAPI 后端和 Vite 前端。两个终端中的 `$TMPDIR` 应与安装时一致。
+
+在第一个终端启动后端。
+
+```bash
+export TMPDIR="${TMPDIR:-/tmp/orgflow-task-calendar-recovery}"
+export PYTHONPYCACHEPREFIX="$TMPDIR/pycache"
+mkdir -p "$TMPDIR/fixtures"
+ORGFLOW_DB_PATH="$TMPDIR/fixtures/task-calendar.sqlite3" \
+  "$TMPDIR/venv/bin/python3" -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
+
+在第二个终端启动前端。
+
+```bash
+export TMPDIR="${TMPDIR:-/tmp/orgflow-task-calendar-recovery}"
+export npm_config_cache="$TMPDIR/npm-cache"
+export NODE_COMPILE_CACHE="$TMPDIR/node-cache"
+ORGFLOW_API_TARGET=http://127.0.0.1:8000 \
+  npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+打开 `http://127.0.0.1:5173`，在右上角选择「FastAPI 后端网关 (在线)」，再点击顶栏「任务日历」。按截止日期切换到任务所属周或月，查看任务状态并点击任务卡片打开详情。如果后端端口已被占用，请修改后端命令的 `--port`，并同步修改前端的 `ORGFLOW_API_TARGET`。
+
+### 浏览器冒烟与当前 CI 恢复
+
+完成依赖安装后，在已激活虚拟环境的终端中从仓库根目录运行恢复验证。脚本会启动 FastAPI、Vite 和已有的 Chromium，并在 `$TMPDIR` 下创建临时数据库。
+
+```bash
+python3 scripts/smoke_orgflow_task_calendar_recovery.py
+```
+
+恢复脚本会先运行原任务日历冒烟，再通过任务详情修改标题和截止日期并完成任务。它返回日历检查结果，对照页面、API 和 SQLite 验证其他任务的数据及周、月、年边界。
+
+脚本会打印证据目录，默认为 `$TMPDIR/orgflow-calendar-recovery-<UTC 时间戳>`，其中包含 `report.json`、`smoke.log`、后端和 Vite 日志、截图、阶段快照及临时 SQLite 数据库。使用 `--output-dir` 可指定 `$TMPDIR` 下的独立目录，已有目录须为空。使用 `--browser-executable` 可指定已有的 Chromium 可执行文件。
+
+也可单独运行原冒烟。它同样支持 `--browser-executable`，退出时会停止服务并清理临时数据库和服务日志。
+
+```bash
+set -o pipefail
+python3 scripts/smoke_task_calendar.py 2>&1 | tee "$TMPDIR/evidence/task-calendar-smoke.log"
+```
+
+任务日历按周一至周日正确划分自然周。原冒烟固定在本周查找任务，即使任务的截止日期落在相邻周。修复后的冒烟按截止日期导航到所属周或月，再核对任务数量、日期单元格、状态、无截止日期任务的过滤和详情跳转。历史失败日志和复现步骤见 [任务日历恢复诊断](docs/task-calendar-recovery-evidence/diagnosis.md)。
+
+提交 `8e0775b61b2047fcae019ac54d9262734aead42a` 对应的远端 CI 已通过，运行记录见 [CI #215](https://github.com/zhyzx35607/orgflow-studio/actions/runs/50734035694)。
+
+### 完整工作流复跑与只读审计
+
+团队目录和项目日历冒烟要求 `PLAYWRIGHT_BROWSERS_PATH` 解析后的缓存根目录位于工作区内。下例使用已有的 `$PWD/.tmp/playwright-browsers`，其中各版本目录可以通过符号链接复用已有的 Chromium。
+
+在已激活虚拟环境的终端中从仓库根目录运行以下命令。执行器逐字运行 `.github/workflows/ci.yml` 中适用的验证命令，包括浏览器冒烟和 Pages 构建。浏览器准备阶段复用缓存与主机已有的系统依赖，在 `result.json` 中记为 `preparation=existing-browser-reused`。结果还记录工作流声明的 `workflowEnv` 和本地实际使用的 `effectiveEnv`。仿真步骤会重新生成 `docs/workflow-stress-report.md`，可在独立检出目录复跑以保留当前文件。GitHub 托管动作和实际 Pages 部署见远端运行记录。
+
+```bash
+set -o pipefail
+python3 -m pip install PyYAML
+mkdir -p "$TMPDIR/evidence"
+WORKFLOW_OUTPUT_DIR="$(mktemp -d "$TMPDIR/evidence/workflow.XXXXXX")"
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" \
+  python3 docs/task-calendar-recovery-evidence/tools/run_workflow.py \
+  --repo "$PWD" --output-dir "$WORKFLOW_OUTPUT_DIR" \
+  2>&1 | tee "$TMPDIR/evidence/workflow.log"
+```
+
+本次验证主机上的长路径 `TMPDIR` 导致 Chromium 1260 无法创建 `SingletonSocket`。上述执行器沿用调用者的 `TMPDIR`。交付审计中的复跑使用了外部启动适配，将 Chromium 进程的 `TMPDIR` 和 `XDG_RUNTIME_DIR` 设为 `/proc/<父进程 PID>/fd/<文件描述符>` 短路径，对应目录位于原 `TMPDIR` 内。
+
+共享主机的 `8000` 端口被占用时，可给执行器追加 `--isolate-fixed-port`。该选项需要 Linux 的 `unshare`、`ip` 和网络命名空间权限，供固定端口的重启冒烟使用。
+
+在仓库根目录运行只读审计，可导出基线文件清单和原冒烟脚本的完整差异。
+
+```bash
+AUDIT_OUTPUT_DIR="$(mktemp -d "$TMPDIR/evidence/preservation.XXXXXX")"
+python3 docs/task-calendar-recovery-evidence/tools/audit_preservation.py \
+  --output-dir "$AUDIT_OUTPUT_DIR"
+```
+
+完整日志、截图、逐项断言和文件审计见 [任务日历恢复交付审计](docs/task-calendar-recovery-evidence/audit.md)。
 
 ## 项目成员任务负载
 

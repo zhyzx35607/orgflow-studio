@@ -1,0 +1,198 @@
+{
+  "status": "passed",
+  "startedAt": "2026-12-21T07:43:54.793892+00:00",
+  "outputDir": "<恢复运行目录>",
+  "referenceDate": "2026-12-21",
+  "originalSmoke": {
+    "status": "passed",
+    "console.error": 0,
+    "pageerror": 0,
+    "http5xx": 0
+  },
+  "fixtures": {
+    "overdue": "task_4234e31e5644",
+    "upcoming": "task_f951a1d7f76b",
+    "completed": "task_2a0d91ba21e2",
+    "undated": "task_619ff5fc1c3e",
+    "week_end": "task_af2d47ac8d1b",
+    "week_start": "task_c7bf7eb5d1a9",
+    "month_end": "task_70092aa5bcfd",
+    "month_start": "task_7257a2fdca8e",
+    "year_end": "task_12a290433834",
+    "year_start": "task_385ce1967acb"
+  },
+  "browserErrors": {
+    "console.error": [],
+    "pageerror": [],
+    "http5xx": []
+  },
+  "navigation": [
+    {
+      "view": "week",
+      "targetDate": "2026-12-22",
+      "heading": "2026年12月21日 至 2026年12月27日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2026-12-29",
+      "heading": "2026年12月28日 至 2027年1月3日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2026-12-22",
+      "heading": "2026年12月21日 至 2026年12月27日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2026-11-11",
+      "heading": "2026年11月9日 至 2026年11月15日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2027-01-30",
+      "heading": "2027年1月25日 至 2027年1月31日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2026-12-20",
+      "heading": "2026年12月14日 至 2026年12月20日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2026-12-29",
+      "heading": "2026年12月28日 至 2027年1月3日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2026-12-21",
+      "heading": "2026年12月21日 至 2026年12月27日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2026-12-27",
+      "heading": "2026年12月21日 至 2026年12月27日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2026-12-28",
+      "heading": "2026年12月28日 至 2027年1月3日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2026-12-31",
+      "heading": "2026年12月28日 至 2027年1月3日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2027-01-01",
+      "heading": "2026年12月28日 至 2027年1月3日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2026-12-31",
+      "heading": "2026年12月28日 至 2027年1月3日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2027-01-01",
+      "heading": "2026年12月28日 至 2027年1月3日"
+    },
+    {
+      "view": "week",
+      "targetDate": "2026-12-21",
+      "heading": "2026年12月21日 至 2026年12月27日"
+    },
+    {
+      "view": "month",
+      "targetDate": "2026-11-11",
+      "heading": "2026年11月"
+    },
+    {
+      "view": "month",
+      "targetDate": "2027-01-30",
+      "heading": "2027年1月"
+    },
+    {
+      "view": "month",
+      "targetDate": "2026-12-20",
+      "heading": "2026年12月"
+    },
+    {
+      "view": "month",
+      "targetDate": "2026-12-29",
+      "heading": "2026年12月"
+    },
+    {
+      "view": "month",
+      "targetDate": "2026-12-21",
+      "heading": "2026年12月"
+    },
+    {
+      "view": "month",
+      "targetDate": "2026-12-27",
+      "heading": "2026年12月"
+    },
+    {
+      "view": "month",
+      "targetDate": "2026-12-28",
+      "heading": "2026年12月"
+    },
+    {
+      "view": "month",
+      "targetDate": "2026-12-31",
+      "heading": "2026年12月"
+    },
+    {
+      "view": "month",
+      "targetDate": "2027-01-01",
+      "heading": "2027年1月"
+    },
+    {
+      "view": "month",
+      "targetDate": "2026-12-31",
+      "heading": "2026年12月"
+    },
+    {
+      "view": "month",
+      "targetDate": "2027-01-01",
+      "heading": "2027年1月"
+    },
+    {
+      "view": "month",
+      "targetDate": "2026-12-21",
+      "heading": "2026年12月"
+    }
+  ],
+  "taskMutations": [
+    {
+      "method": "PATCH",
+      "path": "/api/workspaces/ws_nebula/tasks/task_f951a1d7f76b",
+      "body": {
+        "actorId": "mem_lin",
+        "title": "Recovery edited orgflow-calendar-recovery-20261221T074354.793498Z",
+        "assigneeId": "mem_lin",
+        "dueDate": "2026-12-29",
+        "sourcePassage": "Smoke task calendar action item orgflow-calendar-recovery-20261221T074354.793498Z",
+        "checklistItems": [],
+        "dependsOnTaskIds": []
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/workspaces/ws_nebula/tasks/task_f951a1d7f76b",
+      "body": {
+        "actorId": "mem_lin",
+        "status": "completed"
+      }
+    }
+  ],
+  "browserExecutable": "<Playwright缓存>/chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell",
+  "selectedTaskId": "task_f951a1d7f76b",
+  "editedTitle": "Recovery edited orgflow-calendar-recovery-20261221T074354.793498Z",
+  "editedDueDate": "2026-12-29",
+  "unchangedOtherTasks": 10,
+  "originalDateCleared": true,
+  "undatedDatabaseNull": true,
+  "readonlyNavigationUnchanged": true,
+  "finishedAt": "2026-12-21T07:44:51.887236+00:00"
+}

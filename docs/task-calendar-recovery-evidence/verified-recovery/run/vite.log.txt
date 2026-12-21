@@ -1,0 +1,8 @@
+
+> orgflow-studio（版本 1.0.0） dev
+> vite --host <回环地址> --port 47357 --strictPort --config <恢复运行目录>/vite.recovery.config.mjs --configLoader runner
+
+
+  VITE v6.4.6  ready in 1263 ms
+
+  ➜  Local:   http://<回环地址>:47357/
