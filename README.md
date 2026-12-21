@@ -31,39 +31,42 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 - **单项任务模板**可从真实任务保存可复用字段，在其他项目的任务创建流程中预览、编辑并套用。模板按组织空间管理，生成任务的项目状态独立维护。
 - **项目任务前置关系**：在任务详情中选择同项目的一个或多个前置任务；任务详情可显示未完成前置数量并提供跳转入口，项目任务列表可筛选等待前置或可以开始的任务。项目日历也会显示未解除的阻塞状态。全部前置任务完成后，任务会进入可开始状态。
 
-## 复制工作流
+## 安装
 
-1. 打开「多级会签与工单流转」，找到要复用的工作流，在其流程拓扑区域点击「复制为新流程」。
-2. 副本会作为独立草稿在 DAG 流程设计器中打开，可继续编辑；未保存的修改不会改动原工作流。
-3. 完成编辑后点击「保存为新流程」，即可将副本作为独立工作流保存到当前组织空间。
+安装 Git 后克隆仓库。
+
+```bash
+git clone https://github.com/zhyzx35607/orgflow-studio.git
+cd orgflow-studio
+```
+
+容器方式需要 Docker 引擎和 Docker Compose v2。本地运行前端需要 Node.js 20 和 npm，运行后端还需要 Python 3.12。
 
 ## 快速运行
 
-### 一键启动完整应用
+启动 Docker 引擎后，从仓库根目录运行以下命令。
 
-先安装并启动 Docker 引擎，确保 Docker Compose v2 可用；然后在仓库根目录运行：
+### 一键运行
 
 ```bash
 docker compose up --build
 ```
 
-首次构建完成后访问 `http://localhost:8000`。应用使用 FastAPI 和 SQLite，数据库保存在 Compose 命名卷中；按 `Ctrl+C` 停止服务，运行 `docker compose down` 可停止并移除容器，但会保留数据库卷。
+构建完成后打开 `http://localhost:8000`，在页面右上角选择「FastAPI 后端网关 (在线)」。SQLite 数据库保存在 Compose 命名卷 `orgflow-data` 中。按 `Ctrl+C` 停止服务。运行 `docker compose down` 可移除容器并保留数据库卷。
 
 ### 浏览器离线演示
 
+从仓库根目录安装前端依赖并启动 Vite。
+
 ```bash
-git clone https://github.com/zhyzx35607/orgflow-studio.git
-cd orgflow-studio
 npm ci && npm run dev
 ```
-
-需要预先安装 Git、Node.js 和 npm。
 
 在浏览器打开 `http://localhost:5173`。页面右上角可切换组织空间和成员身份。离线演示数据保存在浏览器 LocalStorage 中。
 
 ### 前后端完整运行
 
-以下示例使用 Python 3.12、Node.js 20 和 npm。从仓库根目录运行以下命令，创建 Python 虚拟环境并安装依赖。`TMPDIR` 未设置时，虚拟环境和临时数据使用仓库的 `.tmp` 目录。
+从仓库根目录运行以下命令，创建 Python 虚拟环境并安装依赖。`TMPDIR` 未设置时，虚拟环境和临时数据使用仓库的 `.tmp` 目录。
 
 ```bash
 export TMPDIR="${TMPDIR:-$PWD/.tmp}"
@@ -112,9 +115,24 @@ python scripts/smoke_flow_next_action.py --clean
 
 脚本会自动选择随机本地端口，启动隔离的 FastAPI 后端和临时 SQLite 数据库，通过真实 HTTP API 创建并提交低金额采购工单，读取接口返回的实际下一步负责人，验证非负责人被拒、负责人初审、实际会签人依次审批、审计记录以及后端重启后的持久化。权限验证使用后端成员和角色授权校验，不涉及登录或 Bearer 令牌。`--clean` 会在结束时删除临时数据库和日志；不带该参数且运行成功时，会保留 `.tmp/flow-next-action-*` 现场。失败时可查看现场目录中的 `backend-first-run.log` 和 `backend-after-restart.log`。
 
+## 使用说明
+
+在页面右上角选择组织空间和成员身份，再从导航打开所需功能。
+
+- [查找跨时区会议时间](#时区配置与会议查找)
+- [创建和编辑会议议程](#会议议程)
+- [查看工作区任务日历和导出 ICS](#工作区任务日历)
+- [提交或审批请假申请](#员工请假与主管审批)
+
+### 复制工作流
+
+1. 打开「多级会签与工单流转」，找到要复用的工作流，在其流程拓扑区域点击「复制为新流程」。
+2. 副本会作为独立草稿在 DAG 流程设计器中打开，可继续编辑；未保存的修改不会改动原工作流。
+3. 完成编辑后点击「保存为新流程」，即可将副本作为独立工作流保存到当前组织空间。
+
 ## 时区配置与会议查找
 
-在仓库根目录运行 `docker compose up --build`，构建完成后打开 `http://localhost:8000`，即可使用会议查找。本地依赖安装、离线演示及前后端启动步骤见[快速运行](#快速运行)。
+启动工作台后，从顶栏打开「Meeting Finder」。启动步骤见[一键运行](#一键运行)和[前后端完整运行](#前后端完整运行)。
 
 ### 配置成员时区与工作时间
 
@@ -504,7 +522,7 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" python -m orgflow_studi
 
 从项目导航打开「项目任务列表」，选择任务查看详情，即可连续记录讨论、补充说明和决策。评论按时间先后排列，并显示作者和发布时间；打开详情会更新当前成员的未读状态，只有评论作者可以编辑或删除自己的评论。任务列表中的讨论入口显示评论数、最近评论更新时间和未读数，点击即可直达对应任务讨论。上传常见文档或图片后，附件会列在任务详情中，可查看附件数量、上传者、上传时间和文件大小并下载；只有上传者可以删除自己上传的附件。项目日历也可进入相应任务详情，继续查看该任务的评论与附件。
 
-评论和附件按所选运行模式保存在项目任务中：FastAPI 模式写入 SQLite，LocalStorage 演示模式保存在当前浏览器，不会自动同步到后端。发表评论或上传文件后刷新页面，仍可查看评论并下载附件。按快速运行段落安装后端依赖、npm 包和 Playwright/Chromium 后，可查看简体中文命令帮助：
+两种模式独立保存评论和附件。FastAPI 模式写入 SQLite，LocalStorage 演示模式在当前浏览器中保存数据。发表评论或上传文件后刷新页面，仍可查看评论并下载附件。准备后端依赖、npm 包以及 Playwright 和 Chromium 后，可查看下面的简体中文命令帮助。应用依赖的安装步骤见[前后端完整运行](#前后端完整运行)。
 
 ```bash
 python -m orgflow_studio.task_comments_attachments.smoke --help
@@ -622,26 +640,29 @@ python scripts/smoke_project_checklist_templates.py
 python -m orgflow_studio.personal_agenda.smoke
 ```
 
-本次后端 Ruff 失败来自官方运行 #170（run ID `50101775837`，job ID `154475014933`，提交 `02162fba665a6014e1319cb71db72e5fc27683e7`）中 `Backend FastAPI Pytest` job 的 `ruff check backend --ignore B008,B023,TRY004,F841` 步骤，退出码为 1。失败提交的 `backend/tests/test_meeting_agenda.py` 将 `fastapi.testclient` 放在本地 `app.main` 导入之前，触发 Ruff `I001`（导入块未排序）。当前 HEAD 已按 Ruff 要求排序；以下命令可对失败提交的原文件重现 `I001`：
+浏览器冒烟需安装 Playwright 和 Chromium。CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境和新安装的浏览器缓存可放在 `$TMPDIR`，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 复用已有 Chromium 缓存。请假浏览器冒烟使用临时数据库和本地前后端服务，并在重启后验证申请状态与 SQLite 持久化。
+
+### 当前主线 CI 核验
+
+主线基线提交 `82e2f6da041e1a5b5b14db593c99a4837540fa7e` 的前端检查、后端 Ruff 与测试、浏览器冒烟和 Pages 部署均已通过。[GitHub Actions 运行 #221](https://github.com/zhyzx35607/orgflow-studio/actions/runs/50796460872)
+
+历史 PR 的运行 #222 在第二条 Ruff 检查失败，#223 通过两条 Ruff 检查和后端作业，随后在 `Time Off Browser Smoke` 作业失败。历史运行的原始日志需要权限，具体报错未核实。[PR #75 的检查记录](https://github.com/zhyzx35607/orgflow-studio/pull/75/checks)
+
+用 Ruff 0.12.12 对基线运行仓库级 `ruff check .`，会在 `backend/app/main.py` 报告会议行动项接口中未使用的 `actor` 赋值（`F841`）。上方工作流中的后端 Ruff 命令显式忽略 `F841`。本轮将该处改为直接调用工作空间成员校验。使用以下命令复验仓库级 Ruff。
 
 ```bash
-git show 02162fba665a6014e1319cb71db72e5fc27683e7:backend/tests/test_meeting_agenda.py \
-  | ruff check --stdin-filename backend/tests/test_meeting_agenda.py --ignore B008,B023,TRY004,F841 -
+ruff check .
 ```
 
-官方运行详情可见 Ruff 步骤失败及退出码；逐行日志不可用时，可用上述命令核对失败提交的诊断。修复后的工作区验证命令如下：
+在已激活的 Python 虚拟环境中安装依赖，再从仓库根目录运行浏览器复验。
 
 ```bash
-ruff check backend --ignore B008,B023,TRY004,F841
-ruff check scripts/smoke_current_head_ci_recovery.py
-pytest backend/tests -v
-python -m pytest -q tests/test_meeting_actions.py
-python scripts/smoke_current_head_ci_recovery.py
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+npm ci
+python3 scripts/smoke_orgflow_current_ci_recovery.py
 ```
 
-最后一条命令会复用会议议题入口的真实浏览器回放：在 `$TMPDIR` 下使用隔离 SQLite 数据库，启动本地 FastAPI 与前端服务，再验证会议创建、议题编辑排序及刷新后的状态。
-
-浏览器冒烟需安装 Playwright 和 Chromium；CI 使用 `python -m playwright install --with-deps chromium`。本地 Python 虚拟环境和新安装的浏览器缓存可放在 `$TMPDIR`，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 复用已有 Chromium 缓存。请假浏览器冒烟使用临时数据库和本地前后端服务，并在重启后验证申请状态与 SQLite 持久化。
+脚本复用已安装的 Chromium。浏览器缓存在自定义位置时可设置 `PLAYWRIGHT_BROWSERS_PATH`，也可通过 `--browser-executable` 指定可执行文件。脚本启动独立的 FastAPI 与 Vite，检查项目任务列表的实际用时、任务日历和内置周报，并比对运行前后的 API 结果及 SQLite 数据。检查结果、服务日志、隔离数据库和脱敏截图保存在终端打印的目录中。该目录位于 `TMPDIR` 下，默认使用 `/tmp`。
 
 ## 项目结构
 

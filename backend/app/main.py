@@ -1636,7 +1636,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ).fetchone()
         if not meeting:
             raise HTTPException(status_code=404, detail="在当前工作空间中找不到这份会议纪要。")
-        actor = get_member_in_workspace(body.actorId, ws_id, db)
+        get_member_in_workspace(body.actorId, ws_id, db)
         assignee = get_member_in_workspace(body.assigneeId, ws_id, db)
         title = body.title.strip()
         passage = body.sourcePassage.strip()
