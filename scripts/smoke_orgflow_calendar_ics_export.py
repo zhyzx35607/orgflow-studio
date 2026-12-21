@@ -81,6 +81,13 @@ def seed_tasks(api_url: str, database: Path, today: date) -> list[dict[str, Any]
     with urlopen(f"{api_url}{smoke.TASKS_PATH}", timeout=20) as response:
         tasks = json.load(response)
     ensure(isinstance(tasks, list), f"任务列表 API 返回了非列表数据：{tasks!r}")
+    tasks_by_id = {task.get("id"): task for task in tasks if task.get("id")}
+    for index, (created_task, (due, task_title)) in enumerate(zip(created, specs)):
+        task = tasks_by_id.get(created_task["id"])
+        expected_due_date = "" if index == len(specs) - 1 else due.isoformat()
+        ensure(task is not None and task.get("title") == task_title
+               and (task.get("dueDate") or "") == expected_due_date,
+               f"任务列表 API 未返回完整的种子任务：{created_task['id']} / {task!r}")
     print(f"已准备 {len(specs)} 条 ICS 边界、转义、折叠及空日期测试任务。")
     return tasks
 
