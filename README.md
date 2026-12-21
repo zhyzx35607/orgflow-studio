@@ -63,7 +63,7 @@ npm ci && npm run dev
 
 ### 前后端完整运行
 
-需要 Python 3、Node.js 和 npm。在仓库根目录创建独立 Python 环境并安装依赖，避免与系统中已有的包混用。虚拟环境和临时数据使用 `TMPDIR`，未设置时使用 Git 忽略的 `.tmp` 目录：
+以下示例使用 Python 3.12、Node.js 20 和 npm。从仓库根目录运行以下命令，创建 Python 虚拟环境并安装依赖。`TMPDIR` 未设置时，虚拟环境和临时数据使用仓库的 `.tmp` 目录。
 
 ```bash
 export TMPDIR="${TMPDIR:-$PWD/.tmp}"
@@ -74,22 +74,23 @@ python -m pip install -r backend/requirements.txt
 npm ci
 ```
 
-安装后端依赖时也会以可编辑模式安装仓库内的 `orgflow_studio` 包，因此从 `backend` 目录启动服务无需额外设置 `PYTHONPATH`。
+安装后端依赖时会一并安装仓库内的 `orgflow_studio` 包。
 
-在一个终端启动后端：
-
-```bash
-cd backend
-uvicorn app.main:app --reload --port 8000
-```
-
-在另一个终端从仓库根目录启动前端：
+在已激活虚拟环境的终端中，从仓库根目录启动后端。
 
 ```bash
-npm run dev
+python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-在页面右上角切换到 FastAPI 后端模式。SQLite 默认数据库位于 `backend/data/orgflow.sqlite3`。测试或临时运行时，可通过 `ORGFLOW_DB_PATH` 指定数据库文件，例如 `ORGFLOW_DB_PATH="$TMPDIR/orgflow.sqlite3"`。
+SQLite 默认数据库位于 `backend/data/orgflow.sqlite3`。试用时可以在后端启动命令前加 `ORGFLOW_DB_PATH="$TMPDIR/orgflow.sqlite3"`，使用独立的数据库文件。
+
+另开一个终端，从仓库根目录启动前端。
+
+```bash
+ORGFLOW_API_TARGET=http://127.0.0.1:8000 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+打开 `http://127.0.0.1:5173`，在页面右上角选择「FastAPI 后端网关 (在线)」。如果需要更换后端端口，同时修改前端命令中的 `ORGFLOW_API_TARGET`。
 
 ### 审批工作流下一步负责人冒烟验证
 
@@ -285,7 +286,7 @@ PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.
 
 ### 安装与临时目录
 
-需要 Python 3.12、Node.js 20、npm，以及已安装的 Chromium。在仓库根目录执行以下命令，将 Python 虚拟环境、pip/npm/Node 编译缓存、Python 字节码和临时数据库放在 `$TMPDIR`。浏览器复用现有缓存：保留已设置的 `PLAYWRIGHT_BROWSERS_PATH`，或将它指向已有 Chromium 缓存；本节单项恢复流程不下载浏览器。下文完整工作流复跑则仍执行原有 `playwright install --with-deps chromium`，不跳过 CI 安装步骤。
+使用 Python 3.12、Node.js 20、npm 和已有的 Chromium。在仓库根目录运行以下命令，导出可写的 `TMPDIR` 并安装后端和冒烟依赖。虚拟环境、构建缓存和临时数据保存在 `$TMPDIR`。将 `PLAYWRIGHT_BROWSERS_PATH` 指向已有的 Chromium 缓存，默认使用 `$HOME/.cache/ms-playwright`。
 
 ```bash
 export TMPDIR="${TMPDIR:-/tmp/orgflow-task-calendar-recovery}"
@@ -304,9 +305,9 @@ npm ci
 
 ### 真实服务与页面操作
 
-在两个终端中分别从仓库根目录启动真实 FastAPI 后端与 Vite 前端；两个终端的 `$TMPDIR` 应与安装时一致。
+从仓库根目录启动 FastAPI 后端和 Vite 前端。两个终端中的 `$TMPDIR` 应与安装时一致。
 
-终端一：
+在第一个终端启动后端。
 
 ```bash
 export TMPDIR="${TMPDIR:-/tmp/orgflow-task-calendar-recovery}"
@@ -316,7 +317,7 @@ ORGFLOW_DB_PATH="$TMPDIR/fixtures/task-calendar.sqlite3" \
   "$TMPDIR/venv/bin/python3" -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-终端二：
+在第二个终端启动前端。
 
 ```bash
 export TMPDIR="${TMPDIR:-/tmp/orgflow-task-calendar-recovery}"
@@ -326,55 +327,61 @@ ORGFLOW_API_TARGET=http://127.0.0.1:8000 \
   npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-打开 `http://127.0.0.1:5173`，在右上角选择「FastAPI 后端网关」，再点击顶栏「任务日历」。检查周/月视图、跨周或跨月导航及任务状态，点击任务确认进入现有详情。若任务截止日期不在当前时段，先导航到其所属周或月，而不是要求当前周显示相邻周的任务。
+打开 `http://127.0.0.1:5173`，在右上角选择「FastAPI 后端网关 (在线)」，再点击顶栏「任务日历」。按截止日期切换到任务所属周或月，查看任务状态并点击任务卡片打开详情。如果后端端口已被占用，请修改后端命令的 `--port`，并同步修改前端的 `ORGFLOW_API_TARGET`。
 
 ### 浏览器冒烟与当前 CI 恢复
 
-在完成安装的同一终端中运行原任务日历冒烟；脚本自行启动真实后端、`npm run dev` 和已有 Chromium，使用 `$TMPDIR` 下的隔离数据库，不需要先启动上面的手动服务：
+完成依赖安装后，在已激活虚拟环境的终端中从仓库根目录运行恢复验证。脚本会启动 FastAPI、Vite 和已有的 Chromium，并在 `$TMPDIR` 下创建临时数据库。
+
+```bash
+python3 scripts/smoke_orgflow_task_calendar_recovery.py
+```
+
+恢复脚本会先运行原任务日历冒烟，再通过任务详情修改标题和截止日期并完成任务。它返回日历检查结果，对照页面、API 和 SQLite 验证其他任务的数据及周、月、年边界。
+
+脚本会打印证据目录，默认为 `$TMPDIR/orgflow-calendar-recovery-<UTC 时间戳>`，其中包含 `report.json`、`smoke.log`、后端和 Vite 日志、截图、阶段快照及临时 SQLite 数据库。使用 `--output-dir` 可指定 `$TMPDIR` 下的独立目录，已有目录须为空。使用 `--browser-executable` 可指定已有的 Chromium 可执行文件。
+
+也可单独运行原冒烟。它同样支持 `--browser-executable`，退出时会停止服务并清理临时数据库和服务日志。
 
 ```bash
 set -o pipefail
 python3 scripts/smoke_task_calendar.py 2>&1 | tee "$TMPDIR/evidence/task-calendar-smoke.log"
 ```
 
-一次运行本次恢复验证：先复用原完整冒烟，再通过真实详情页编辑任务标题和截止日期、完成任务并返回日历，对照 UI、API、SQLite 快照检查其他任务未变，以及周/月/年边界。以下命令为每次运行创建独立的空证据目录：
+任务日历按周一至周日正确划分自然周。原冒烟固定在本周查找任务，即使任务的截止日期落在相邻周。修复后的冒烟按截止日期导航到所属周或月，再核对任务数量、日期单元格、状态、无截止日期任务的过滤和详情跳转。历史失败日志和复现步骤见 [任务日历恢复诊断](docs/task-calendar-recovery-evidence/diagnosis.md)。
 
-```bash
-set -o pipefail
-RECOVERY_OUTPUT_DIR="$(mktemp -d "$TMPDIR/evidence/task-calendar-recovery.XXXXXX")"
-python3 scripts/smoke_orgflow_task_calendar_recovery.py --output-dir "$RECOVERY_OUTPUT_DIR" \
-  2>&1 | tee "$TMPDIR/evidence/task-calendar-recovery.log"
-```
-
-两个入口都支持 `--browser-executable` 指定已有 Chromium 可执行文件，不会安装浏览器。恢复入口要求已设置 `$TMPDIR`；`--output-dir` 必须是其内部的独立空目录。省略该参数时，默认保留到 `$TMPDIR/orgflow-calendar-recovery-<UTC时间戳>`。
-
-控制台证据分别保留在 `$TMPDIR/evidence/task-calendar-smoke.log` 和 `$TMPDIR/evidence/task-calendar-recovery.log`。原冒烟退出时会停止服务并清理临时数据库和服务日志。恢复验证同样停止服务，但在 `$RECOVERY_OUTPUT_DIR` 保留 `smoke.log`（完整执行日志）、`backend.log`、`vite.log`、`report.json` 和 `orgflow.sqlite3`；阶段快照包括 `00-original-before.json`、`00-original-after.json`、`01-baseline.json`、`02-after-edit.json`、`03-after-complete.json`、`04-after-navigation.json`，页面证据包括 `01-calendar-before.png`、`02-task-edited.png`、`03-task-completed.png`、`04-calendar-completed.png` 和 `boundary-*.png`。恢复浏览器流程异常时还会尝试保存 `failure.png`、`failure-page.txt`；提前失败时后续产物可能尚未生成。
-
-已核验的历史失败包括 **#212**（run ID `50672142090`，触发时间 `2026-12-20T19:52:19Z`），对应完整提交 `7b7bf01c71a2d55712d0f0c9a2cd3a1af9ad2ef8`，以及较早的 **#206**（run ID `50557443756`，`2026-12-20T00:06:46Z`，提交 `e8521a0fa3d2eb6f6af4e612f3a6671bb120c89d`）。两次周日失败都在 12 月 14–20 日的当前周查找下一周的任务；12 月 21 日（周一）的本地基线复现则错误要求当前周显示前一周任务。完整脱敏日志、原始证据来源和最短复现见 [任务日历恢复诊断](docs/task-calendar-recovery-evidence/diagnosis.md)。
-
-产品的周一至周日范围正确；修复让冒烟按每条任务的截止日期导航到所属周/月，并保留任务数量、日期单元格、状态、无截止日期过滤和详情跳转断言，而不是改变产品范围或弱化断言。本轮接手的 `8e0775b61b2047fcae019ac54d9262734aead42a` 已有 [CI #215 成功运行](https://github.com/zhyzx35607/orgflow-studio/actions/runs/50734035694)（`2026-12-21T05:17:07Z`）；本轮只补审计和公开证据，不为制造修复而增加业务改动，也不将输入提交的绿色冒充最终提交的验收。
+提交 `8e0775b61b2047fcae019ac54d9262734aead42a` 对应的远端 CI 已通过，运行记录见 [CI #215](https://github.com/zhyzx35607/orgflow-studio/actions/runs/50734035694)。
 
 ### 完整工作流复跑与只读审计
 
-完成上述虚拟环境安装后，在仓库根目录复制执行以下命令。执行器逐字读取 `.github/workflows/ci.yml` 的 `run:`，保留原 shell、环境和失败后跳过规则；包括全部浏览器冒烟，以及额外验证 Pages 的安装和构建。`uses:` 托管动作、真正的 Pages 部署及其条件重试不伪装成本地执行。系统需允许 `playwright install --with-deps` 安装依赖。
+团队目录和项目日历冒烟要求 `PLAYWRIGHT_BROWSERS_PATH` 解析后的缓存根目录位于工作区内。下例使用已有的 `$PWD/.tmp/playwright-browsers`，其中各版本目录可以通过符号链接复用已有的 Chromium。
+
+在已激活虚拟环境的终端中从仓库根目录运行以下命令。执行器逐字运行 `.github/workflows/ci.yml` 中适用的验证命令，包括浏览器冒烟和 Pages 构建。浏览器准备阶段复用缓存与主机已有的系统依赖，在 `result.json` 中记为 `preparation=existing-browser-reused`。结果还记录工作流声明的 `workflowEnv` 和本地实际使用的 `effectiveEnv`。仿真步骤会重新生成 `docs/workflow-stress-report.md`，可在独立检出目录复跑以保留当前文件。GitHub 托管动作和实际 Pages 部署见远端运行记录。
 
 ```bash
 set -o pipefail
 python3 -m pip install PyYAML
 mkdir -p "$TMPDIR/evidence"
-unset PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD
 WORKFLOW_OUTPUT_DIR="$(mktemp -d "$TMPDIR/evidence/workflow.XXXXXX")"
-python3 docs/task-calendar-recovery-evidence/tools/run_workflow.py \
+PLAYWRIGHT_BROWSERS_PATH="$PWD/.tmp/playwright-browsers" \
+  python3 docs/task-calendar-recovery-evidence/tools/run_workflow.py \
   --repo "$PWD" --output-dir "$WORKFLOW_OUTPUT_DIR" \
   2>&1 | tee "$TMPDIR/evidence/workflow.log"
+```
+
+本次验证主机上的长路径 `TMPDIR` 导致 Chromium 1260 无法创建 `SingletonSocket`。上述执行器沿用调用者的 `TMPDIR`。交付审计中的复跑使用了外部启动适配，将 Chromium 进程的 `TMPDIR` 和 `XDG_RUNTIME_DIR` 设为 `/proc/<父进程 PID>/fd/<文件描述符>` 短路径，对应目录位于原 `TMPDIR` 内。
+
+共享主机的 `8000` 端口被占用时，可给执行器追加 `--isolate-fixed-port`。该选项需要 Linux 的 `unshare`、`ip` 和网络命名空间权限，供固定端口的重启冒烟使用。
+
+在仓库根目录运行只读审计，可导出基线文件清单和原冒烟脚本的完整差异。
+
+```bash
 AUDIT_OUTPUT_DIR="$(mktemp -d "$TMPDIR/evidence/preservation.XXXXXX")"
 python3 docs/task-calendar-recovery-evidence/tools/audit_preservation.py \
   --output-dir "$AUDIT_OUTPUT_DIR"
 ```
 
-共享主机若已有其他服务占用工作流固定的 8000 端口，可给执行器追加 `--isolate-fixed-port`；它需要 Linux 的 `unshare`/`ip` 和网络命名空间权限，仅隔离该重启冒烟的回环网络，原工作流命令不变，不停止其他人的服务。
-
-完整原脚本差异、逐项断言保留表、217 个基线文件的只读审计、基线与交付的整轮日志、可直接打开的 PNG、页面/API/SQLite 对照及脱敏规则，集中在新增中文文档 [任务日历恢复交付审计](docs/task-calendar-recovery-evidence/audit.md)。日志记录实际输入 SHA 和退出码；最终 SHA 的远端检查仍须单独核对。
+完整日志、截图、逐项断言和文件审计见 [任务日历恢复交付审计](docs/task-calendar-recovery-evidence/audit.md)。
 
 ## 项目成员任务负载
 
