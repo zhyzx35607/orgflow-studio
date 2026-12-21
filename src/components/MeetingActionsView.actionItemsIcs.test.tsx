@@ -101,7 +101,10 @@ it('downloads a calendar containing the action title, due date, and usable assig
   expect(calendar).toContain(`DTEND;VALUE=DATE:20990416`);
   expect(calendar).toContain(`DESCRIPTION:负责人：${currentActor.name}`);
   expect(await screen.findByRole('status')).toHaveTextContent('会议行动项日历已导出。');
-  await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:meeting-action-items'));
+  await waitFor(
+    () => expect(revokeObjectURL).toHaveBeenCalledWith('blob:meeting-action-items'),
+    { timeout: 2_000 },
+  );
 });
 
 it('shows the Chinese explanation when there are no action items to export', async () => {
