@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { ProjectTask } from '../types/domain';
 import './TaskDueCalendarView.css';
 
@@ -71,6 +71,82 @@ function formatDate(date: Date): string {
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
+function escapeIcsText(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\r\n|\r|\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
+}
+
+function foldIcsLine(line: string): string {
+  const encoder = new TextEncoder();
+  let foldedLine = '';
+  let octets = 0;
+
+  for (const character of line) {
+    const characterOctets = encoder.encode(character).length;
+    if (octets + characterOctets > 75) {
+      foldedLine += '\r\n ';
+      octets = 1;
+    }
+    foldedLine += character;
+    octets += characterOctets;
+  }
+
+  return foldedLine;
+}
+
+function getEventDateRange(dueDate: string): { startDate: string; endDate: string } {
+  const due = parseDateKey(dueDate);
+  if (!due) return { startDate: dueDate, endDate: dueDate };
+  return { startDate: dateKey(due), endDate: dateKey(addDays(due, 1)) };
+}
+
+function buildTaskCalendar(events: Array<{ task: ProjectTask; dueDate: string }>): string {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  const eventLines = events.flatMap(({ task, dueDate }) => {
+    const range = getEventDateRange(dueDate);
+    const description = [
+      `任务 ID: ${task.id}`,
+      `定位信息: 工作区 ${task.workspaceId} / 会议 ${task.meetingId}`,
+      `会议: ${task.meetingTitle}`,
+      `负责人: ${task.assigneeName} (${task.assigneeId})`,
+      `来源: ${task.sourcePassage || '无'}`,
+    ].join('\n');
+    return [
+      'BEGIN:VEVENT',
+      `UID:${encodeURIComponent(task.workspaceId)}-${encodeURIComponent(task.id)}@orgflow-studio`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${range.startDate.replace(/-/g, '')}`,
+      `DTEND;VALUE=DATE:${range.endDate.replace(/-/g, '')}`,
+      `SUMMARY:${escapeIcsText(task.title)}`,
+      `DESCRIPTION:${escapeIcsText(description)}`,
+      'END:VEVENT',
+    ];
+  });
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//OrgFlow Studio//Task Due Calendar//ZH',
+    'CALSCALE:GREGORIAN',
+    ...(events.length === 0
+      ? [
+        'BEGIN:VTIMEZONE',
+        'TZID:UTC',
+        'BEGIN:STANDARD',
+        'DTSTART:19700101T000000',
+        'TZOFFSETFROM:+0000',
+        'TZOFFSETTO:+0000',
+        'END:STANDARD',
+        'END:VTIMEZONE',
+      ]
+      : eventLines),
+    'END:VCALENDAR',
+  ];
+  return `${lines.map(foldIcsLine).join('\r\n')}\r\n`;
+}
+
 function getTaskStatus(task: ProjectTask, dueDate: string, today: string): TaskDueStatus {
   if (task.status === 'completed') return 'completed';
   if (dueDate < today) return 'overdue';
@@ -99,6 +175,7 @@ export const TaskDueCalendarView: React.FC<TaskDueCalendarViewProps> = ({
 }) => {
   const [period, setPeriod] = useState<CalendarPeriod>('week');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
+  const [exportMessage, setExportMessage] = useState('');
   const today = dateKey(new Date());
 
   const datedTasks = useMemo(() => tasks.flatMap((task) => {
@@ -119,8 +196,27 @@ export const TaskDueCalendarView: React.FC<TaskDueCalendarViewProps> = ({
       left.task.title.localeCompare(right.task.title, 'zh-CN')));
     return groupedTasks;
   }, [datedTasks]);
+  const visibleTasks = useMemo(() => days.flatMap((day) => tasksByDate.get(day.key) ?? []), [days, tasksByDate]);
+
+  const exportCalendar = () => {
+    const content = buildTaskCalendar(visibleTasks);
+    const file = new Blob([content], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '任务截止日历.ics';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    const revokeObjectURL = URL.revokeObjectURL?.bind(URL);
+    if (revokeObjectURL) window.setTimeout(() => revokeObjectURL(url), 1000);
+    setExportMessage(visibleTasks.length === 0
+      ? '当前显示时段没有任务，已下载空日历文件。'
+      : `已导出当前显示时段的 ${visibleTasks.length} 项任务。`);
+  };
 
   const movePeriod = (amount: number) => {
+    setExportMessage('');
     setAnchorDate((currentDate) => {
       if (period === 'week') return addDays(currentDate, amount * 7);
       return new Date(currentDate.getFullYear(), currentDate.getMonth() + amount, 1, 12);
@@ -128,6 +224,7 @@ export const TaskDueCalendarView: React.FC<TaskDueCalendarViewProps> = ({
   };
 
   const goToCurrentPeriod = () => {
+    setExportMessage('');
     const currentDate = new Date();
     setAnchorDate(period === 'week'
       ? currentDate
@@ -137,7 +234,7 @@ export const TaskDueCalendarView: React.FC<TaskDueCalendarViewProps> = ({
   const periodLabel = period === 'week'
     ? `${formatDate(days[0].date)} 至 ${formatDate(days[days.length - 1].date)}`
     : `${anchorDate.getFullYear()}年${anchorDate.getMonth() + 1}月`;
-  const visibleTaskCount = days.reduce((count, day) => count + (tasksByDate.get(day.key)?.length ?? 0), 0);
+  const visibleTaskCount = visibleTasks.length;
 
   return (
     <section className="task-due-calendar" data-testid="task-due-calendar">
@@ -148,8 +245,8 @@ export const TaskDueCalendarView: React.FC<TaskDueCalendarViewProps> = ({
         </div>
         <div className="task-due-calendar-controls">
           <div className="task-due-calendar-period" aria-label="日历视图">
-            <button type="button" aria-pressed={period === 'week'} onClick={() => setPeriod('week')}>周视图</button>
-            <button type="button" aria-pressed={period === 'month'} onClick={() => setPeriod('month')}>月视图</button>
+            <button type="button" aria-pressed={period === 'week'} onClick={() => { setPeriod('week'); setExportMessage(''); }}>周视图</button>
+            <button type="button" aria-pressed={period === 'month'} onClick={() => { setPeriod('month'); setExportMessage(''); }}>月视图</button>
           </div>
           <div className="task-due-calendar-navigation">
             <button type="button" aria-label={period === 'week' ? '上一周' : '上个月'} onClick={() => movePeriod(-1)}>
@@ -162,11 +259,16 @@ export const TaskDueCalendarView: React.FC<TaskDueCalendarViewProps> = ({
               <ChevronRight aria-hidden="true" />
             </button>
           </div>
+          <button type="button" className="task-due-calendar-export" onClick={exportCalendar} disabled={loading}>
+            <Download aria-hidden="true" />
+            <span>导出 ICS</span>
+          </button>
         </div>
       </header>
 
       {loading && <p className="task-due-calendar-message" role="status">正在加载任务…</p>}
       {error && <p className="task-due-calendar-error" role="alert">加载任务失败：{error}</p>}
+      {exportMessage && <p className="task-due-calendar-message" role="status">{exportMessage}</p>}
 
       <div className="task-due-calendar-grid" role="grid" aria-label="任务截止日历">
         <div className="task-due-calendar-row task-due-calendar-weekdays" role="row">

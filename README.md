@@ -23,7 +23,7 @@ OrgFlow Studio 使用 React、TypeScript、FastAPI 和 SQLite。前端可连接�
 - **项目工时与周报**：会议作为项目、会议行动项作为任务。成员在任务详情中开始或停止计时，也可补录历史记录，并修改或删除本人记录。计时状态会保存，刷新后仍可继续。负责人可从项目导航按自然周和成员查看项目、成员及任务汇总，下载 CSV，并从汇总行打开原任务。沿用项目所在空间的可见范围，工时只记录实际投入，不用于推断绩效，也不涉及考勤或薪资。
 - **任务评论与附件**：在任务详情中按时间查看讨论、补充说明和决策，评论显示作者与时间，只有作者可以编辑或删除自己的评论；可上传常见文档和图片，查看附件数量并下载，只有上传者可以删除自己上传的附件。刷新后评论和附件仍保留；项目任务列表显示评论数、最近评论更新时间和未读数，点击讨论入口可直接打开对应任务。
 - **项目任务日历**：按周或月查看有截止日期的项目任务，展示标题、负责人和截止日期，并醒目标记已逾期或三天内到期的未完成任务。可按项目和负责人筛选，在日历中调整排期，或打开任务侧栏修改截止日期；若新日期超出当前视图，日历会自动切换到对应日期，并可跳转到原任务详情。
-- **工作区任务日历**：从导航打开「任务日历」，按周或月查看工作区内各项目中有截止日期的任务，并以醒目状态区分逾期、即将到期和已完成任务；没有截止日期的任务不会显示，点击日历任务可打开现有任务详情。
+- **工作区任务日历**：从导航打开「任务日历」，按周或月查看工作区内各项目中有截止日期的任务，并以醒目状态区分逾期、即将到期和已完成任务；没有截止日期的任务不会显示，可将当前日历范围导出为 ICS 并导入日历应用，点击日历任务可打开现有任务详情。
 - **项目成员任务负载**：从顶栏按项目和成员查看未完成任务数，以及已逾期和未来 14 天内到期的任务；可从任务链接打开现有详情，调整负责人或状态后刷新负载。任务数量不代表工时或成员实际容量。
 - **成员周负载**：按周一至周日查看项目成员的本周未完成任务数、本周截止任务和逾期数量，可按项目、成员和分配状态筛选，并单独列出所选项目范围内全部未分配的未完成任务；可打开任务详情调整负责人或截止日期，保存后刷新统计。任务数量不代表工时或成员实际容量。
 - **个人今日清单**：从顶栏集中查看当前成员在多个项目中的逾期、今日和未来 14 天内到期任务，可直接完成任务、调整截止日期，或打开所属项目任务。
@@ -283,6 +283,22 @@ PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.
 ## 工作区任务日历
 
 从导航打开「任务日历」，可在周视图和月视图间切换，查看工作区所有项目中有截止日期的任务。周视图采用周一至周日的自然周，使用「上一周」「本周」「下一周」导航；月视图使用「上个月」「本月」「下个月」导航。任务仅显示在截止日期所属的日期单元格中，逾期、3 天内到期和已完成任务有不同状态标记；没有截止日期的任务不会列入日历。点击任务可打开对应的现有任务详情。
+
+### 导出任务日历 ICS
+
+按[前后端完整运行](#前后端完整运行)启动 FastAPI 和 Vite 后，在页面右上角选择「FastAPI 后端网关 (在线)」，再从顶栏打开「任务日历」。使用周/月视图及日期导航选择要分享的范围，点击「导出 ICS」下载 `.ics` 文件。
+
+导出范围为当前周/月网格，包括月视图显示的相邻月份日期；仅导出范围内有截止日期的任务。每项以截止日期为全天事项的开始日期，结束日期设为次日且不包含该日；描述包含任务 ID、所属会议、负责人和来源，便于回查原任务。范围内没有可导出的任务时，页面会显示提示并下载不含事件的空日历文件。
+
+将文件导入支持 iCalendar 的日历应用即可在桌面或手机查看：桌面端可在日历应用中选择导入 `.ics` 文件；手机端可将文件保存或发送到设备后，从文件预览中使用系统提供的日历导入/添加选项。各应用的导入入口有所不同；若手机日历不支持直接导入，可先在对应日历服务的桌面网页端导入，再同步到手机。下载文件是导出时的任务快照，不是日历订阅；后续任务变更不会自动更新已导入的事项。
+
+在完成[安装与临时目录](#安装与临时目录)中的依赖安装并准备好可复用的 Playwright Chromium 后，可从仓库根目录运行任务日历 ICS 浏览器冒烟：
+
+```bash
+python scripts/smoke_orgflow_calendar_ics_export.py
+```
+
+该冒烟会启动临时 FastAPI、Vite 和 Chromium，验证日历范围、ICS 下载内容以及空范围时下载合法的空日历文件；不会改动演示数据库。
 
 ### 安装与临时目录
 
@@ -575,7 +591,7 @@ ORGFLOW_URL=http://127.0.0.1:8000 python -m orgflow_studio.meeting_actions.smoke
 
 ## 自动化验证
 
-GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及会议跟进清单、项目日历、清单模板、任务前置关系、任务评论与附件、成员任务负载、成员周负载和个人今日清单等 Chromium 冒烟。主要检查命令如下：
+GitHub Actions 会运行前端测试、类型检查、生产构建、后端测试、代码风格检查，以及会议跟进清单、项目日历、任务日历 ICS 导出、清单模板、任务前置关系、任务评论与附件、成员任务负载、成员周负载和个人今日清单等 Chromium 冒烟。主要检查命令如下：
 
 ```bash
 npm ci
@@ -587,10 +603,11 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_timezone_invitation_export.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py scripts/smoke_task_calendar.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_timezone_invitation_export.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py scripts/smoke_task_calendar.py scripts/smoke_workflow_copy.py scripts/smoke_orgflow_calendar_ics_export.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
+python scripts/smoke_orgflow_calendar_ics_export.py
 python scripts/smoke_meeting_followup_checklist.py
 python scripts/smoke_timeoff_ci_recovery.py
 python -m orgflow_studio.team_directory.smoke

@@ -56,7 +56,8 @@
 }
 
 .task-due-calendar-navigation button,
-.task-due-calendar-period button {
+.task-due-calendar-period button,
+.task-due-calendar-export {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -73,11 +74,17 @@
 }
 
 .task-due-calendar-navigation button:hover,
-.task-due-calendar-period button:hover {
+.task-due-calendar-period button:hover,
+.task-due-calendar-export:hover {
   background: #f8fafc;
 }
 
 .task-due-calendar-navigation button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.task-due-calendar-export svg {
   width: 15px;
   height: 15px;
 }
