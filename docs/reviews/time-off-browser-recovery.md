@@ -19,6 +19,8 @@ CI 命令 `python scripts/smoke_timeoff_ci_recovery.py` 委托给 `examples/team
 
 ## 本地浏览器证据
 
+- 本次修复后按 CI 同一入口运行：`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright python scripts/smoke_timeoff_ci_recovery.py`，结果为退出码 0；回放 ID 为 `time-off-20261222T150820Z-14612306`，申请 ID 为 `leave_fb7829d5ca`。证据位于 `$TMPDIR/time-off-browser-recovery/browser-results.json`。
+- 本次回放确认员工申请从 `pending` 到经理批准后的 `approved`，员工刷新及 API/Vite 冷启动重开后仍看到批准状态和经理说明；另验证拒绝、取消及 API 重启持久化。`consoleErrors`、`pageErrors`、`http5xx` 均为空，四张关键流程截图均已生成；运行结束后未发现残留 Vite 或 Uvicorn 进程。
 - 本地运行由 CI 同一入口命令生成，详情见同目录 `browser-results.json`。记录包含唯一 `runId`、逐阶段 `recordId`、UTC 时间、申请 ID、页面、演示角色、操作、断言、结果和截图文件名。
 - 本次实际运行标识为 `time-off-20261217T062140Z-3f483d79`，申请标识为 `leave_a2458bd8a4`；逐阶段记录标识位于 JSON `replay.steps[].recordId`。
 - `employee-submission.png` 记录员工提交后待审批页面；`manager-approval.png` 记录经理收件箱中的待审批记录和审批说明；`employee-approved-after-reload.png` 记录员工刷新后看到的批准状态与说明；`employee-approved-after-cold-start.png` 记录服务冷启动后员工重新打开看到的批准状态。
@@ -26,6 +28,6 @@ CI 命令 `python scripts/smoke_timeoff_ci_recovery.py` 委托给 `examples/team
 
 ## 本地复现观察及修复
 
-此前本地对失败命令的复现记录在 `$TMPDIR/run142-repro-artifacts/`：员工提交、经理审批、员工刷新查看均成功；本地失败发生于服务冷启动，FastAPI 重启后 Vite 再启动报 `Port 56577 is already in use`。这是本地观察，不是已读取的官方日志结论。
+此前本地对失败命令的复现记录在 `$TMPDIR/run142-repro-artifacts/`：员工提交、经理审批、员工刷新查看均成功；本地失败发生于服务冷启动，FastAPI 重启后 Vite 再启动报 `Port 56577 is already in use`。这是本地观察，不是已读取的官方日志结论。该旧记录涉及通过 npm 启动 Vite 的版本；当前基线已直接启动 Vite，但只管理单个子进程仍可能留下服务进程组中的后代进程。
 
-根因为该冒烟原先通过 `npm run dev` 启动，停止时只结束 npm 父进程，遗留 Vite 子进程占用端口。修复为直接启动 `node_modules/vite/bin/vite.js`，由清理逻辑停止实际服务进程。完整冒烟继续验证 API/Vite 重启、SQLite 申请历史持久化、取消/拒绝状态及导出内容脱敏。
+本次针对这一类端口残留修复进程生命周期管理：FastAPI 和 Vite 各自在独立进程组启动，清理时向整个进程组发送终止信号，并在超时后强制结束残留进程。真实浏览器回放通过冷启动重启，结束后没有服务残留。由于官方逐行失败日志仍不可读，不能断言官方 CI 的首个异常就是本地观察到的端口占用；本地回放证明的是修复后的角色流程及重启路径。

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import shutil
 import socket
 import subprocess
@@ -689,13 +690,21 @@ async def verify_approved_after_cold_start(
 
 
 def stop(process: subprocess.Popen[bytes] | None) -> None:
-    if process is None or process.poll() is not None:
+    if process is None:
         return
-    process.terminate()
     try:
-        process.wait(timeout=5)
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=10)
     except subprocess.TimeoutExpired:
-        process.kill()
+        pass
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    if process.poll() is None:
         process.wait(timeout=5)
 
 
@@ -762,6 +771,7 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 env=env,
                 stdout=api_log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
         wait_for_server(f"http://127.0.0.1:{api_port}/api/health", api_process, api_log)
 
@@ -782,6 +792,7 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 env=env,
                 stdout=web_log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
         web_url = f"http://127.0.0.1:{web_port}"
         wait_for_server(web_url, web_process, web_log)
@@ -801,6 +812,7 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 env=env,
                 stdout=api_log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
         with web_log.open("ab") as web_log_handle:
             web_process = subprocess.Popen(
@@ -809,6 +821,7 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 env=env,
                 stdout=web_log_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
         api_base = f"http://127.0.0.1:{api_port}/api"
         workspace_path = f"/workspaces/{DEMO_WORKSPACE_ID}"

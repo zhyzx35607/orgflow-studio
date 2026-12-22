@@ -125,7 +125,7 @@ python scripts/smoke_flow_next_action.py --clean
 - [创建和编辑会议议程](#会议议程)
 - [查看近期里程碑与到期任务](#近期里程碑与到期任务)
 - [查看工作区任务日历和导出 ICS](#工作区任务日历)
-- [提交或审批请假申请](#员工请假与主管审批)
+- [提交或审批请假申请](#员工请假与经理审批)
 
 ### 复制工作流
 
@@ -589,7 +589,7 @@ PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright
 
 ## 其他演示与验证
 
-### 员工请假与主管审批
+### 员工请假与经理审批
 
 请假演示使用「星云智造协同空间」中的虚构成员许星河和周牧野。先按“前后端完整运行”创建并启用独立 Python 环境，安装后端依赖和 npm 包。在仓库根目录启动后端，为演示指定临时数据库：
 
@@ -603,8 +603,8 @@ ORGFLOW_DB_PATH="$TMPDIR/time-off-demo.sqlite3" uvicorn app.main:app --app-dir b
 
 1. 在页面右上角选择「FastAPI 后端网关 (在线)」，选择「星云智造协同空间」和员工许星河。
 2. 打开「休假与团队日历」，点击「新建申请」，填写日期、时段和说明后提交。在自动打开的「我的申请」中确认状态为「待审批」。
-3. 切换为主管周牧野，在「经理收件箱」查看申请，填写必填的「给员工的决定说明」，再点击「批准」。
-4. 切回许星河，刷新浏览器，重新打开「休假与团队日历」→「我的申请」，确认状态为「已批准」，且「经理说明」与主管填写的内容一致。
+3. 切换为经理周牧野，在「经理收件箱」查看申请，填写必填的「给员工的决定说明」，再点击「批准」。
+4. 切回许星河，刷新浏览器，重新打开「休假与团队日历」→「我的申请」，确认状态为「已批准」，且「经理说明」与经理填写的内容一致。
 
 ### 团队日历与日期可用情况
 
@@ -614,7 +614,7 @@ ORGFLOW_DB_PATH="$TMPDIR/time-off-demo.sqlite3" uvicorn app.main:app --app-dir b
 
 打开「日期可用情况」，选择开始和结束日期，可逐日查看工作区成员中全天可用人数、半天休假人数，以及所选期间内与已批准休假重叠的成员和日期。待审批申请不计入此视图。点击「导出可用情况 CSV」可下载所选日期范围内的已批准休假明细。两种导出均不包含申请说明或经理决定说明。
 
-在已启用的 Python 环境中安装浏览器依赖后，可从仓库根目录运行完整真实浏览器冒烟。脚本会启动隔离的临时 SQLite 数据库、FastAPI 和 Vite，并在 Chromium 中实际操作员工与主管页面。Chromium 可复用 `PLAYWRIGHT_BROWSERS_PATH` 指定的已有缓存，无需复制；若未设置，默认使用仓库内的 `.tmp/playwright-browsers`。全新环境可将浏览器安装在 `$TMPDIR` 下：
+在已启用的 Python 环境中安装浏览器依赖后，可从仓库根目录运行完整真实浏览器冒烟。脚本会启动隔离的临时 SQLite 数据库、FastAPI 和 Vite，并在 Chromium 中实际操作员工与经理页面。Chromium 可复用 `PLAYWRIGHT_BROWSERS_PATH` 指定的已有缓存，无需复制；若未设置，默认使用仓库内的 `.tmp/playwright-browsers`。全新环境可将浏览器安装在 `$TMPDIR` 下：
 
 ```bash
 export TMPDIR="${TMPDIR:-$PWD/.tmp}"
@@ -625,10 +625,10 @@ python -m pip install -r backend/requirements.txt -r examples/team_time_off/requ
 npm ci
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$TMPDIR/playwright-browsers}"
 python -m playwright install chromium
-python3 scripts/smoke_time_off_ci_recovery.py
+python3 scripts/smoke_timeoff_ci_recovery.py
 ```
 
-若机器已有 Chromium 缓存（例如 `$HOME/.cache/ms-playwright`），直接将 `PLAYWRIGHT_BROWSERS_PATH` 设为该目录并跳过浏览器安装命令。若 Python Playwright 版本与缓存中的 Chromium 版本不匹配，可额外设置 `PLAYWRIGHT_EXECUTABLE_PATH`，指向缓存中已有的 `chrome` 可执行文件。烟测覆盖员工提交、主管审批、员工刷新确认结果，然后停止并重启 FastAPI 与 Vite，由全新 Chromium 会话重新打开申请并确认决定说明，最后再验证拒绝、取消、日历、导出和重启后的 SQLite 持久化。截图、浏览器诊断、逐阶段回放断言 JSON 及服务日志保存在 `$TMPDIR/time-off-browser-recovery/`，可用 `TIME_OFF_SMOKE_ARTIFACT_DIR` 指定其他证据目录。浏览器控制台错误、页面异常或 HTTP 5xx 均会使检查失败；任一流程失败都会以非零状态退出。CI 使用同一恢复入口；原有 `python examples/team_time_off/smoke.py` 命令仍可直接运行。故障运行及根因分类见[请假浏览器流程故障记录](docs/reviews/time-off-browser-recovery.md)。
+若机器已有 Chromium 缓存（例如 `$HOME/.cache/ms-playwright`），直接将 `PLAYWRIGHT_BROWSERS_PATH` 设为该目录并跳过浏览器安装命令。若 Python Playwright 版本与缓存中的 Chromium 版本不匹配，可额外设置 `PLAYWRIGHT_EXECUTABLE_PATH`，指向缓存中已有的 `chrome` 可执行文件。烟测覆盖员工提交、经理审批、员工刷新确认结果，然后停止并重启 FastAPI 与 Vite，由全新 Chromium 会话重新打开申请并确认决定说明，最后再验证拒绝、取消、日历、导出和重启后的 SQLite 持久化。截图、浏览器诊断、逐阶段回放断言 JSON 及服务日志保存在 `$TMPDIR/time-off-browser-recovery/`，可用 `TIME_OFF_SMOKE_ARTIFACT_DIR` 指定其他证据目录。浏览器控制台错误、页面异常或 HTTP 5xx 均会使检查失败；任一流程失败都会以非零状态退出。CI 使用同一恢复入口；原有 `python examples/team_time_off/smoke.py` 命令仍可直接运行。故障运行及根因分类见[请假浏览器流程故障记录](docs/reviews/time-off-browser-recovery.md)。
 
 CI 继续使用 `python scripts/smoke_timeoff_ci_recovery.py` 兼容入口，两条命令调用同一完整流程。安装上述依赖和 Chromium 后，可从仓库根目录单独验证团队日历的日期范围筛选、跨月浏览、清除筛选，以及点击条目打开对应休假记录：
 
