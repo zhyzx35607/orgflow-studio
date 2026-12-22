@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, CalendarDays, ExternalLink, RefreshCw, Save } fr
 import { defaultGateway } from '../services/gateway';
 import { Meeting, ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import { areTaskDependenciesComplete } from '../engine/taskDependencies';
+import { escapeCsvCell } from '../utils/csv';
 import { TaskTimeEntryPanel, TimeEntryEdits, TimeEntryInput } from './TaskTimeEntryPanel';
 import { TaskCommentsAttachments } from './TaskCommentsAttachments';
 
@@ -71,6 +72,13 @@ function formatRange(dates: string[], period: TimelinePeriod): string {
   return `${first.getFullYear()}年${first.getMonth() + 1}月${first.getDate()}日 – ${last.getMonth() + 1}月${last.getDate()}日`;
 }
 
+function matchesDateRange(task: ProjectTask, startDate: string, endDate: string): boolean {
+  const dueInRange = Boolean(task.dueDate && (!startDate || task.dueDate >= startDate) && (!endDate || task.dueDate <= endDate));
+  const scheduleInRange = Boolean(task.startDate && task.endDate &&
+    (!startDate || task.endDate >= startDate) && (!endDate || task.startDate <= endDate));
+  return dueInRange || scheduleInRange;
+}
+
 function hasDependencyCycle(tasks: ProjectTask[], taskId: string, dependencyIds: string[]): boolean {
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const visited = new Set<string>();
@@ -105,12 +113,16 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   const [anchorDate, setAnchorDate] = useState(today);
   const [projectId, setProjectId] = useState('all');
   const [assigneeId, setAssigneeId] = useState('all');
+  const [status, setStatus] = useState<'all' | ProjectTask['status']>('all');
+  const [filterStartDate, setFilterStartDate] = useState('');
+  const [filterEndDate, setFilterEndDate] = useState('');
   const [selectedTaskId, setSelectedTaskId] = useState('');
   const [draftStartDate, setDraftStartDate] = useState('');
   const [draftEndDate, setDraftEndDate] = useState('');
   const [draftDueDate, setDraftDueDate] = useState('');
   const [draftDependencyIds, setDraftDependencyIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshingAll, setRefreshingAll] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -138,9 +150,27 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   const projects = useMemo(() => {
     return meetings.map((meeting) => ({ id: meeting.id, title: meeting.title }));
   }, [meetings]);
-  const visibleTasks = useMemo(() => tasks.filter((task) =>
+  const hasDateFilter = Boolean(filterStartDate || filterEndDate);
+  const dateRangeInvalid = Boolean(filterStartDate && filterEndDate && filterStartDate > filterEndDate);
+  const rangeStart = hasDateFilter ? filterStartDate : dates[0];
+  const rangeEnd = hasDateFilter ? filterEndDate : dates[dates.length - 1];
+  const filteredTasks = useMemo(() => tasks.filter((task) =>
     (projectId === 'all' || task.meetingId === projectId) &&
-    (assigneeId === 'all' || task.assigneeId === assigneeId)), [tasks, assigneeId, projectId]);
+      (assigneeId === 'all' || task.assigneeId === assigneeId) &&
+      (status === 'all' || task.status === status))
+    .sort((left, right) => left.dueDate.localeCompare(right.dueDate) ||
+      left.title.localeCompare(right.title, 'zh-CN') || left.id.localeCompare(right.id)), [tasks, assigneeId, projectId, status]);
+  const visibleTasks = useMemo(() => filteredTasks.filter((task) =>
+    !dateRangeInvalid && matchesDateRange(task, rangeStart, rangeEnd)), [filteredTasks, dateRangeInvalid, rangeStart, rangeEnd]);
+  const visibleTaskIds = useMemo(() => new Set(visibleTasks.map((task) => task.id)), [visibleTasks]);
+  const loggedHoursByTaskId = useMemo(() => {
+    const totals = new Map<string, number>();
+    timeEntries.filter((entry) => entry.workspaceId === workspaceId && entry.status === 'completed').forEach((entry) => {
+      totals.set(entry.taskId, (totals.get(entry.taskId) ?? 0) + entry.durationMinutes / 60);
+    });
+    return totals;
+  }, [timeEntries, workspaceId]);
+  const loggedHours = (taskId: string) => loggedHoursByTaskId.get(taskId) ?? 0;
   const getPredecessors = (task: ProjectTask) => {
     const projectTasks = tasks.filter((candidate) => candidate.meetingId === task.meetingId);
     return (task.dependsOnTaskIds ?? [])
@@ -151,18 +181,14 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
     .filter((predecessor) => predecessor.status !== 'completed');
   const isTaskBlocked = (task: ProjectTask) => task.status !== 'completed' &&
     !areTaskDependenciesComplete(task, tasks.filter((candidate) => candidate.meetingId === task.meetingId));
-  const unscheduledTasks = visibleTasks.filter((task) => !task.startDate || !task.endDate);
-  const scheduledTasks = visibleTasks
-    .filter((task) => {
-      const dueInPeriod = task.dueDate >= dates[0] && task.dueDate <= dates[dates.length - 1];
-      const scheduleInPeriod = Boolean(task.startDate && task.endDate && task.endDate >= dates[0] && task.startDate <= dates[dates.length - 1]);
-      return dueInPeriod || scheduleInPeriod;
-    })
-    .sort((left, right) => left.dueDate.localeCompare(right.dueDate) || left.title.localeCompare(right.title, 'zh-CN'));
+  const unscheduledTasks = filteredTasks.filter((task) =>
+    (!task.startDate || !task.endDate) && (!hasDateFilter || visibleTaskIds.has(task.id)));
+  const availableTaskIds = new Set([...visibleTaskIds, ...unscheduledTasks.map((task) => task.id)]);
+  const scheduledTasks = visibleTasks.filter((task) => matchesDateRange(task, dates[0], dates[dates.length - 1]));
   const visibleMilestones = meetings.filter((meeting) =>
     (projectId === 'all' || meeting.id === projectId) &&
     meeting.meetingDate >= dates[0] && meeting.meetingDate <= dates[dates.length - 1]);
-  const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
+  const selectedTask = filteredTasks.find((task) => task.id === selectedTaskId && availableTaskIds.has(task.id)) ?? null;
   const selectedProjectTasks = selectedTask
     ? tasks.filter((task) => task.meetingId === selectedTask.meetingId)
     : [];
@@ -193,7 +219,15 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
     selectedTask.dueDate !== draftDueDate || !dependenciesMatch
   );
 
+  useEffect(() => {
+    if (selectedTaskId && !selectedTask) setSelectedTaskId('');
+  }, [selectedTaskId, selectedTask]);
+
   const openTask = (task: ProjectTask) => {
+    if (!availableTaskIds.has(task.id)) {
+      onOpenOriginalTask(task.id);
+      return;
+    }
     setSelectedTaskId(task.id);
     setDraftStartDate(task.startDate ?? '');
     setDraftEndDate(task.endDate ?? '');
@@ -317,6 +351,49 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
 
   const periodStart = dates[0];
   const periodEnd = dates[dates.length - 1];
+  const clearFilters = () => {
+    setProjectId('all');
+    setAssigneeId('all');
+    setStatus('all');
+    setFilterStartDate('');
+    setFilterEndDate('');
+    setPeriod('week');
+    setAnchorDate(today());
+  };
+  const refreshAll = async () => {
+    setRefreshingAll(true);
+    try {
+      const results = await Promise.allSettled([refreshTasks(), onRefreshTimeEntries()]);
+      const timeRefresh = results[1];
+      if (timeRefresh.status === 'rejected') {
+        setError(timeRefresh.reason instanceof Error ? timeRefresh.reason.message : String(timeRefresh.reason));
+      }
+    } finally {
+      setRefreshingAll(false);
+    }
+  };
+  const exportCsv = () => {
+    if (loading || refreshingAll || dateRangeInvalid || !visibleTasks.length) return;
+    const headers = ['项目', '任务', '负责人', '状态', '开始日期', '结束日期', '截止日期', '已记录工时（小时）'];
+    const rows = visibleTasks.map((task) => [
+      task.meetingTitle,
+      task.title,
+      task.assigneeName,
+      task.status === 'completed' ? '已完成' : '进行中',
+      task.startDate ?? '',
+      task.endDate ?? '',
+      task.dueDate,
+      loggedHours(task.id).toFixed(2),
+    ]);
+    const csv = [headers, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `项目日历-${rangeStart || '不限'}-${rangeEnd || '不限'}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
   const gridTemplateColumns = `minmax(190px, 230px) repeat(${dates.length}, minmax(36px, 1fr))`;
   const dateHeaders = dates.map((date) => {
     const value = dateFromString(date);
@@ -347,14 +424,37 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
               {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
             </select>
           </label>
-          <button type="button" className="btn btn-outline" onClick={() => void refreshTasks()} disabled={loading}>
+          <label>状态
+            <select aria-label="按状态筛选" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
+              <option value="all">全部状态</option>
+              <option value="open">进行中</option>
+              <option value="completed">已完成</option>
+            </select>
+          </label>
+          <label>筛选开始日期
+            <input aria-label="筛选开始日期" type="date" value={filterStartDate} onChange={(event) => {
+              setFilterStartDate(event.target.value);
+              if (event.target.value) setAnchorDate(event.target.value);
+            }} />
+          </label>
+          <label>筛选结束日期
+            <input aria-label="筛选结束日期" type="date" value={filterEndDate} onChange={(event) => {
+              setFilterEndDate(event.target.value);
+              if (!filterStartDate && event.target.value) setAnchorDate(event.target.value);
+            }} />
+          </label>
+          <button type="button" className="btn btn-outline" onClick={clearFilters}>清除筛选</button>
+          <button type="button" className="btn btn-outline" onClick={exportCsv} disabled={loading || refreshingAll || dateRangeInvalid || !visibleTasks.length}>导出 CSV</button>
+          <button type="button" className="btn btn-outline" onClick={() => void refreshAll()} disabled={loading || refreshingAll}>
             <RefreshCw size={14} /> 刷新
           </button>
         </div>
       </div>
 
       {error && <p className="timeline-message error" role="alert">{error}</p>}
+      {dateRangeInvalid && <p className="timeline-message error" role="alert">筛选结束日期不能早于开始日期。</p>}
       {notice && <p className="timeline-message" role="status">{notice}</p>}
+      {!loading && <p className="muted">符合日期范围的任务：{visibleTasks.length} 项。CSV 包含全部筛选结果，日历按当前周或月展示。</p>}
 
       <div className="timeline-period-toolbar">
         <div className="timeline-period-switch" aria-label="日历视图">
@@ -405,6 +505,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                   <div className="timeline-task-label">
                     <button type="button" className="timeline-task-name" onClick={() => openTask(task)}>{task.title}</button>
                     <span>{task.assigneeName} · {task.status === 'completed' ? '已完成' : '进行中'}</span>
+                    <small>已记录工时：{loggedHours(task.id).toFixed(2)} 小时</small>
                     <small className={isDueSoon ? 'timeline-due-label urgent' : 'timeline-due-label'}>截止：{task.dueDate}</small>
                     {isBlocked && <div className="timeline-task-blocking" aria-label="阻塞中，等待前置任务完成">
                       <strong>阻塞中</strong>
@@ -495,7 +596,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                 onDragOver={(event) => { if (canEdit) event.preventDefault(); }}
                 onDrop={handleRowDrop}
               >
-                <div className="timeline-empty-label">当前时间段没有已排期任务<br /><small>可将未排期任务拖到日期上</small></div>
+                <div className="timeline-empty-label">{visibleTasks.length ? '当前时间段没有已排期任务' : '当前筛选条件下没有任务'}<br />{visibleTasks.length > 0 && <small>可将未排期任务拖到日期上</small>}</div>
                 {dates.map((date, index) => <div
                   key={date}
                   className={`timeline-day-cell ${date === today() ? 'today' : ''}`}
@@ -515,6 +616,9 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
             <div className="panel-header">
               <div><h3>未排期</h3><span className="muted">{unscheduledTasks.length} 项 · 可拖至日历</span></div>
             </div>
+            <p className="muted timeline-empty-note">{hasDateFilter
+              ? '未排期列表和 CSV 均按指定日期范围筛选。'
+              : '未设置日期筛选时，未排期列表保留跨期任务；导出仅包含当前日历时间段内任务。'}</p>
             {unscheduledTasks.length ? unscheduledTasks.map((task) => {
               const isBlocked = isTaskBlocked(task);
               const unresolvedPredecessors = getUnresolvedPredecessors(task);
@@ -535,6 +639,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
               >
                 <button type="button" className="timeline-unscheduled-open" onClick={() => openTask(task)}>{task.title}</button>
                 <span>{task.assigneeName} · {task.status === 'completed' ? '已完成' : '进行中'}</span>
+                <small>已记录工时：{loggedHours(task.id).toFixed(2)} 小时</small>
                 <small>截止日期：{task.dueDate}</small>
                 {isBlocked && <div className="timeline-task-blocking" aria-label="阻塞中，等待前置任务完成">
                   <strong>阻塞中</strong>
@@ -544,7 +649,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                   </button>)}
                 </div>}
               </div>;
-            }) : <p className="muted timeline-empty-note">所有任务都已排期。</p>}
+            }) : <p className="muted timeline-empty-note">{visibleTasks.length ? '所有任务都已排期。' : '当前筛选条件下没有任务。'}</p>}
           </section>
 
           {selectedTask && <section className="panel timeline-task-details" aria-label="任务详情">
