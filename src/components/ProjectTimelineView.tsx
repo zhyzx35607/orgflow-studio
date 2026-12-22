@@ -117,6 +117,8 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
   const [filterStartDate, setFilterStartDate] = useState('');
   const [filterEndDate, setFilterEndDate] = useState('');
   const [selectedTaskId, setSelectedTaskId] = useState('');
+  const [selectedHoursMemberId, setSelectedHoursMemberId] = useState('all');
+  const [selectedTimeEntryId, setSelectedTimeEntryId] = useState('');
   const [draftStartDate, setDraftStartDate] = useState('');
   const [draftEndDate, setDraftEndDate] = useState('');
   const [draftDueDate, setDraftDueDate] = useState('');
@@ -171,6 +173,30 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
     return totals;
   }, [timeEntries, workspaceId]);
   const loggedHours = (taskId: string) => loggedHoursByTaskId.get(taskId) ?? 0;
+  const recentTimeEntries = useMemo(() => {
+    const endDate = today();
+    const startDate = addDays(endDate, -6);
+    return timeEntries
+      .filter((entry) => entry.workspaceId === workspaceId &&
+        (projectId === 'all' || entry.projectId === projectId) &&
+        entry.date >= startDate && entry.date <= endDate)
+      .sort((left, right) => right.date.localeCompare(left.date) || right.createdAt.localeCompare(left.createdAt));
+  }, [timeEntries, workspaceId, projectId]);
+  const recentMemberSummaries = useMemo(() => members
+    .filter((member) => member.workspaceId === workspaceId)
+    .map((member) => {
+      const entries = recentTimeEntries.filter((entry) => entry.memberId === member.id);
+      const completedMinutes = entries
+        .filter((entry) => entry.status === 'completed')
+        .reduce((total, entry) => total + entry.durationMinutes, 0);
+      return { member, entries, completedMinutes };
+    })
+    .sort((left, right) => left.member.name.localeCompare(right.member.name, 'zh-CN')),
+  [members, recentTimeEntries, workspaceId]);
+  const visibleRecentTimeEntries = selectedHoursMemberId === 'all'
+    ? recentTimeEntries
+    : recentTimeEntries.filter((entry) => entry.memberId === selectedHoursMemberId);
+  const selectedTimeEntry = visibleRecentTimeEntries.find((entry) => entry.id === selectedTimeEntryId) ?? null;
   const getPredecessors = (task: ProjectTask) => {
     const projectTasks = tasks.filter((candidate) => candidate.meetingId === task.meetingId);
     return (task.dependsOnTaskIds ?? [])
@@ -650,6 +676,53 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
                 </div>}
               </div>;
             }) : <p className="muted timeline-empty-note">{visibleTasks.length ? '所有任务都已排期。' : '当前筛选条件下没有任务。'}</p>}
+          </section>
+
+          <section className="panel timeline-recent-hours" aria-label="近期成员工时">
+            <div className="panel-header">
+              <div><h3>近期工时</h3><span className="muted">近 7 天 · 选择成员或记录查看详情</span></div>
+            </div>
+            <div className="timeline-hours-members" role="group" aria-label="按成员查看近期工时">
+              <button type="button" className={selectedHoursMemberId === 'all' ? 'active' : ''}
+                aria-pressed={selectedHoursMemberId === 'all'} aria-label="查看所有成员的近期工时"
+                onClick={() => { setSelectedHoursMemberId('all'); setSelectedTimeEntryId(''); }}>
+                <strong>所有成员</strong><small>{recentTimeEntries.length} 条记录</small>
+              </button>
+              {recentMemberSummaries.map(({ member, entries, completedMinutes }) => <button key={member.id}
+                type="button" className={selectedHoursMemberId === member.id ? 'active' : ''}
+                aria-pressed={selectedHoursMemberId === member.id} aria-label={`查看${member.name}的近期工时`}
+                onClick={() => { setSelectedHoursMemberId(member.id); setSelectedTimeEntryId(''); }}>
+                <strong>{member.name}</strong>
+                <small>{(completedMinutes / 60).toFixed(2)} 小时 · {entries.length} 条</small>
+              </button>)}
+            </div>
+            {visibleRecentTimeEntries.length ? <div className="timeline-hours-records" aria-label="近期工时记录">
+              {visibleRecentTimeEntries.map((entry) => <button key={entry.id} type="button"
+                className={`timeline-hours-record${selectedTimeEntryId === entry.id ? ' active' : ''}`}
+                aria-pressed={selectedTimeEntryId === entry.id}
+                aria-label={`${entry.memberName}，${entry.date}，${entry.taskTitle}，${entry.status === 'running' ? '计时中' : `${entry.durationMinutes} 分钟`}`}
+                onClick={() => setSelectedTimeEntryId(entry.id)}>
+                <span className="timeline-hours-record-meta"><strong>{entry.memberName}</strong><time dateTime={entry.date}>{entry.date}</time></span>
+                <strong className="timeline-hours-record-task">{entry.taskTitle || '未关联任务'}</strong>
+                <small>{entry.projectName || '未命名项目'} · {entry.status === 'running' ? '计时中' : `${entry.durationMinutes} 分钟`}</small>
+              </button>)}</div> : <p className="muted timeline-empty-note">{selectedHoursMemberId === 'all'
+              ? '近 7 天没有工时记录。'
+              : `${recentMemberSummaries.find(({ member }) => member.id === selectedHoursMemberId)?.member.name ?? '该成员'}近 7 天没有工时记录。`}</p>}
+            {selectedTimeEntry && <article className="timeline-hours-detail" aria-label="工时记录详情">
+              <h4>工时记录详情</h4>
+              <dl>
+                <div><dt>成员</dt><dd>{selectedTimeEntry.memberName}</dd></div>
+                <div><dt>日期</dt><dd>{selectedTimeEntry.date}</dd></div>
+                <div><dt>时长</dt><dd>{selectedTimeEntry.status === 'running' ? '计时中' : `${selectedTimeEntry.durationMinutes} 分钟`}</dd></div>
+                <div><dt>项目</dt><dd>{selectedTimeEntry.projectName || '未命名项目'}</dd></div>
+                <div><dt>关联任务</dt><dd>{selectedTimeEntry.taskTitle || '未关联任务'}</dd></div>
+              </dl>
+              <p>{selectedTimeEntry.description || (selectedTimeEntry.status === 'running' ? '计时尚未停止。' : '未填写工作说明。')}</p>
+              {selectedTimeEntry.taskId && <button type="button" className="btn btn-outline timeline-hours-open-task"
+                onClick={() => onOpenOriginalTask(selectedTimeEntry.taskId)}>
+                打开关联任务：{selectedTimeEntry.taskTitle || '查看任务'} <ExternalLink size={14} />
+              </button>}
+            </article>}
           </section>
 
           {selectedTask && <section className="panel timeline-task-details" aria-label="任务详情">

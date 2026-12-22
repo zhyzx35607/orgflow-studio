@@ -1803,6 +1803,140 @@ textarea {
   justify-content: center;
 }
 
+.timeline-recent-hours .panel-header {
+  margin-bottom: 10px;
+}
+
+.timeline-hours-members {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: 6px;
+}
+
+.timeline-hours-members button,
+.timeline-hours-record {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  color: var(--text-main);
+  background: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.timeline-hours-members button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.timeline-hours-members button.active,
+.timeline-hours-record.active {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.timeline-hours-members strong,
+.timeline-hours-record-task {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-hours-members small,
+.timeline-hours-record small {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.timeline-hours-records {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  margin-top: 10px;
+  overflow-y: auto;
+}
+
+.timeline-hours-record {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.timeline-hours-record-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.timeline-hours-record-meta strong {
+  color: var(--text-main);
+}
+
+.timeline-hours-record-meta time {
+  flex: 0 0 auto;
+}
+
+.timeline-hours-record-task {
+  text-align: left;
+}
+
+.timeline-hours-detail {
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.timeline-hours-detail h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.timeline-hours-detail dl {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  font-size: 11px;
+}
+
+.timeline-hours-detail dl div {
+  display: grid;
+  grid-template-columns: 55px minmax(0, 1fr);
+  gap: 6px;
+}
+
+.timeline-hours-detail dt {
+  color: var(--text-muted);
+}
+
+.timeline-hours-detail dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.timeline-hours-detail > p {
+  margin: 8px 0 0;
+  color: #475569;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.timeline-hours-open-task {
+  width: 100%;
+  justify-content: center;
+  margin-top: 9px;
+  font-size: 11px;
+}
+
 @media (max-width: 960px) {
   .timeline-content-grid {
     grid-template-columns: 1fr;
