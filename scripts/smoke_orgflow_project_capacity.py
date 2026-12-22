@@ -269,12 +269,15 @@ async def assert_panel(
     all_members: list[dict[str, Any]],
     visible_entries: list[dict[str, Any]] | None = None,
 ) -> None:
+    from playwright.async_api import expect
+
     record_buttons = panel.locator(".timeline-hours-record")
+    expected_visible_entries = expected_entries if visible_entries is None else visible_entries
+    expected_names = [entry_accessible_name(entry) for entry in expected_visible_entries]
+    await expect(record_buttons).to_have_count(len(expected_names))
     actual_names = await record_buttons.evaluate_all(
         "buttons => buttons.map(button => button.getAttribute('aria-label'))"
     )
-    expected_visible_entries = expected_entries if visible_entries is None else visible_entries
-    expected_names = [entry_accessible_name(entry) for entry in expected_visible_entries]
     ensure(
         len(actual_names) == len(expected_names) and set(actual_names) == set(expected_names),
         f"近期工时记录列表不匹配：actual={actual_names!r} expected={expected_names!r}",
