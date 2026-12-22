@@ -261,21 +261,25 @@ python scripts/smoke_org_chart_export.py
 
 星云空间的「平台上线准备会」项目及「确认上线清单」任务包含两名成员的原创演示记录。林知夏在 2026-12-07 记录核对试点上线清单 55 分钟，周牧野在 2026-12-08 记录复查发布检查项 40 分钟。后端 SQLite 和离线 LocalStorage 演示模式均提供这两条记录，可直接查看成员、任务和周报汇总。
 
-要在真实应用中验证开始与停止计时、刷新恢复、历史补录、本人修改和删除，以及周次与成员筛选、CSV 下载，可安装浏览器冒烟依赖并运行：
+### 手工验证
+
+1. 打开「会议纪要行动项」→「项目任务列表」，在「确认上线清单」任务中点击「记录实际用时」。于「补录历史用时」填写日期、37 分钟和工作说明，再点「保存补录」；确认出现「补录记录已保存。」且新记录立即加入「记录明细」（演示数据由两条增至三条）。
+2. 刷新页面并重新打开同一任务的「记录实际用时」，确认刚保存的说明和 37 分钟仍在记录明细中，原有记录也保留。
+
+在仓库根目录运行以下命令，使用 `$TMPDIR` 下的独立 Python 环境和已有 Playwright Chromium 验证任务工时补录即时反馈。`TMPDIR` 必须指向仓库外的目录，默认使用 `/tmp`：
 
 ```bash
-export TMPDIR="${TMPDIR:-$PWD/.tmp}"
+export TMPDIR="${TMPDIR:-/tmp}"
 mkdir -p "$TMPDIR"
-python3 -m venv "$TMPDIR/venv"
-. "$TMPDIR/venv/bin/activate"
-python -m pip install -r backend/requirements.txt
-python -m pip install -r examples/team_time_off/requirements.txt
+python3 -m venv "$TMPDIR/orgflow-venv"
+. "$TMPDIR/orgflow-venv/bin/activate"
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
 npm ci
-PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright install chromium
-python -m orgflow_studio.time_entries.smoke
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+python scripts/smoke_orgflow_time_entry_feedback.py
 ```
 
-冒烟脚本会启动临时 SQLite 后端和前端，通过真实浏览器执行完整工时流程，并核对页面操作对应的 API 响应、数据库记录、筛选结果和 CSV 明细及合计。脚本结束时会确认手工记录已修改并删除，计时记录仍保留有效时长；无权访问其他组织空间的成员不应看到该空间的工时。
+脚本通过真实浏览器在「会议纪要行动项」→「项目任务列表」→「确认上线清单」中补录工时，核对即时反馈、API/SQLite 保存和刷新后保留。默认将 `time-entry-feedback.png`、`backend.log` 和 `vite.log` 保留在 `$TMPDIR/orgflow-time-entry-feedback/`；可通过 `ORGFLOW_TIME_ENTRY_SMOKE_OUTPUT_DIR` 指定其他证据目录。临时数据库、浏览器存储、缓存及其他运行时产物都会在脚本结束后自动清理，输出目录中只保留这三份截图和服务日志。
 
 ## 项目任务日历
 
