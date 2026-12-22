@@ -279,7 +279,7 @@ async def run_browser_flow(
             await expect(page.get_by_role("alert")).to_have_text("模拟后端保存失败")
             await expect(page.get_by_role("status")).to_have_count(0)
             await expect(page.get_by_label("补录日期", exact=True)).to_have_value(failure_date)
-            await expect(page.get_by_label("补录时长（分钟）", exact=True)).to_have_value(failure_minutes)
+            await expect(page.get_by_label("补录时长（分钟）", exact=True)).to_have_value(str(failure_minutes))
             await expect(page.get_by_label("补录工作说明", exact=True)).to_have_value(failure_description)
             failed_api_entries = get_entries(api_url)
             assert_entry_totals(
@@ -308,9 +308,16 @@ async def run_browser_flow(
                     raise RuntimeError(
                         f"未观察到预期的后端失败响应：{expected_failure}；实际 {errors['http5xx']}"
                     ) from exc
-            if errors["console.error"] or errors["pageerror"] or unexpected_http5xx:
+            expected_network_failure_console_error = (
+                "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+            )
+            unexpected_console_errors = [
+                message for message in errors["console.error"]
+                if message != expected_network_failure_console_error
+            ]
+            if unexpected_console_errors or errors["pageerror"] or unexpected_http5xx:
                 raise RuntimeError(
-                    f"浏览器出现非预期错误：console.error={errors['console.error']}，"
+                    f"浏览器出现非预期错误：console.error={unexpected_console_errors}，"
                     f"pageerror={errors['pageerror']}，http5xx={unexpected_http5xx}"
                 )
             if datetime.now(UTC).date() != reference_date.date():
