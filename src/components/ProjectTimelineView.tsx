@@ -6,6 +6,7 @@ import { areTaskDependenciesComplete } from '../engine/taskDependencies';
 import { escapeCsvCell } from '../utils/csv';
 import { TaskTimeEntryPanel, TimeEntryEdits, TimeEntryInput } from './TaskTimeEntryPanel';
 import { TaskCommentsAttachments } from './TaskCommentsAttachments';
+import { MilestoneCalendarView } from './MilestoneCalendarView';
 
 interface ProjectTimelineViewProps {
   workspaceId: string;
@@ -481,6 +482,24 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
       {dateRangeInvalid && <p className="timeline-message error" role="alert">筛选结束日期不能早于开始日期。</p>}
       {notice && <p className="timeline-message" role="status">{notice}</p>}
       {!loading && <p className="muted">符合日期范围的任务：{visibleTasks.length} 项。CSV 包含全部筛选结果，日历按当前周或月展示。</p>}
+
+      <MilestoneCalendarView
+        projects={meetings}
+        tasks={tasks}
+        filters={{
+          projectId, assigneeId, status,
+          startDate: hasDateFilter ? filterStartDate : today(),
+          endDate: hasDateFilter ? filterEndDate : addDays(today(), 6),
+        }}
+        loading={loading}
+        onSelectRange={(days) => {
+          setFilterStartDate(today());
+          setFilterEndDate(addDays(today(), days - 1));
+          setAnchorDate(today());
+        }}
+        onOpenTask={onOpenOriginalTask}
+        onOpenProject={onOpenProject}
+      />
 
       <div className="timeline-period-toolbar">
         <div className="timeline-period-switch" aria-label="日历视图">

@@ -87,6 +87,63 @@ function makeTimelineMeeting(id: string, title: string): Meeting {
   };
 }
 
+it('在真实项目日历中联动近期交付范围、项目和状态，并复用项目及任务入口', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 16, 12));
+  const members = createDefaultSeedBundle().members.filter((member) => member.workspaceId === 'ws_nebula');
+  const currentActor = members.find((member) => member.id === 'mem_lin')!;
+  vi.spyOn(defaultGateway, 'listProjectTasks').mockResolvedValue([
+    makeTimelineTask('due', '近期交付待办', { dueDate: '2026-12-22' }),
+    makeTimelineTask('done', '远期已完成事项', { dueDate: '2027-01-10', status: 'completed' }),
+    makeTimelineTask('other', '另一个项目待办', { meetingId: 'meeting_b', dueDate: '2026-12-26' }),
+  ]);
+  vi.spyOn(defaultGateway, 'listMeetings').mockResolvedValue([
+    makeTimelineMeeting('meeting_a', '近期交付项目'),
+    { ...makeTimelineMeeting('meeting_b', '月底交付项目'), meetingDate: '2026-12-26' },
+    makeTimelineMeeting('empty', '尚无任务项目'),
+  ]);
+  const onOpenOriginalTask = vi.fn();
+  const onOpenProject = vi.fn();
+  render(<ProjectTimelineView
+    workspaceId="ws_nebula" members={members} currentActor={currentActor} canEdit={false}
+    timeEntries={[]} onStartTimeEntry={vi.fn(async () => {})} onStopTimeEntry={vi.fn(async () => {})}
+    onCreateTimeEntry={vi.fn(async () => {})} onUpdateTimeEntry={vi.fn(async () => {})}
+    onDeleteTimeEntry={vi.fn(async () => {})} onRefreshTimeEntries={vi.fn(async () => {})}
+    onOpenOriginalTask={onOpenOriginalTask} onOpenProject={onOpenProject}
+  />);
+
+  const panel = screen.getByRole('region', { name: '近期里程碑与到期任务' });
+  const milestones = await within(panel).findByRole('region', { name: '近期项目里程碑' });
+  const dueTasks = within(panel).getByRole('region', { name: '近期到期任务' });
+  const alpha = await within(milestones).findByRole('article', { name: '里程碑：近期交付项目' });
+  expect(panel.textContent).toContain('2026-12-16 至 2026-12-22');
+  expect(alpha.textContent).toContain('已完成 1 / 2 项');
+  expect(within(milestones).getByRole('article', { name: '里程碑：尚无任务项目' }).textContent).toContain('暂无关联任务');
+  expect(within(dueTasks).getByRole('button', { name: '查看到期任务：近期交付待办' })).toBeTruthy();
+  expect(within(dueTasks).queryByRole('button', { name: '查看到期任务：远期已完成事项' })).toBeNull();
+  fireEvent.click(within(alpha).getByRole('button', { name: '查看关联任务：远期已完成事项' }));
+  expect(onOpenOriginalTask).toHaveBeenCalledWith('done');
+  fireEvent.click(within(alpha).getByRole('button', { name: '打开里程碑项目：近期交付项目' }));
+  expect(onOpenProject).toHaveBeenCalledWith('meeting_a');
+
+  fireEvent.click(within(panel).getByRole('button', { name: '近 30 天' }));
+  expect((screen.getByLabelText('筛选结束日期') as HTMLInputElement).value).toBe('2027-01-14');
+  expect(within(milestones).getByRole('article', { name: '里程碑：月底交付项目' })).toBeTruthy();
+  expect(within(dueTasks).getByRole('button', { name: '查看到期任务：远期已完成事项' })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('按项目筛选'), { target: { value: 'meeting_a' } });
+  fireEvent.change(screen.getByLabelText('按状态筛选'), { target: { value: 'completed' } });
+  expect(within(milestones).queryByRole('article', { name: '里程碑：月底交付项目' })).toBeNull();
+  expect(alpha.textContent).toContain('已完成 1 / 2 项');
+  expect(within(alpha).queryByRole('button', { name: '查看关联任务：近期交付待办' })).toBeNull();
+  expect(within(dueTasks).queryByRole('button', { name: '查看到期任务：近期交付待办' })).toBeNull();
+
+  fireEvent.click(within(panel).getByRole('button', { name: '近 7 天' }));
+  expect(within(dueTasks).getByText('所选范围内暂无到期任务。')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('筛选开始日期'), { target: { value: '2026-12-23' } });
+  expect(panel.textContent).toContain('请调整起止日期后查看近期交付。');
+  expect(within(panel).queryByRole('region', { name: '近期项目里程碑' })).toBeNull();
+});
+
 it('filters recent hours by workspace, date, project, and member, then shows details without an entry form', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 11, 16, 12));
