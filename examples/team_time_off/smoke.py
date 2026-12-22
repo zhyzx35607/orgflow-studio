@@ -26,9 +26,6 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-NETWORK_CHANGED_ERROR = "net::ERR_NETWORK_CHANGED"
-MAX_NAVIGATION_ATTEMPTS = 3
-
 _team_time_off = import_module("orgflow_studio.team_time_off")
 DEMO_EMPLOYEE_ID = _team_time_off.DEMO_EMPLOYEE_ID
 DEMO_MANAGER_ID = _team_time_off.DEMO_MANAGER_ID
@@ -140,33 +137,13 @@ async def launch_browser_context(
         ) from exc
 
 
-def diagnostic_url(url: str) -> str:
-    return urlsplit(url)._replace(query="", fragment="").geturl()
-
-
-def observe_browser_errors(
-    page: Any,
-    diagnostics: dict[str, list[dict[str, Any]]],
-    page_name: str,
-) -> dict[str, Any]:
-    observer_state: dict[str, Any] = {
-        "page": page_name,
-        "stage": "setup",
-        "requestFailures": [],
-    }
-
-    def record_console_error(message: Any) -> None:
-        if message.type == "error":
-            diagnostics["consoleErrors"].append(
-                {
-                    "page": page_name,
-                    "stage": observer_state["stage"],
-                    "message": message.text,
-                    "recovered": False,
-                }
-            )
-
-    page.on("console", record_console_error)
+def observe_browser_errors(page: Any, diagnostics: dict[str, list[dict[str, str]]]) -> None:
+    page.on(
+        "console",
+        lambda message: diagnostics["consoleErrors"].append({"message": message.text})
+        if message.type == "error"
+        else None,
+    )
     page.on("pageerror", lambda error: diagnostics["pageErrors"].append({"message": str(error)}))
     page.on(
         "response",
@@ -176,106 +153,10 @@ def observe_browser_errors(
         if response.status >= 500
         else None,
     )
-    def record_request_failure(request: Any) -> None:
-        failure = getattr(request, "failure", None)
-        if callable(failure):
-            failure = failure()
-        entry = {
-            "page": page_name,
-            "stage": observer_state["stage"],
-            "method": request.method,
-            "url": diagnostic_url(request.url),
-            "failure": str(failure or "unknown"),
-                    "recovered": False,
-        }
-        observer_state["requestFailures"].append(entry)
-        diagnostics["requestFailed"].append(entry)
-
-    page.on("requestfailed", record_request_failure)
-    return observer_state
 
 
-async def navigate_with_recovery(
-    page: Any,
-    url: str,
-    stage: str,
-    observer_state: dict[str, Any],
-    diagnostics: dict[str, list[dict[str, Any]]],
-) -> None:
-    navigation: dict[str, Any] = {
-        "page": observer_state["page"],
-        "stage": stage,
-        "url": diagnostic_url(url),
-        "attempts": 0,
-        "retryCount": 0,
-        "retryReasons": [],
-        "result": "failed",
-    }
-    navigation_failures_start = len(observer_state["requestFailures"])
-    navigation_console_start = len(diagnostics["consoleErrors"])
-    for attempt in range(1, MAX_NAVIGATION_ATTEMPTS + 1):
-        observer_state["stage"] = stage
-        attempt_failures_start = len(observer_state["requestFailures"])
-        try:
-            await page.goto(url, wait_until="domcontentloaded")
-            await page.locator(".app-shell").wait_for()
-        except Exception as exc:
-            error_message = str(exc)
-            attempt_failures = observer_state["requestFailures"][attempt_failures_start:]
-            network_changed = NETWORK_CHANGED_ERROR in error_message or any(
-                NETWORK_CHANGED_ERROR in failure["failure"] for failure in attempt_failures
-            )
-            if not network_changed or attempt == MAX_NAVIGATION_ATTEMPTS:
-                navigation.update(
-                    {
-                        "attempts": attempt,
-                        "retryCount": attempt - 1,
-                        "result": "failed",
-                        "error": error_message,
-                    }
-                )
-                diagnostics["navigationRecovery"].append(navigation)
-                raise
-            navigation["retryReasons"].append(
-                {
-                    "attempt": attempt,
-                    "reason": NETWORK_CHANGED_ERROR,
-                    "error": error_message,
-                }
-            )
-            await asyncio.sleep(0.25 * attempt)
-            continue
-
-        recovered = attempt > 1
-        if recovered:
-            for failure in observer_state["requestFailures"][navigation_failures_start:]:
-                if NETWORK_CHANGED_ERROR in failure["failure"]:
-                    failure["recovered"] = True
-            for error in diagnostics["consoleErrors"][navigation_console_start:]:
-                if NETWORK_CHANGED_ERROR in error["message"]:
-                    error["recovered"] = True
-        navigation.update(
-            {
-                "attempts": attempt,
-                "retryCount": attempt - 1,
-                "recovered": recovered,
-                "result": "passed",
-                "finalStatus": "app-shell-ready",
-            }
-        )
-        diagnostics["navigationRecovery"].append(navigation)
-        return
-
-
-def require_clean_browser(diagnostics: dict[str, list[dict[str, Any]]]) -> None:
-    failures: dict[str, list[dict[str, Any]]] = {}
-    for name, errors in diagnostics.items():
-        if name == "navigationRecovery":
-            continue
-        if name in {"requestFailed", "consoleErrors"}:
-            errors = [error for error in errors if not error.get("recovered", False)]
-        if errors:
-            failures[name] = errors
+def require_clean_browser(diagnostics: dict[str, list[dict[str, str]]]) -> None:
+    failures = {name: errors for name, errors in diagnostics.items() if errors}
     if failures:
         raise RuntimeError(f"Browser reported console, page, or HTTP errors: {json.dumps(failures)}")
 
@@ -332,7 +213,7 @@ async def run_browser_flow(
     api_port: int,
     artifact_dir: Path,
     temp_root: Path,
-    diagnostics: dict[str, list[dict[str, Any]]],
+    diagnostics: dict[str, list[dict[str, str]]],
     replay_evidence: dict[str, Any],
 ) -> tuple[str, dict[str, str]]:
     try:
@@ -392,22 +273,13 @@ async def run_browser_flow(
             raise
         employee_page = await employee_context.new_page()
         manager_page = await manager_context.new_page()
-        employee_observer = observe_browser_errors(employee_page, diagnostics, "employee")
-        manager_observer = observe_browser_errors(manager_page, diagnostics, "manager")
+        observe_browser_errors(employee_page, diagnostics)
+        observe_browser_errors(manager_page, diagnostics)
         try:
-            for page, observer, page_name in (
-                (employee_page, employee_observer, "employee"),
-                (manager_page, manager_observer, "manager"),
-            ):
+            for page in (employee_page, manager_page):
                 page.set_default_timeout(60_000)
                 page.set_default_navigation_timeout(60_000)
-                await navigate_with_recovery(
-                    page,
-                    frontend_url,
-                    f"{page_name} initial navigation",
-                    observer,
-                    diagnostics,
-                )
+                await page.goto(frontend_url, wait_until="domcontentloaded")
                 await page.locator(".app-shell").wait_for()
             await connect_as(employee_page, DEMO_EMPLOYEE_ID)
             await connect_as(manager_page, DEMO_MANAGER_ID)
@@ -699,7 +571,7 @@ async def run_browser_flow(
 async def verify_persisted_history(
     frontend_url: str,
     temp_root: Path,
-    diagnostics: dict[str, list[dict[str, Any]]],
+    diagnostics: dict[str, list[dict[str, str]]],
 ) -> None:
     from playwright.async_api import async_playwright
 
@@ -709,17 +581,11 @@ async def verify_persisted_history(
         async with async_playwright() as playwright:
             context = await launch_browser_context(playwright, browser_path, profile_dir)
             page = await context.new_page()
-            observer = observe_browser_errors(page, diagnostics, "history")
+            observe_browser_errors(page, diagnostics)
             page.set_default_timeout(60_000)
             page.set_default_navigation_timeout(60_000)
             try:
-                await navigate_with_recovery(
-                    page,
-                    frontend_url,
-                    "history validation navigation",
-                    observer,
-                    diagnostics,
-                )
+                await page.goto(frontend_url, wait_until="domcontentloaded")
                 await page.locator(".app-shell").wait_for()
                 await connect_as(page, DEMO_EMPLOYEE_ID)
                 await page.get_by_role("button", name="休假与团队日历").click()
@@ -744,7 +610,7 @@ async def verify_approved_after_cold_start(
     request_ids: dict[str, str],
     artifact_dir: Path,
     temp_root: Path,
-    diagnostics: dict[str, list[dict[str, Any]]],
+    diagnostics: dict[str, list[dict[str, str]]],
     replay_evidence: dict[str, Any],
 ) -> str:
     from playwright.async_api import async_playwright
@@ -758,17 +624,11 @@ async def verify_approved_after_cold_start(
         async with async_playwright() as playwright:
             context = await launch_browser_context(playwright, browser_path, profile_dir)
             page = await context.new_page()
-            observer = observe_browser_errors(page, diagnostics, "cold-start employee")
+            observe_browser_errors(page, diagnostics)
             page.set_default_timeout(60_000)
             page.set_default_navigation_timeout(60_000)
             try:
-                await navigate_with_recovery(
-                    page,
-                    frontend_url,
-                    "cold-start employee navigation",
-                    observer,
-                    diagnostics,
-                )
+                await page.goto(frontend_url, wait_until="domcontentloaded")
                 await page.locator(".app-shell").wait_for()
                 await connect_as(page, DEMO_EMPLOYEE_ID)
                 await page.get_by_role("button", name="休假与团队日历").click()
@@ -871,12 +731,10 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
     web_process: subprocess.Popen[bytes] | None = None
     api_log: Path | None = None
     web_log: Path | None = None
-    diagnostics: dict[str, list[dict[str, Any]]] = {
+    diagnostics: dict[str, list[dict[str, str]]] = {
         "consoleErrors": [],
         "pageErrors": [],
         "http5xx": [],
-        "requestFailed": [],
-        "navigationRecovery": [],
     }
     exit_code = 1
     error_message: str | None = None
