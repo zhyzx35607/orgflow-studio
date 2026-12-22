@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import '@testing-library/jest-dom/vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultSeedBundle } from '../data/seedData';
 import { defaultGateway } from '../services/gateway';
 import { Meeting, ProjectTask, TimeEntry } from '../types/domain';
@@ -17,11 +18,30 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   downloadedLink = undefined;
+  createObjectURL.mockClear();
+  revokeObjectURL.mockClear();
   if (originalCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURL);
   else Reflect.deleteProperty(URL, 'createObjectURL');
   if (originalRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
   else Reflect.deleteProperty(URL, 'revokeObjectURL');
 });
+
+beforeEach(() => {
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    downloadedLink = this;
+  });
+});
+
+async function readBlob(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+}
 
 const addDays = (date: string, days: number) => {
   const value = new Date(`${date}T00:00:00`);
@@ -142,6 +162,115 @@ it('在真实项目日历中联动近期交付范围、项目和状态，并复�
   fireEvent.change(screen.getByLabelText('筛选开始日期'), { target: { value: '2026-12-23' } });
   expect(panel.textContent).toContain('请调整起止日期后查看近期交付。');
   expect(within(panel).queryByRole('region', { name: '近期项目里程碑' })).toBeNull();
+});
+
+it('exports current recent-panel filters as an ICS with only valid undated-complete exclusions and deep links', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 16, 12));
+  const members = createDefaultSeedBundle().members.filter((member) => member.workspaceId === 'ws_nebula');
+  const currentActor = members.find((member) => member.id === 'mem_lin')!;
+  vi.spyOn(defaultGateway, 'listProjectTasks').mockResolvedValue([
+    makeTimelineTask('current-task', '当前负责人待办', { meetingId: 'meeting_a', assigneeId: currentActor.id, dueDate: '2026-12-20' }),
+    makeTimelineTask('other-assignee', '其他负责人待办', { meetingId: 'meeting_a', assigneeId: 'mem_zhou', dueDate: '2026-12-20' }),
+    makeTimelineTask('completed-task', '已完成任务', { meetingId: 'meeting_a', dueDate: '2026-12-20', status: 'completed' }),
+    makeTimelineTask('invalid-task', '无效日期任务', { meetingId: 'meeting_a', dueDate: '2026-02-30' }),
+    makeTimelineTask('outside-project', '其他项目任务', { meetingId: 'meeting_b', dueDate: '2026-12-20' }),
+  ]);
+  vi.spyOn(defaultGateway, 'listMeetings').mockResolvedValue([
+    makeTimelineMeeting('meeting_a', '平台上线项目'),
+    { ...makeTimelineMeeting('meeting_b', '其他项目'), meetingDate: '2026-12-20' },
+  ]);
+
+  render(<ProjectTimelineView
+    workspaceId="ws_nebula" members={members} currentActor={currentActor} canEdit={false}
+    timeEntries={[]} onStartTimeEntry={vi.fn(async () => {})} onStopTimeEntry={vi.fn(async () => {})}
+    onCreateTimeEntry={vi.fn(async () => {})} onUpdateTimeEntry={vi.fn(async () => {})}
+    onDeleteTimeEntry={vi.fn(async () => {})} onRefreshTimeEntries={vi.fn(async () => {})}
+    onOpenOriginalTask={vi.fn()}
+  />);
+  const panel = screen.getByRole('region', { name: '近期里程碑与到期任务' });
+  await within(panel).findByRole('button', { name: '查看到期任务：当前负责人待办' });
+  fireEvent.change(screen.getByLabelText('按项目筛选'), { target: { value: 'meeting_a' } });
+  fireEvent.change(screen.getByLabelText('按负责人筛选'), { target: { value: currentActor.id } });
+  fireEvent.change(screen.getByLabelText('筛选开始日期'), { target: { value: '2026-12-16' } });
+  fireEvent.change(screen.getByLabelText('筛选结束日期'), { target: { value: '2026-12-22' } });
+
+  fireEvent.click(within(panel).getByRole('button', { name: '导出日历（.ics）' }));
+  expect(createObjectURL).toHaveBeenCalledOnce();
+  const blob = createObjectURL.mock.calls[0][0];
+  expect(blob.type).toBe('text/calendar;charset=utf-8');
+  expect(downloadedLink?.download).toBe('项目日历.ics');
+  const calendar = await readBlob(blob);
+  expect(calendar.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+  expect(calendar).toContain('SUMMARY:平台上线项目 · 里程碑');
+  expect(calendar).toContain('SUMMARY:平台上线项目 · 当前负责人待办');
+  expect(calendar).not.toContain('其他负责人待办');
+  expect(calendar).not.toContain('已完成任务');
+  expect(calendar).not.toContain('无效日期任务');
+  expect(calendar).not.toContain('其他项目');
+  const unfoldedCalendar = calendar.replace(/\r\n[ \t]/g, '');
+  expect(unfoldedCalendar).toContain('project=meeting_a');
+  expect(unfoldedCalendar).toContain('task=current-task');
+  expect(unfoldedCalendar).toContain('workspace=ws_nebula');
+  expect(await within(panel).findByRole('status')).toHaveTextContent('已导出当前筛选范围内的 2 项未完成事项。');
+});
+
+it('does not download when the current status filter yields no unfinished items', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 16, 12));
+  const members = createDefaultSeedBundle().members.filter((member) => member.workspaceId === 'ws_nebula');
+  const currentActor = members.find((member) => member.id === 'mem_lin')!;
+  vi.spyOn(defaultGateway, 'listProjectTasks').mockResolvedValue([
+    makeTimelineTask('completed-task', '仅已完成任务', { dueDate: '2026-12-20', status: 'completed' }),
+  ]);
+  vi.spyOn(defaultGateway, 'listMeetings').mockResolvedValue([makeTimelineMeeting('meeting_a', '全部完成项目')]);
+
+  render(<ProjectTimelineView
+    workspaceId="ws_nebula" members={members} currentActor={currentActor} canEdit={false} timeEntries={[]}
+    onStartTimeEntry={vi.fn(async () => {})} onStopTimeEntry={vi.fn(async () => {})}
+    onCreateTimeEntry={vi.fn(async () => {})} onUpdateTimeEntry={vi.fn(async () => {})}
+    onDeleteTimeEntry={vi.fn(async () => {})} onRefreshTimeEntries={vi.fn(async () => {})}
+    onOpenOriginalTask={vi.fn()}
+  />);
+  const panel = screen.getByRole('region', { name: '近期里程碑与到期任务' });
+  await within(panel).findByRole('button', { name: '查看到期任务：仅已完成任务' });
+  fireEvent.change(screen.getByLabelText('按状态筛选'), { target: { value: 'completed' } });
+  fireEvent.click(within(panel).getByRole('button', { name: '导出日历（.ics）' }));
+
+  expect(createObjectURL).not.toHaveBeenCalled();
+  expect(await within(panel).findByRole('status')).toHaveTextContent('当前筛选范围内没有有效日期的未完成里程碑或到期任务可导出。');
+});
+
+it('blocks calendar download while loading, refreshing, or showing invalid/error state', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 16, 12));
+  const members = createDefaultSeedBundle().members.filter((member) => member.workspaceId === 'ws_nebula');
+  const currentActor = members.find((member) => member.id === 'mem_lin')!;
+  let resolveRefresh: (() => void) | undefined;
+  vi.spyOn(defaultGateway, 'listProjectTasks').mockResolvedValue([makeTimelineTask('dated', '有日期任务', { dueDate: '2026-12-20' })]);
+  vi.spyOn(defaultGateway, 'listMeetings').mockResolvedValue([]);
+  const onRefreshTimeEntries = vi.fn(() => new Promise<void>((resolve) => { resolveRefresh = resolve; }));
+  render(<ProjectTimelineView
+    workspaceId="ws_nebula" members={members} currentActor={currentActor} canEdit={false} timeEntries={[]}
+    onStartTimeEntry={vi.fn(async () => {})} onStopTimeEntry={vi.fn(async () => {})}
+    onCreateTimeEntry={vi.fn(async () => {})} onUpdateTimeEntry={vi.fn(async () => {})}
+    onDeleteTimeEntry={vi.fn(async () => {})} onRefreshTimeEntries={onRefreshTimeEntries}
+    onOpenOriginalTask={vi.fn()}
+  />);
+  const panel = screen.getByRole('region', { name: '近期里程碑与到期任务' });
+  const exportButton = within(panel).getByRole<HTMLButtonElement>('button', { name: '导出日历（.ics）' });
+  expect(exportButton).toBeDisabled();
+  await waitFor(() => expect(exportButton).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+  await waitFor(() => expect(exportButton).toBeDisabled());
+  fireEvent.click(exportButton);
+  resolveRefresh?.();
+  await waitFor(() => expect(exportButton).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('筛选结束日期'), { target: { value: '2026-12-22' } });
+  fireEvent.change(screen.getByLabelText('筛选开始日期'), { target: { value: '2026-12-23' } });
+  expect(exportButton).toBeDisabled();
+  fireEvent.click(exportButton);
+  expect(createObjectURL).not.toHaveBeenCalled();
 });
 
 it('filters recent hours by workspace, date, project, and member, then shows details without an entry form', async () => {

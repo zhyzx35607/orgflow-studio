@@ -1,13 +1,17 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { buildMilestoneCalendar, MilestoneCalendarFilters } from '../engine/milestoneCalendar';
+import { buildProjectCalendarExport } from '../engine/projectCalendarExport';
 import { Meeting, ProjectTask } from '../types/domain';
 import './MilestoneCalendarView.css';
 
 interface MilestoneCalendarViewProps {
+  workspaceId: string;
   projects: Meeting[];
   tasks: ProjectTask[];
   filters: MilestoneCalendarFilters;
   loading: boolean;
+  refreshing?: boolean;
+  error?: string;
   onSelectRange(days: number): void;
   onOpenTask(taskId: string): void;
   onOpenProject?: (projectId: string) => void;
@@ -33,12 +37,49 @@ const TaskList: React.FC<{
 );
 
 export const MilestoneCalendarView: React.FC<MilestoneCalendarViewProps> = ({
-  projects, tasks, filters, loading, onSelectRange, onOpenTask, onOpenProject,
+  workspaceId, projects, tasks, filters, loading, refreshing = false, error = '', onSelectRange, onOpenTask, onOpenProject,
 }) => {
+  const [exportFeedback, setExportFeedback] = useState<{ message: string; error: boolean } | null>(null);
   const { milestones, dueTasks } = useMemo(
     () => buildMilestoneCalendar(projects, tasks, filters), [projects, tasks, filters],
   );
   const invalidRange = Boolean(filters.startDate && filters.endDate && filters.startDate > filters.endDate);
+  const exportDisabled = loading || refreshing || Boolean(error) || invalidRange;
+
+  useEffect(() => {
+    setExportFeedback(null);
+  }, [workspaceId, projects, tasks, filters.projectId, filters.assigneeId, filters.status,
+    filters.startDate, filters.endDate, loading, refreshing, error]);
+
+  const exportCalendar = () => {
+    if (exportDisabled) return;
+    setExportFeedback(null);
+    try {
+      const baseUrl = new URL(window.location.href);
+      baseUrl.hash = '';
+      const { calendar, eventCount } = buildProjectCalendarExport({
+        workspaceId, projects, tasks, filters, baseUrl: baseUrl.toString(),
+      });
+      if (!eventCount) {
+        setExportFeedback({ message: '当前筛选范围内没有有效日期的未完成里程碑或到期任务可导出。', error: false });
+        return;
+      }
+      const downloadUrl = URL.createObjectURL(new Blob([calendar], { type: 'text/calendar;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = '项目日历.ics';
+      document.body.appendChild(link);
+      try {
+        link.click();
+      } finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+      }
+      setExportFeedback({ message: `已导出当前筛选范围内的 ${eventCount} 项未完成事项。`, error: false });
+    } catch (cause) {
+      setExportFeedback({ message: `日历导出失败：${cause instanceof Error ? cause.message : String(cause)}`, error: true });
+    }
+  };
 
   return <section className="panel milestone-calendar" aria-label="近期里程碑与到期任务">
     <div className="milestone-calendar-header">
@@ -49,9 +90,12 @@ export const MilestoneCalendarView: React.FC<MilestoneCalendarViewProps> = ({
       <div className="milestone-range-actions" aria-label="近期交付时间范围">
         <button type="button" className="btn btn-outline" onClick={() => onSelectRange(7)}>近 7 天</button>
         <button type="button" className="btn btn-outline" onClick={() => onSelectRange(30)}>近 30 天</button>
+        <button type="button" className="btn btn-outline" onClick={exportCalendar} disabled={exportDisabled} aria-describedby="project-calendar-export-scope">导出日历（.ics）</button>
       </div>
     </div>
     <p className="muted">默认查看从今天起的 7 天；可用上方日期自定义范围。里程碑沿用项目日期，完成进度按项目全部关联任务计算，任务列表遵循负责人和状态筛选。</p>
+    <p className="muted" id="project-calendar-export-scope">日历仅导出当前项目、负责人、状态和日期筛选范围内有有效日期的未完成里程碑及到期任务；已完成事项、无日期和无效日期不会导出。</p>
+    {exportFeedback && <p role={exportFeedback.error ? 'alert' : 'status'}>{exportFeedback.message}</p>}
     {loading ? <p role="status">正在加载近期交付…</p> : invalidRange ? <p>请调整起止日期后查看近期交付。</p> : <div className="milestone-calendar-columns">
       <section aria-label="近期项目里程碑">
         <h4>里程碑（{milestones.length}）</h4>

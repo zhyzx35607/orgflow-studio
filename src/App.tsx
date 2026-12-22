@@ -63,6 +63,14 @@ const directoryWorkspaceFromHash = () => {
   return match?.[1] ?? null;
 };
 
+const projectDetailFromHash = () => {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const workspaceId = params.get('workspace');
+  const projectId = params.get('project');
+  if (!workspaceId || !projectId) return null;
+  return { workspaceId, projectId, taskId: params.get('task') ?? '' };
+};
+
 const GATEWAY_MODE_KEY = 'orgflow_studio_gateway_mode';
 const ACTIVE_ACTOR_KEY = 'orgflow_studio_active_actor';
 
@@ -73,7 +81,7 @@ function localDateString(value: Date): string {
 export const App: React.FC = () => {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [currentWorkspaceId, setCurrentWorkspaceId] = useState<string>(() =>
-    directoryWorkspaceFromHash() ?? 'ws_nebula',
+    projectDetailFromHash()?.workspaceId ?? directoryWorkspaceFromHash() ?? 'ws_nebula',
   );
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
@@ -99,11 +107,18 @@ export const App: React.FC = () => {
     window.localStorage.getItem(ACTIVE_ACTOR_KEY) ?? 'mem_lin',
   );
   const activeActorIdRef = useRef(activeActorId);
-  const [originalTaskFocus, setOriginalTaskFocus] = useState<{ taskId: string; projectId?: string }>({ taskId: '' });
-  const [focusedMeetingId, setFocusedMeetingId] = useState('');
+  const [originalTaskFocus, setOriginalTaskFocus] = useState<{ taskId: string; projectId?: string }>(() => {
+    const detail = projectDetailFromHash();
+    return detail ? { taskId: detail.taskId, projectId: detail.projectId } : { taskId: '' };
+  });
+  const [focusedMeetingId, setFocusedMeetingId] = useState(() => {
+    const detail = projectDetailFromHash();
+    return detail && !detail.taskId ? detail.projectId : '';
+  });
   const [returnToWeeklyWorkload, setReturnToWeeklyWorkload] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
-    window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
+    projectDetailFromHash() ? 'meeting-actions'
+      : window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
   );
   const [gatewayMode, setGatewayMode] = useState<GatewayMode>(() => {
     const savedMode = window.localStorage.getItem(GATEWAY_MODE_KEY);
@@ -251,14 +266,21 @@ export const App: React.FC = () => {
   }, [activeActorId, activeTab, refreshTimeEntries]);
 
   useEffect(() => {
-    const openDirectoryFromHash = () => {
-      if (window.location.hash.startsWith('#directory/')) {
+    const openDetailFromHash = () => {
+      const detail = projectDetailFromHash();
+      if (detail) {
+        setCurrentWorkspaceId(detail.workspaceId);
+        setOriginalTaskFocus({ taskId: detail.taskId, projectId: detail.projectId });
+        setFocusedMeetingId(detail.taskId ? '' : detail.projectId);
+        setReturnToWeeklyWorkload(false);
+        setActiveTab('meeting-actions');
+      } else if (window.location.hash.startsWith('#directory/')) {
         setCurrentWorkspaceId(directoryWorkspaceFromHash() ?? 'ws_nebula');
         setActiveTab('team-directory');
       }
     };
-    window.addEventListener('hashchange', openDirectoryFromHash);
-    return () => window.removeEventListener('hashchange', openDirectoryFromHash);
+    window.addEventListener('hashchange', openDetailFromHash);
+    return () => window.removeEventListener('hashchange', openDetailFromHash);
   }, []);
 
   const handleToggleGateway = async (nextMode: GatewayMode) => {

@@ -484,6 +484,7 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
       {!loading && <p className="muted">符合日期范围的任务：{visibleTasks.length} 项。CSV 包含全部筛选结果，日历按当前周或月展示。</p>}
 
       <MilestoneCalendarView
+        workspaceId={workspaceId}
         projects={meetings}
         tasks={tasks}
         filters={{
@@ -492,6 +493,8 @@ export const ProjectTimelineView: React.FC<ProjectTimelineViewProps> = ({
           endDate: hasDateFilter ? filterEndDate : addDays(today(), 6),
         }}
         loading={loading}
+        refreshing={refreshingAll}
+        error={error}
         onSelectRange={(days) => {
           setFilterStartDate(today());
           setFilterEndDate(addDays(today(), days - 1));
