@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LeaveCalendarView } from './LeaveCalendarView';
 import { DepartmentNode, LeaveRequest, WorkspaceMember } from '../types/domain';
@@ -103,6 +103,80 @@ it('submits a request, records a manager decision, shows the employee note, and 
   expect(calendar).toContain(`DTEND;VALUE=DATE:${nextDay(endDate).replace(/-/g, '')}`);
   expect(calendar).toContain('SUMMARY:Alex Chen 休假');
   expect(calendar).not.toContain('Family visit');
+});
+
+it('filters the manager inbox by assignment and retains the approval status and note for the employee', async () => {
+  const otherManager: WorkspaceMember = {
+    id: 'mem_other_manager', workspaceId: 'ws_team', departmentId: 'dept_team',
+    name: 'Taylor Kim', title: 'Engineering Manager', email: 'taylor@example.test', roleIds: ['manager'],
+  };
+  const unassignedEmployee: WorkspaceMember = {
+    id: 'mem_unassigned', workspaceId: 'ws_team', departmentId: 'dept_team',
+    name: 'Riley Wong', title: 'Designer', email: 'riley@example.test', roleIds: ['staff'],
+  };
+  const otherManagerEmployee: WorkspaceMember = {
+    id: 'mem_other_employee', workspaceId: 'ws_team', departmentId: 'dept_team',
+    name: 'Jordan Smith', title: 'Engineer', email: 'jordan@example.test', roleIds: ['staff'],
+  };
+  const requestBase: LeaveRequest = {
+    id: 'leave_assigned', workspaceId: 'ws_team', employeeId: employee.id,
+    employeeName: employee.name, departmentId: employee.departmentId,
+    startDate: '2027-01-05', endDate: '2027-01-06', note: 'Assigned request', status: 'pending',
+    assignedManagerId: manager.id, createdAt: '2026-12-22', updatedAt: '2026-12-22',
+  };
+  const unassignedPending: LeaveRequest = {
+    ...requestBase, id: 'leave_unassigned', employeeId: unassignedEmployee.id,
+    employeeName: unassignedEmployee.name, note: 'Unassigned request', assignedManagerId: undefined,
+  };
+  const otherManagerPending: LeaveRequest = {
+    ...requestBase, id: 'leave_other_manager', employeeId: otherManagerEmployee.id,
+    employeeName: otherManagerEmployee.name, note: 'Other manager request', assignedManagerId: otherManager.id,
+  };
+  const approved: LeaveRequest = {
+    ...requestBase, id: 'leave_approved', status: 'approved', managerId: manager.id,
+    managerName: manager.name, decisionNote: 'Coverage is arranged.',
+  };
+  const declined: LeaveRequest = { ...requestBase, id: 'leave_declined', status: 'declined' };
+  const cancelled: LeaveRequest = { ...requestBase, id: 'leave_cancelled', status: 'cancelled' };
+  const onDecide = vi.fn().mockResolvedValue(undefined);
+
+  const { rerender } = render(
+    <LeaveCalendarView workspaceId="ws_team"
+      members={[employee, manager, otherManager, unassignedEmployee, otherManagerEmployee]}
+      departments={departments} currentActor={manager}
+      requests={[requestBase, unassignedPending, otherManagerPending, approved, declined, cancelled]}
+      managers={[manager.id, otherManager.id]} onSubmit={vi.fn().mockResolvedValue(undefined)}
+      onDecide={onDecide} />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Manager inbox' }));
+  expect(screen.getByText('2 条待处理')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: employee.name, level: 4 })).toBeTruthy();
+  expect(screen.getByText(unassignedEmployee.name)).toBeTruthy();
+  expect(screen.queryByText(otherManagerEmployee.name)).toBeNull();
+  expect(screen.queryByText('Coverage is arranged.')).toBeNull();
+  expect(screen.getAllByRole('button', { name: '拒绝' })).toHaveLength(2);
+
+  const assignedCard = screen.getByRole('heading', { name: employee.name, level: 4 }).closest('article');
+  expect(assignedCard).toBeTruthy();
+  fireEvent.change(within(assignedCard as HTMLElement).getByLabelText('Decision note'), {
+    target: { value: 'Coverage is arranged.' },
+  });
+  fireEvent.click(within(assignedCard as HTMLElement).getByRole('button', { name: '批准' }));
+  await waitFor(() => expect(onDecide).toHaveBeenCalledWith({
+    requestId: requestBase.id, decision: 'approved', managerId: manager.id,
+    decisionNote: 'Coverage is arranged.',
+  }));
+
+  rerender(
+    <LeaveCalendarView workspaceId="ws_team"
+      members={[employee, manager, otherManager, unassignedEmployee, otherManagerEmployee]}
+      departments={departments} currentActor={employee} requests={[approved]}
+      managers={[manager.id]} onSubmit={vi.fn().mockResolvedValue(undefined)} onDecide={onDecide} />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'My requests' }));
+  expect(screen.getByText('已批准')).toBeTruthy();
+  expect(screen.getByText('Coverage is arranged.')).toBeTruthy();
 });
 
 it('shows future date-range matches immediately while retaining team and status filters and record details', () => {

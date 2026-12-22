@@ -608,6 +608,36 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 detail=f"Actor '{actor_id}' lacks required permission '{required_perm}'",
             )
 
+    def manager_leave_scope(
+        manager_id: str,
+        ws_id: str,
+        db: sqlite3.Connection,
+    ) -> tuple[set[str], dict[str, str], dict[str, str | None]]:
+        verify_permission(manager_id, ws_id, "ticket:approve", db)
+        manager = get_member_in_workspace(manager_id, ws_id, db)
+        role_rows = db.execute(
+            "SELECT id, permissions_json FROM roles WHERE workspace_id = ?",
+            (ws_id,),
+        ).fetchall()
+        permissions = {
+            permission
+            for role in role_rows
+            if role["id"] in manager["roleIds"]
+            for permission in json.loads(role["permissions_json"])
+        }
+        member_rows = db.execute(
+            "SELECT id, name, manager_id FROM members WHERE workspace_id = ?",
+            (ws_id,),
+        ).fetchall()
+        member_names = {row["id"]: row["name"] for row in member_rows}
+        member_managers = {row["id"]: row["manager_id"] for row in member_rows}
+        report_ids = (
+            set(member_names)
+            if "org:admin" in permissions
+            else {member_id for member_id, assigned in member_managers.items() if assigned == manager_id}
+        )
+        return report_ids, member_names, member_managers
+
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         return {"status": "ok", "service": "orgflow-studio-backend"}
@@ -2796,40 +2826,47 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ws_id: str,
         employee_id: str | None = Query(default=None, alias="employeeId"),
         manager_id: str | None = Query(default=None, alias="managerId"),
+        status: Literal["pending", "approved", "declined", "cancelled"] | None = Query(default=None),
+        department_id: str | None = Query(default=None, alias="departmentId"),
+        team_id: str | None = Query(default=None, alias="teamId"),
+        start_date: date | None = Query(default=None, alias="startDate"),
+        end_date: date | None = Query(default=None, alias="endDate"),
         db: sqlite3.Connection = Depends(get_conn),
     ) -> list[dict[str, Any]]:
         ensure_workspace(ws_id, db)
+        if start_date and end_date and start_date > end_date:
+            raise HTTPException(status_code=422, detail="startDate must be on or before endDate")
+        if department_id and team_id and department_id != team_id:
+            raise HTTPException(status_code=422, detail="departmentId and teamId must match")
+        filter_department_id = department_id or team_id
+        if filter_department_id:
+            department = db.execute(
+                "SELECT id FROM departments WHERE id = ? AND workspace_id = ?",
+                (filter_department_id, ws_id),
+            ).fetchone()
+            if not department:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Department '{filter_department_id}' not found in workspace '{ws_id}'",
+                )
         if employee_id:
             get_member_in_workspace(employee_id, ws_id, db)
             rows = db.execute(
                 "SELECT payload_json FROM leave_requests WHERE workspace_id = ? AND employee_id = ? ORDER BY created_at DESC",
                 (ws_id, employee_id),
             ).fetchall()
-            return [json.loads(row["payload_json"]) for row in rows]
+            requests = [json.loads(row["payload_json"]) for row in rows]
+            if status:
+                requests = [request for request in requests if request["status"] == status]
+            if filter_department_id:
+                requests = [request for request in requests if request["departmentId"] == filter_department_id]
+            if start_date:
+                requests = [request for request in requests if request["endDate"] >= start_date.isoformat()]
+            if end_date:
+                requests = [request for request in requests if request["startDate"] <= end_date.isoformat()]
+            return requests
         elif manager_id:
-            verify_permission(manager_id, ws_id, "ticket:approve", db)
-            manager = get_member_in_workspace(manager_id, ws_id, db)
-            role_rows = db.execute(
-                "SELECT id, permissions_json FROM roles WHERE workspace_id = ?",
-                (ws_id,),
-            ).fetchall()
-            permissions = {
-                permission
-                for role in role_rows
-                if role["id"] in manager["roleIds"]
-                for permission in json.loads(role["permissions_json"])
-            }
-            member_rows = db.execute(
-                "SELECT id, name, manager_id FROM members WHERE workspace_id = ?",
-                (ws_id,),
-            ).fetchall()
-            member_names = {row["id"]: row["name"] for row in member_rows}
-            member_managers = {row["id"]: row["manager_id"] for row in member_rows}
-            report_ids = (
-                set(member_names)
-                if "org:admin" in permissions
-                else {member_id for member_id, assigned in member_managers.items() if assigned == manager_id}
-            )
+            report_ids, member_names, member_managers = manager_leave_scope(manager_id, ws_id, db)
             rows = db.execute(
                 "SELECT payload_json FROM leave_requests WHERE workspace_id = ? ORDER BY created_at DESC",
                 (ws_id,),
@@ -2839,6 +2876,16 @@ def create_app(db_path: str | None = None) -> FastAPI:
             result = []
             for request in all_requests:
                 if request["employeeId"] not in report_ids:
+                    continue
+                if status and request["status"] != status:
+                    continue
+                if filter_department_id and request["departmentId"] != filter_department_id:
+                    continue
+                if employee_id and request["employeeId"] != employee_id:
+                    continue
+                if start_date and request["endDate"] < start_date.isoformat():
+                    continue
+                if end_date and request["startDate"] > end_date.isoformat():
                     continue
                 assigned_manager_id = request.get("assignedManagerId") or member_managers.get(request["employeeId"])
                 request["assignedManagerId"] = assigned_manager_id
@@ -2862,6 +2909,70 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 (ws_id,),
             ).fetchall()
         return [_team_leave_calendar_record(json.loads(row["payload_json"])) for row in rows]
+
+    @app.get("/api/workspaces/{ws_id}/leave-requests/pending")
+    def list_pending_leave_requests(
+        ws_id: str,
+        manager_id: str = Query(alias="managerId"),
+        employee_id: str | None = Query(default=None, alias="employeeId"),
+        department_id: str | None = Query(default=None, alias="departmentId"),
+        team_id: str | None = Query(default=None, alias="teamId"),
+        start_date: date | None = Query(default=None, alias="startDate"),
+        end_date: date | None = Query(default=None, alias="endDate"),
+        db: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict[str, Any]]:
+        ensure_workspace(ws_id, db)
+        if start_date and end_date and start_date > end_date:
+            raise HTTPException(status_code=422, detail="startDate must be on or before endDate")
+        if department_id and team_id and department_id != team_id:
+            raise HTTPException(status_code=422, detail="departmentId and teamId must match")
+        filter_department_id = department_id or team_id
+        if filter_department_id:
+            department = db.execute(
+                "SELECT id FROM departments WHERE id = ? AND workspace_id = ?",
+                (filter_department_id, ws_id),
+            ).fetchone()
+            if not department:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Department '{filter_department_id}' not found in workspace '{ws_id}'",
+                )
+        report_ids, member_names, member_managers = manager_leave_scope(manager_id, ws_id, db)
+        if employee_id:
+            get_member_in_workspace(employee_id, ws_id, db)
+        rows = db.execute(
+            "SELECT payload_json FROM leave_requests WHERE workspace_id = ? ORDER BY created_at DESC",
+            (ws_id,),
+        ).fetchall()
+        all_requests = [json.loads(row["payload_json"]) for row in rows]
+        approved = [request for request in all_requests if request["status"] == "approved"]
+        result = []
+        for request in all_requests:
+            if request["status"] != "pending" or request["employeeId"] not in report_ids:
+                continue
+            if employee_id and request["employeeId"] != employee_id:
+                continue
+            if filter_department_id and request["departmentId"] != filter_department_id:
+                continue
+            if start_date and request["endDate"] < start_date.isoformat():
+                continue
+            if end_date and request["startDate"] > end_date.isoformat():
+                continue
+            assigned_manager_id = request.get("assignedManagerId") or member_managers.get(request["employeeId"])
+            request["assignedManagerId"] = assigned_manager_id
+            request["assignedManagerName"] = member_names.get(assigned_manager_id, "")
+            request["overlappingApproved"] = [
+                {
+                    **other,
+                    "overlapStartDate": max(request["startDate"], other["startDate"]),
+                    "overlapEndDate": min(request["endDate"], other["endDate"]),
+                }
+                for other in approved
+                if other["departmentId"] == request["departmentId"]
+                and requests_overlap(request, other)
+            ]
+            result.append(request)
+        return result
 
     def approved_leave_requests_for_range(
         ws_id: str,
