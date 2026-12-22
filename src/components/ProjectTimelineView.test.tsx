@@ -87,6 +87,66 @@ function makeTimelineMeeting(id: string, title: string): Meeting {
   };
 }
 
+it('filters recent hours by workspace, date, project, and member, then shows details without an entry form', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 16, 12));
+  const members = createDefaultSeedBundle().members.filter((member) => member.workspaceId === 'ws_nebula');
+  const currentActor = members.find((member) => member.id === 'mem_lin')!;
+  vi.spyOn(defaultGateway, 'listProjectTasks').mockResolvedValue([]);
+  vi.spyOn(defaultGateway, 'listMeetings').mockResolvedValue([
+    makeTimelineMeeting('meeting_a', '平台上线项目'),
+    makeTimelineMeeting('meeting_b', '其他项目'),
+  ]);
+  const onOpenOriginalTask = vi.fn();
+  const timeEntries = [
+    makeTimeEntry('current-project-entry', {
+      date: localToday(), taskTitle: '当前项目任务', description: '核对发布清单', durationMinutes: 75,
+    }),
+    makeTimeEntry('other-project-entry', {
+      projectId: 'meeting_b', projectName: '其他项目', taskTitle: '其他项目任务',
+    }),
+    makeTimeEntry('other-member-entry', {
+      memberId: 'mem_zhou', memberName: '周牧野', date: localToday(), taskTitle: '成员项目任务',
+    }),
+    makeTimeEntry('outside-date-entry', { date: addDays(localToday(), -7), taskTitle: '过期记录' }),
+    makeTimeEntry('other-workspace-entry', { workspaceId: 'ws_other', taskTitle: '其他空间记录' }),
+  ];
+
+  render(<ProjectTimelineView
+    workspaceId="ws_nebula"
+    members={members}
+    currentActor={currentActor}
+    canEdit
+    timeEntries={timeEntries}
+    onStartTimeEntry={vi.fn(async () => {})}
+    onStopTimeEntry={vi.fn(async () => {})}
+    onCreateTimeEntry={vi.fn(async () => {})}
+    onUpdateTimeEntry={vi.fn(async () => {})}
+    onDeleteTimeEntry={vi.fn(async () => {})}
+    onRefreshTimeEntries={vi.fn(async () => {})}
+    onOpenOriginalTask={onOpenOriginalTask}
+  />);
+
+  const recentHours = screen.getByRole('region', { name: '近期成员工时' });
+  expect(await within(recentHours).findByRole('button', { name: /当前项目任务/ })).toBeTruthy();
+  expect(within(recentHours).getByRole('button', { name: /其他项目任务/ })).toBeTruthy();
+  expect(within(recentHours).queryByText('过期记录')).toBeNull();
+  expect(within(recentHours).queryByText('其他空间记录')).toBeNull();
+
+  fireEvent.change(screen.getByLabelText('按项目筛选'), { target: { value: 'meeting_a' } });
+  expect(within(recentHours).getByRole('button', { name: /当前项目任务/ })).toBeTruthy();
+  expect(within(recentHours).queryByRole('button', { name: /其他项目任务/ })).toBeNull();
+  fireEvent.click(within(recentHours).getByRole('button', { name: '查看周牧野的近期工时' }));
+  const memberEntry = within(recentHours).getByRole('button', { name: /周牧野，2026-12-16，成员项目任务/ });
+  fireEvent.click(memberEntry);
+
+  expect(within(recentHours).getByRole('article', { name: '工时记录详情' }).textContent).toContain('成员项目任务');
+  expect(within(recentHours).queryByRole('textbox')).toBeNull();
+  expect(within(recentHours).queryByRole('button', { name: /开始计时|新增工时|记录工时/ })).toBeNull();
+  fireEvent.click(within(recentHours).getByRole('button', { name: '打开关联任务：成员项目任务' }));
+  expect(onOpenOriginalTask).toHaveBeenCalledWith('due-task');
+});
+
 it('schedules an existing unscheduled project task by dragging, saves exact dates, and renders it read-only without edit permission', async () => {
   defaultGateway.setMode('local');
   defaultGateway.resetLocalDemoData();
