@@ -795,7 +795,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                     <div className="leave-inbox-card-header">
                       <div>
                         <h4>{request.employeeName || employee?.name || '团队成员'}</h4>
-                        <span className="muted">{employee ? `${employee.title} · ${departmentById.get(employee.departmentId) ?? ''}` : ''}</span>
+                        <span className="muted">{employee ? `${employee.title} · ${departmentById.get(effectiveDepartmentByRequestId.get(request.id) ?? '') ?? ''}` : ''}</span>
                       </div>
                       <span className={`leave-status leave-status-${request.status}`}>{statusText[request.status]}</span>
                     </div>

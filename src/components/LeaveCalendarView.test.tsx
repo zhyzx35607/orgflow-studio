@@ -179,6 +179,67 @@ it('filters the manager inbox by assignment and retains the approval status and 
   expect(screen.getByText('Coverage is arranged.')).toBeTruthy();
 });
 
+it('filters the manager inbox by employee, team, and overlapping date range', () => {
+  const productTeammate: WorkspaceMember = {
+    id: 'mem_product_teammate', workspaceId: 'ws_team', departmentId: 'dept_operations',
+    name: 'Casey Nguyen', title: 'Designer', email: 'casey@example.test', roleIds: ['staff'],
+  };
+  const operationsTeammate: WorkspaceMember = {
+    id: 'mem_operations_teammate', workspaceId: 'ws_team', departmentId: 'dept_operations',
+    name: 'Jamie Park', title: 'Analyst', email: 'jamie@example.test', roleIds: ['staff'],
+  };
+  const operations: DepartmentNode = {
+    id: 'dept_operations', workspaceId: 'ws_team', name: 'Operations', code: 'OPS', parentId: null,
+  };
+  const requestBase: LeaveRequest = {
+    id: 'leave_alex', workspaceId: 'ws_team', employeeId: employee.id,
+    employeeName: employee.name, departmentId: employee.departmentId,
+    startDate: '2027-01-05', endDate: '2027-01-06', note: 'Alex request', status: 'pending',
+    assignedManagerId: manager.id, createdAt: '2026-12-22', updatedAt: '2026-12-22',
+  };
+  const productRequest: LeaveRequest = {
+    ...requestBase, id: 'leave_casey', employeeId: productTeammate.id,
+    employeeName: productTeammate.name, startDate: '2027-01-10', endDate: '2027-01-12',
+  };
+  const operationsRequest: LeaveRequest = {
+    ...requestBase, id: 'leave_jamie', employeeId: operationsTeammate.id,
+    employeeName: operationsTeammate.name, departmentId: operationsTeammate.departmentId,
+    startDate: '2027-01-12', endDate: '2027-01-14',
+  };
+  render(
+    <LeaveCalendarView workspaceId="ws_team"
+      members={[employee, manager, productTeammate, operationsTeammate]}
+      departments={[...departments, operations]} currentActor={manager}
+      requests={[requestBase, productRequest, operationsRequest]} managers={[manager.id]}
+      onSubmit={vi.fn().mockResolvedValue(undefined)} onDecide={vi.fn().mockResolvedValue(undefined)} />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Manager inbox' }));
+  const expectInboxEmployees = (names: string[]) => {
+    expect(screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual(names);
+  };
+  expectInboxEmployees([employee.name, productTeammate.name, operationsTeammate.name]);
+
+  fireEvent.change(screen.getByLabelText('Filter inbox employee'), { target: { value: employee.id } });
+  expectInboxEmployees([employee.name]);
+
+  fireEvent.change(screen.getByLabelText('Filter inbox employee'), { target: { value: 'all' } });
+  fireEvent.change(screen.getByLabelText('Filter inbox team'), { target: { value: employee.departmentId } });
+  expectInboxEmployees([employee.name, productTeammate.name]);
+  expect(screen.getByText('Designer · Product')).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText('Filter inbox team'), { target: { value: 'all' } });
+  fireEvent.change(screen.getByLabelText('收件箱开始日期'), { target: { value: '2027-01-11' } });
+  fireEvent.change(screen.getByLabelText('收件箱结束日期'), { target: { value: '2027-01-13' } });
+  expectInboxEmployees([productTeammate.name, operationsTeammate.name]);
+  expect(screen.getByText('2 条待处理')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '清除收件箱筛选' }));
+  expectInboxEmployees([employee.name, productTeammate.name, operationsTeammate.name]);
+  expect((screen.getByLabelText('收件箱开始日期') as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText('收件箱结束日期') as HTMLInputElement).value).toBe('');
+});
+
 it('shows future date-range matches immediately while retaining team and status filters and record details', () => {
   const futureYear = new Date().getFullYear() + 1;
   const startDate = `${futureYear}-04-15`;
