@@ -316,6 +316,7 @@ async def run_browser_flow(
                 raise RuntimeError(f"开始计时接口返回 HTTP {response.status}")
             await page.get_by_text("正在计时", exact=False).wait_for()
 
+            stage = "重载后恢复正在计时任务"
             await page.reload(wait_until="domcontentloaded")
             await page.locator(".app-shell").wait_for()
             await select_fastapi(page)
@@ -324,9 +325,15 @@ async def run_browser_flow(
             await page.get_by_label("筛选项目").select_option(DEMO_PROJECT_ID)
             refreshed_running_task = page.locator(f"#project-task-{DEMO_TASK_ID}")
             await refreshed_running_task.wait_for()
-            if await refreshed_running_task.locator(".task-time-panel").count() == 0:
-                await refreshed_running_task.get_by_role("button", name="记录实际用时").click()
+            time_toggle = refreshed_running_task.locator(
+                f'button[aria-controls="task-time-{DEMO_TASK_ID}"]'
+            )
+            await time_toggle.evaluate("""button => {
+                if (button.getAttribute('aria-expanded') === 'false') button.click();
+            }""")
+            await expect(time_toggle).to_have_attribute("aria-expanded", "true", timeout=60_000)
             time_panel = refreshed_running_task.locator(".task-time-panel")
+            await time_panel.wait_for()
             running_card = refreshed_running_task.locator(".task-time-running-card")
             await running_card.wait_for()
             await expect(time_panel.get_by_text("正在计时", exact=True)).to_be_visible(timeout=60_000)
