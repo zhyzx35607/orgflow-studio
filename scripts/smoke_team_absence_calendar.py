@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import AsyncExitStack
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -67,12 +68,23 @@ def next_month_day(day: int) -> str:
 
 
 async def select_member(page: Any, member_id: str) -> None:
-    query = "managerId" if member_id == MANAGER_ID else "employeeId"
-    async with page.expect_response(
-        lambda response: f"{LEAVE_PATH}?{query}={member_id}" in response.url
+    expected_responses = [
+        lambda response: response.url.endswith(f"{LEAVE_PATH}?employeeId={member_id}")
         and response.request.method == "GET"
         and response.status == 200
-    ):
+    ]
+    if member_id == MANAGER_ID:
+        expected_responses.append(
+            lambda response: response.url.endswith(
+                f"{LEAVE_PATH}/pending?managerId={member_id}"
+            )
+            and response.request.method == "GET"
+            and response.status == 200
+        )
+
+    async with AsyncExitStack() as expectations:
+        for expected_response in expected_responses:
+            await expectations.enter_async_context(page.expect_response(expected_response))
         await page.get_by_label("当前成员").select_option(member_id)
 
 
@@ -122,16 +134,24 @@ async def verify_record(page: Any, request: dict[str, Any], status: str, decisio
     await event.click()
     dialog = page.get_by_role("dialog", name="许星河", exact=True)
     await expect(dialog).to_be_visible()
-    for text in (request["id"], "平台研发中心", status, request["note"], "全天"):
+    for text in (request["id"], "平台研发中心", status, "全天"):
         await expect(dialog.get_by_text(text, exact=True)).to_be_visible()
+    if status == "已批准":
+        await expect(dialog.get_by_text(request["note"], exact=True)).to_have_count(0)
+    else:
+        await expect(dialog.get_by_text(request["note"], exact=True)).to_be_visible()
+        await expect(dialog.locator("dt").filter(has_text="审批说明")).to_have_count(0)
     request_date = date.fromisoformat(request["startDate"])
     formatted_date = f"{request_date.month}月{request_date.day}日"
     await expect(dialog).to_contain_text(formatted_date)
     if decision_note:
-        await expect(dialog.get_by_text(decision_note, exact=True)).to_be_visible()
+        if status == "已批准":
+            await expect(dialog.get_by_text(decision_note, exact=True)).to_have_count(0)
+        else:
+            await expect(dialog.get_by_text(decision_note, exact=True)).to_be_visible()
     await dialog.get_by_role("button", name="关闭休假记录", exact=True).click()
     await expect(dialog).to_have_count(0)
-    print(f"打开日历记录并核对编号、团队、日期、状态及备注：{request['id']}，{status}。")
+    print(f"打开日历记录并核对编号、团队、日期、状态及备注脱敏：{request['id']}，{status}。")
 
 
 async def run_browser_flow(frontend_url: str, run_dir: Path, browser_executable: Path | None) -> None:
