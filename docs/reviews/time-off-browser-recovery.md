@@ -4,7 +4,8 @@
 
 - GitHub Actions run：`49768532855`，job：`153321054571`（`Time Off Browser Smoke`）。
 - 官方可确认的失败步骤：`Exercise employee and manager time-off flows`；workflow 执行命令为 `python scripts/smoke_timeoff_ci_recovery.py`；步骤于 `2026-12-16 09:52:52 UTC` 以退出码 1 结束。
-- 官方 job 日志在当前环境不可读取：`gh auth status` 显示未登录，既有日志下载请求返回 HTTP 403；失败提交对象也不在本地 Git 对象库中。因此这里不把本地复现的错误、页面或断言冒称为官方日志中的具体首个失败点。
+- 失败运行的精确 `head_sha` 为 `2860adb3d727bed4e8cb500fcdc86ad754392fd6`（本地 Git 对象可读取；提交为“在请假审批前预览日历冲突”）。
+- 官方 job 原始日志在本轮仍不可读取：`gh` 未登录，GitHub 日志/API 请求受未认证 API 限流（HTTP 403，剩余请求数为 0）。因此日志中的首个有效异常**无法核实**；本记录不把本地观察到的异常冒称为官方日志内容，也不推断官方异常文本。
 - 下方页面、角色、操作及断言映射，是对上述 workflow 命令在本次恢复提交中的脚本实现进行核验所得；它说明失败步骤覆盖的浏览器流程，但不能代替不可访问的官方逐行日志。
 
 ## 失败步骤对应的应用流程
@@ -19,10 +20,10 @@ CI 命令 `python scripts/smoke_timeoff_ci_recovery.py` 委托给 `examples/team
 
 ## 本地浏览器证据
 
-- 本次修复后按 CI 同一入口运行：`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright python scripts/smoke_timeoff_ci_recovery.py`，结果为退出码 0；回放 ID 为 `time-off-20261222T150820Z-14612306`，申请 ID 为 `leave_fb7829d5ca`。证据位于 `$TMPDIR/time-off-browser-recovery/browser-results.json`。
+- 修复后按 CI 同一入口运行：`python scripts/smoke_timeoff_ci_recovery.py`，本地回放 ID 为 `time-off-20261222T224505Z-76968560`，退出码为 0；运行源 `head_sha` 精确为 `e7f96db2a584866eb7fa9ce797a96659273818c4`，申请 ID 为 `leave_ae0014ec18`。这是一条本地脚本回放 ID，不是 GitHub Actions run ID；当前没有可核实的修复后 GitHub Actions run ID。完整结果见同目录 `browser-results.json`。
 - 本次回放确认员工申请从 `pending` 到经理批准后的 `approved`，员工刷新及 API/Vite 冷启动重开后仍看到批准状态和经理说明；另验证拒绝、取消及 API 重启持久化。`consoleErrors`、`pageErrors`、`http5xx` 均为空，四张关键流程截图均已生成；运行结束后未发现残留 Vite 或 Uvicorn 进程。
 - 本地运行由 CI 同一入口命令生成，详情见同目录 `browser-results.json`。记录包含唯一 `runId`、逐阶段 `recordId`、UTC 时间、申请 ID、页面、演示角色、操作、断言、结果和截图文件名。
-- 本次实际运行标识为 `time-off-20261217T062140Z-3f483d79`，申请标识为 `leave_a2458bd8a4`；逐阶段记录标识位于 JSON `replay.steps[].recordId`。
+- 逐阶段记录标识位于 JSON `replay.steps[].recordId`；员工提交、经理审批和员工刷新确认均针对同一申请 `leave_ae0014ec18`。
 - `employee-submission.png` 记录员工提交后待审批页面；`manager-approval.png` 记录经理收件箱中的待审批记录和审批说明；`employee-approved-after-reload.png` 记录员工刷新后看到的批准状态与说明；`employee-approved-after-cold-start.png` 记录服务冷启动后员工重新打开看到的批准状态。
 - 本地记录也包含浏览器控制台错误、页面异常及 HTTP 5xx 检查；不得将这些本地结果误写成官方 job 的浏览器日志。
 

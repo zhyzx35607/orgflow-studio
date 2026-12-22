@@ -1,8 +1,9 @@
 {
-  "runId": "time-off-20261217T062140Z-3f483d79",
-  "startedAt": "2026-12-17T06:21:40.058557+00:00",
-  "completedAt": "2026-12-17T06:24:43.349645+00:00",
+  "runId": "time-off-20261222T224505Z-76968560",
+  "startedAt": "2026-12-22T22:45:05.577407+00:00",
+  "completedAt": "2026-12-22T22:47:31.191251+00:00",
   "command": "python scripts/smoke_timeoff_ci_recovery.py",
+  "sourceHeadSha": "e7f96db2a584866eb7fa9ce797a96659273818c4",
   "exitCode": 0,
   "result": "passed",
   "error": null,
@@ -12,10 +13,10 @@
     "http5xx": []
   },
   "replay": {
-    "runId": "time-off-20261217T062140Z-3f483d79",
+    "runId": "time-off-20261222T224505Z-76968560",
     "steps": [
       {
-        "recordId": "time-off-20261217T062140Z-3f483d79:employee-submit",
+        "recordId": "time-off-20261222T224505Z-76968560:employee-submit",
         "page": "休假申请表（Request time off > New request）",
         "role": "employee demo actor (member selector; not authenticated)",
         "memberId": "mem_xu",
@@ -26,12 +27,12 @@
           "Employee page displayed 待审批."
         ],
         "result": "passed",
-        "requestId": "leave_a2458bd8a4",
+        "requestId": "leave_ae0014ec18",
         "screenshot": "employee-submission.png",
-        "verifiedAt": "2026-12-17T06:23:21.760758+00:00"
+        "verifiedAt": "2026-12-22T22:46:17.585248+00:00"
       },
       {
-        "recordId": "time-off-20261217T062140Z-3f483d79:manager-approve",
+        "recordId": "time-off-20261222T224505Z-76968560:manager-approve",
         "page": "Manager inbox（休假与团队日历 > Manager inbox）",
         "role": "manager demo actor (member selector; not authenticated)",
         "memberId": "mem_zhou",
@@ -42,12 +43,12 @@
           "Approved record retains dayPart=am, durationDays=0.5, and the decision note."
         ],
         "result": "passed",
-        "requestId": "leave_a2458bd8a4",
+        "requestId": "leave_ae0014ec18",
         "screenshot": "manager-approval.png",
-        "verifiedAt": "2026-12-17T06:23:25.592861+00:00"
+        "verifiedAt": "2026-12-22T22:46:22.902128+00:00"
       },
       {
-        "recordId": "time-off-20261217T062140Z-3f483d79:employee-reopen-approved",
+        "recordId": "time-off-20261222T224505Z-76968560:employee-reopen-approved",
         "page": "My requests（休假与团队日历 > My requests）",
         "role": "employee demo actor (member selector; not authenticated)",
         "memberId": "mem_xu",
@@ -58,26 +59,26 @@
           "API record remained status=approved after the page reload."
         ],
         "result": "passed",
-        "requestId": "leave_a2458bd8a4",
+        "requestId": "leave_ae0014ec18",
         "screenshot": "employee-approved-after-reload.png",
-        "verifiedAt": "2026-12-17T06:23:29.973083+00:00"
+        "verifiedAt": "2026-12-22T22:46:28.784259+00:00"
       }
     ],
     "employeeSubmission": {
       "result": "passed",
-      "requestId": "leave_a2458bd8a4",
+      "requestId": "leave_ae0014ec18",
       "requestStatus": "pending",
       "screenshot": "employee-submission.png"
     },
     "managerApproval": {
       "result": "passed",
-      "requestId": "leave_a2458bd8a4",
+      "requestId": "leave_ae0014ec18",
       "requestStatus": "approved",
       "decisionNote": "Coverage confirmed for the demo."
     },
     "employeeApprovalAfterReload": {
       "result": "passed",
-      "requestId": "leave_a2458bd8a4",
+      "requestId": "leave_ae0014ec18",
       "requestStatus": "approved",
       "decisionNoteVisible": true,
       "screenshot": "employee-approved-after-reload.png"
@@ -90,23 +91,23 @@
     "coldStartEmployeeReopen": {
       "result": "passed",
       "freshChromiumContext": true,
-      "requestId": "leave_a2458bd8a4",
+      "requestId": "leave_ae0014ec18",
       "requestStatus": "approved",
       "decisionNoteVisible": true,
       "screenshot": "employee-approved-after-cold-start.png"
     },
     "postColdStartCancellation": {
       "result": "passed",
-      "requestId": "leave_a2458bd8a4",
+      "requestId": "leave_ae0014ec18",
       "requestStatus": "cancelled"
     }
   },
   "requestIds": {
-    "employeeSubmission": "leave_a2458bd8a4",
-    "managerApproval": "leave_a2458bd8a4",
-    "employeeApprovalAfterReload": "leave_a2458bd8a4",
-    "coldStartEmployeeReopen": "leave_a2458bd8a4",
-    "postColdStartCancellation": "leave_a2458bd8a4"
+    "employeeSubmission": "leave_ae0014ec18",
+    "managerApproval": "leave_ae0014ec18",
+    "employeeApprovalAfterReload": "leave_ae0014ec18",
+    "coldStartEmployeeReopen": "leave_ae0014ec18",
+    "postColdStartCancellation": "leave_ae0014ec18"
   },
   "screenshots": [
     "employee-submission.png",
