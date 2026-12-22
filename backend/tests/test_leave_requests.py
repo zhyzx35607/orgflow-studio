@@ -331,3 +331,99 @@ def test_concurrent_leave_submissions_use_independent_connections(tmp_path: Path
     inbox = client.get("/api/workspaces/ws_nebula/leave-requests?managerId=mem_zhou")
     assert inbox.status_code == 200
     assert len(inbox.json()) == 6
+
+
+def test_pending_leave_requests_are_scoped_and_filterable(tmp_path: Path) -> None:
+    client = TestClient(create_app(str(tmp_path / "leave.sqlite3")))
+    request_url = "/api/workspaces/ws_nebula/leave-requests"
+
+    def create(employee_id: str, start_date: str, end_date: str) -> dict[str, str]:
+        response = client.post(
+            request_url,
+            json={
+                "employeeId": employee_id,
+                "startDate": start_date,
+                "endDate": end_date,
+                "note": f"Leave for {employee_id}",
+            },
+        )
+        assert response.status_code == 201
+        return response.json()
+
+    pending_xu = create("mem_xu", "2026-12-24", "2026-12-26")
+    approved_xu = create("mem_xu", "2026-12-22", "2026-12-24")
+    client.post(
+        f"{request_url}/{approved_xu['id']}/decision",
+        json={"managerId": "mem_zhou", "decision": "approved", "decisionNote": "Approved"},
+    )
+    declined_xu = create("mem_xu", "2027-01-02", "2027-01-02")
+    client.post(
+        f"{request_url}/{declined_xu['id']}/decision",
+        json={"managerId": "mem_zhou", "decision": "declined", "decisionNote": "Declined"},
+    )
+    cancelled_xu = create("mem_xu", "2027-01-03", "2027-01-03")
+    client.delete(f"{request_url}/{cancelled_xu['id']}?employeeId=mem_xu")
+    pending_chen = create("mem_chen", "2026-12-25", "2026-12-25")
+
+    manager_inbox = client.get(f"{request_url}/pending?managerId=mem_zhou")
+    assert manager_inbox.status_code == 200
+    assert [request["id"] for request in manager_inbox.json()] == [pending_xu["id"]]
+    assert manager_inbox.json()[0]["assignedManagerId"] == "mem_zhou"
+    assert [request["id"] for request in manager_inbox.json()[0]["overlappingApproved"]] == [approved_xu["id"]]
+
+    assert [
+        request["id"]
+        for request in client.get(
+            f"{request_url}/pending?managerId=mem_zhou&employeeId=mem_xu"
+        ).json()
+    ] == [pending_xu["id"]]
+    assert [
+        request["id"]
+        for request in client.get(
+            f"{request_url}/pending?managerId=mem_zhou&departmentId=dept_nb_rd"
+        ).json()
+    ] == [pending_xu["id"]]
+    assert [
+        request["id"]
+        for request in client.get(
+            f"{request_url}/pending?managerId=mem_zhou&teamId=dept_nb_rd&startDate=2026-12-26&endDate=2026-12-26"
+        ).json()
+    ] == [pending_xu["id"]]
+    assert client.get(
+        f"{request_url}/pending?managerId=mem_zhou&startDate=2026-12-27&endDate=2026-12-27"
+    ).json() == []
+
+    admin_inbox = client.get(f"{request_url}/pending?managerId=mem_lin")
+    assert {request["id"] for request in admin_inbox.json()} == {pending_xu["id"], pending_chen["id"]}
+    assert client.get(f"{request_url}/pending?managerId=mem_chen").json() == []
+
+    approved_from_pending = client.post(
+        f"{request_url}/{pending_xu['id']}/decision",
+        json={"managerId": "mem_zhou", "decision": "approved", "decisionNote": "Approved"},
+    )
+    assert approved_from_pending.status_code == 200
+    assert approved_from_pending.json()["status"] == "approved"
+
+
+def test_pending_leave_requests_validate_filters_and_permissions(tmp_path: Path) -> None:
+    client = TestClient(create_app(str(tmp_path / "leave.sqlite3")))
+    request_url = "/api/workspaces/ws_nebula/leave-requests/pending"
+    client.post(
+        "/api/workspaces/ws_nebula/leave-requests",
+        json={"employeeId": "mem_xu", "startDate": "2026-12-24", "endDate": "2026-12-24"},
+    )
+
+    assert client.get(request_url).status_code == 422
+    assert client.get(f"{request_url}?managerId=mem_xu").status_code == 403
+    assert client.get(
+        f"{request_url}?managerId=mem_zhou&startDate=2026-12-26&endDate=2026-12-24"
+    ).status_code == 422
+    assert client.get(
+        f"{request_url}?managerId=mem_zhou&employeeId=mem_tang"
+    ).status_code == 403
+    assert client.get(
+        f"{request_url}?managerId=mem_zhou&departmentId=dept_missing"
+    ).status_code == 404
+    assert client.get(
+        f"{request_url}?managerId=mem_zhou&departmentId=dept_nb_rd&teamId=dept_nb_sc"
+    ).status_code == 422

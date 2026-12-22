@@ -63,6 +63,9 @@ const directoryWorkspaceFromHash = () => {
   return match?.[1] ?? null;
 };
 
+const leaveCalendarTabFromHash = () =>
+  window.location.hash === '#leave-calendar/inbox' ? 'inbox' : 'request';
+
 const GATEWAY_MODE_KEY = 'orgflow_studio_gateway_mode';
 const ACTIVE_ACTOR_KEY = 'orgflow_studio_active_actor';
 
@@ -103,7 +106,14 @@ export const App: React.FC = () => {
   const [focusedMeetingId, setFocusedMeetingId] = useState('');
   const [returnToWeeklyWorkload, setReturnToWeeklyWorkload] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
-    window.location.hash.startsWith('#directory/') ? 'team-directory' : 'form-studio',
+    window.location.hash.startsWith('#directory/')
+      ? 'team-directory'
+      : window.location.hash.startsWith('#leave-calendar')
+        ? 'leave-calendar'
+        : 'form-studio',
+  );
+  const [leaveCalendarInitialTab, setLeaveCalendarInitialTab] = useState<'request' | 'inbox'>(() =>
+    leaveCalendarTabFromHash(),
   );
   const [gatewayMode, setGatewayMode] = useState<GatewayMode>(() => {
     const savedMode = window.localStorage.getItem(GATEWAY_MODE_KEY);
@@ -133,11 +143,16 @@ export const App: React.FC = () => {
     );
     const isManager = actorRoles.some((role) => role.permissions.includes('ticket:approve') ||
       role.permissions.includes('org:admin'));
-    setLeaveRequests(await defaultGateway.getLeaveRequests(
-      wsId,
-      selectedActorId || undefined,
-      isManager ? selectedActorId : undefined,
-    ));
+    const [visibleRequests, pendingRequests] = await Promise.all([
+      defaultGateway.getLeaveRequests(wsId, selectedActorId || undefined),
+      isManager && selectedActorId
+        ? defaultGateway.getPendingLeaveRequests(wsId, selectedActorId)
+        : Promise.resolve([]),
+    ]);
+    setLeaveRequests(
+      [...new Map([...visibleRequests, ...pendingRequests].map((request) => [request.id, request])).values()]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    );
   }, [activeActorId]);
 
   const loadLeaveAvailability = useCallback((startDate: string, endDate: string) =>
@@ -251,14 +266,19 @@ export const App: React.FC = () => {
   }, [activeActorId, activeTab, refreshTimeEntries]);
 
   useEffect(() => {
-    const openDirectoryFromHash = () => {
+    const openFromHash = () => {
       if (window.location.hash.startsWith('#directory/')) {
         setCurrentWorkspaceId(directoryWorkspaceFromHash() ?? 'ws_nebula');
         setActiveTab('team-directory');
+        return;
+      }
+      if (window.location.hash.startsWith('#leave-calendar')) {
+        setLeaveCalendarInitialTab(leaveCalendarTabFromHash());
+        setActiveTab('leave-calendar');
       }
     };
-    window.addEventListener('hashchange', openDirectoryFromHash);
-    return () => window.removeEventListener('hashchange', openDirectoryFromHash);
+    window.addEventListener('hashchange', openFromHash);
+    return () => window.removeEventListener('hashchange', openFromHash);
   }, []);
 
   const handleToggleGateway = async (nextMode: GatewayMode) => {
@@ -291,6 +311,7 @@ export const App: React.FC = () => {
   const currentActor =
     snapshot.members.find((m) => m.id === activeActorId) ?? snapshot.members[0];
   const currentActorRoles = snapshot.roles.filter((role) => currentActor?.roleIds.includes(role.id));
+  const currentActorIsOrgAdmin = currentActorRoles.some((role) => role.permissions.includes('org:admin'));
   const currentActorIsManager = currentActorRoles.some((role) =>
     role.permissions.includes('ticket:approve') || role.permissions.includes('org:admin'),
   );
@@ -428,7 +449,10 @@ export const App: React.FC = () => {
           <button
             type="button"
             className={activeTab === 'leave-calendar' ? 'active' : ''}
-            onClick={() => setActiveTab('leave-calendar')}
+            onClick={() => {
+              setLeaveCalendarInitialTab(currentActorIsManager ? 'inbox' : 'request');
+              setActiveTab('leave-calendar');
+            }}
           >
             <CalendarDays size={16} /> 休假与团队日历
             {currentActorIsManager && leaveRequests.filter((request) => request.status === 'pending').length > 0 &&
@@ -747,6 +771,8 @@ export const App: React.FC = () => {
             currentActor={currentActor}
             requests={leaveRequests}
             managers={currentActorIsManager ? [currentActor.id] : []}
+            canViewAllPending={currentActorIsOrgAdmin}
+            initialTab={leaveCalendarInitialTab}
             onSubmit={async (request) => {
               await defaultGateway.submitLeaveRequest({ workspaceId: currentWorkspaceId, ...request });
               await refreshWorkspace(currentWorkspaceId);
@@ -769,7 +795,10 @@ export const App: React.FC = () => {
             workspaceId={currentWorkspaceId}
             profiles={directoryProfiles}
             currentActorId={currentActor?.id}
-            onRequestLeave={() => setActiveTab('leave-calendar')}
+            onRequestLeave={() => {
+              setLeaveCalendarInitialTab(currentActorIsManager ? 'inbox' : 'request');
+              setActiveTab('leave-calendar');
+            }}
           />
         )}
         {activeTab === 'time-entries' && currentActor && (
