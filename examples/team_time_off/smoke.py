@@ -347,7 +347,9 @@ async def run_browser_flow(
             await select_member(manager_page, DEMO_MANAGER_ID)
             await manager_page.get_by_role("button", name="休假与团队日历").click()
             await manager_page.get_by_role("button", name="Manager inbox").click()
-            overlap_preview = manager_page.locator(".leave-inbox-card").filter(has_text="Smoke half-day request.")
+            request_card = manager_page.locator(".leave-inbox-card").filter(has_text="Smoke half-day request.")
+            await request_card.get_by_text("待审批", exact=True).wait_for()
+            overlap_preview = request_card
             overlap_preview = overlap_preview.get_by_label("Approved overlapping absences")
             await overlap_preview.get_by_text("同团队已批准的重叠休假", exact=True).wait_for()
             await overlap_preview.get_by_text("周牧野", exact=True).wait_for()
@@ -369,6 +371,7 @@ async def run_browser_flow(
             replay_evidence["managerApproval"] = {
                 "result": "passed",
                 "requestId": request["id"],
+                "managerSawPendingBeforeApproval": True,
                 "requestStatus": approved["status"],
                 "decisionNote": approved["decisionNote"],
             }
@@ -380,6 +383,7 @@ async def run_browser_flow(
                 DEMO_MANAGER_ID,
                 "以经理周牧野打开收件箱，查看申请及团队重叠休假，填写审批说明并点击批准。",
                 [
+                    "Manager inbox showed this same request as 待审批 before the approval action.",
                     "POST /leave-requests/{requestId}/decision returned HTTP 200.",
                     "API record status=approved and managerId matches the selected manager.",
                     "Approved record retains dayPart=am, durationDays=0.5, and the decision note.",
