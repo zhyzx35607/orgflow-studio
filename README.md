@@ -304,6 +304,7 @@ mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
 python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
+python -m pip install 'icalendar>=6,<7'
 npm ci
 PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright install chromium
 PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m orgflow_studio.project_calendar.smoke

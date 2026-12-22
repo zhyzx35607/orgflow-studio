@@ -113,6 +113,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
+          pip install 'icalendar>=6,<7'
           npm ci
       - name: Install Chromium for the browser smoke
         run: python -m playwright install --with-deps chromium
@@ -121,7 +122,19 @@ jobs:
       - name: 在 Chromium 中验证近期里程碑日历
         run: python scripts/smoke_orgflow_milestone_calendar.py
       - name: 在 Chromium 中验证项目近期事项日历导出
-        run: python3 scripts/smoke_orgflow_calendar_export.py
+        env:
+          ORGFLOW_CALENDAR_EXPORT_OUTPUT_DIR: ${{ runner.temp }}/orgflow-calendar-export-smoke
+        run: |
+          set -o pipefail
+          python3 scripts/smoke_orgflow_calendar_export.py 2>&1 | tee "$RUNNER_TEMP/orgflow-calendar-export-smoke.log"
+      - name: 上传项目日历导出冒烟证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-calendar-export-browser-smoke
+          path: |
+            ${{ runner.temp }}/orgflow-calendar-export-smoke.log
+            ${{ runner.temp }}/orgflow-calendar-export-smoke/
       - name: Exercise workflow copy in Chromium
         run: python scripts/smoke_workflow_copy.py
       - name: 在 Chromium 中验证任务日历 ICS 导出
