@@ -28,6 +28,10 @@
   gap: 9px;
 }
 
+.task-time-heading > div {
+  flex-wrap: wrap;
+}
+
 .task-time-heading,
 .task-time-entry-meta {
   justify-content: space-between;

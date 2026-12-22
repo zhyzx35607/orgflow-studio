@@ -261,21 +261,28 @@ python scripts/smoke_org_chart_export.py
 
 星云空间的「平台上线准备会」项目及「确认上线清单」任务包含两名成员的原创演示记录。林知夏在 2026-12-07 记录核对试点上线清单 55 分钟，周牧野在 2026-12-08 记录复查发布检查项 40 分钟。后端 SQLite 和离线 LocalStorage 演示模式均提供这两条记录，可直接查看成员、任务和周报汇总。
 
-要在真实应用中验证开始与停止计时、刷新恢复、历史补录、本人修改和删除，以及周次与成员筛选、CSV 下载，可安装浏览器冒烟依赖并运行：
+### 手工验证
+
+1. 打开「会议纪要行动项」→「项目任务列表」，在「确认上线清单」任务中点击「记录实际用时」。于「补录历史用时」填写日期、37 分钟和工作说明，再点「保存补录」；确认出现「补录记录已保存。」且新记录立即加入「记录明细」（演示数据由两条增至三条）。
+2. 刷新页面并重新打开同一任务的「记录实际用时」，确认刚保存的说明和 37 分钟仍在记录明细中，原有记录也保留。
+
+在仓库根目录运行以下命令，使用仓库外 `$TMPDIR` 下的独立 Python 环境和隔离证据目录，通过真实 FastAPI、Vite、SQLite 和 Playwright Chromium 验证任务工时补录即时反馈。`TMPDIR` 必须指向仓库外的目录，默认使用 `/tmp`；若没有可复用的 Chromium 缓存，安装命令会把 Chromium 放在同一临时目录：
 
 ```bash
-export TMPDIR="${TMPDIR:-$PWD/.tmp}"
+export TMPDIR="${TMPDIR:-/tmp}"
 mkdir -p "$TMPDIR"
-python3 -m venv "$TMPDIR/venv"
-. "$TMPDIR/venv/bin/activate"
-python -m pip install -r backend/requirements.txt
-python -m pip install -r examples/team_time_off/requirements.txt
+python3 -m venv "$TMPDIR/orgflow-venv"
+. "$TMPDIR/orgflow-venv/bin/activate"
+python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
 npm ci
-PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers" python -m playwright install chromium
-python -m orgflow_studio.time_entries.smoke
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$TMPDIR/playwright-browsers}"
+python -m playwright install --with-deps chromium
+export ORGFLOW_TIME_ENTRY_SMOKE_OUTPUT_DIR="$TMPDIR/orgflow-time-entry-feedback-evidence"
+mkdir -p "$ORGFLOW_TIME_ENTRY_SMOKE_OUTPUT_DIR"
+python scripts/smoke_orgflow_time_entry_feedback.py
 ```
 
-冒烟脚本会启动临时 SQLite 后端和前端，通过真实浏览器执行完整工时流程，并核对页面操作对应的 API 响应、数据库记录、筛选结果和 CSV 明细及合计。脚本结束时会确认手工记录已修改并删除，计时记录仍保留有效时长；无权访问其他组织空间的成员不应看到该空间的工时。
+脚本的真实验证路径是「会议纪要行动项」→「项目任务列表」→「选择项目」→「确认上线清单」→「记录实际用时」。成功补录后，浏览器列表由 2 条变为 3 条、累计时长由 95 分钟变为 132 分钟，页面、API 和 SQLite 三者一致；刷新页面并重新打开任务后，新增记录和累计时长仍在。随后脚本拦截下一次保存并模拟 HTTP 500，确认日期、分钟数和说明仍保留、显示错误提示且没有成功提示，API/SQLite 的记录数和累计分钟不增加。脚本会把 `time-entry-feedback.png`、`time-entry-feedback-failure.png`、`backend.log` 和 `vite.log` 保存到 `ORGFLOW_TIME_ENTRY_SMOKE_OUTPUT_DIR`（未设置时为 `$TMPDIR/orgflow-time-entry-feedback/`）；临时数据库、浏览器存储、缓存及其他运行时产物都会在脚本结束后自动清理。已有匹配版本的 Chromium 缓存时，可将 `PLAYWRIGHT_BROWSERS_PATH` 指向该缓存并跳过 `python -m playwright install --with-deps chromium`。
 
 ## 项目任务日历
 

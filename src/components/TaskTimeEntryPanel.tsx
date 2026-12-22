@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Clock3, Pencil, Play, Square, Trash2 } from 'lucide-react';
 import { ProjectTask, TimeEntry, WorkspaceMember } from '../types/domain';
 import './TaskTimeEntryPanel.css';
@@ -39,6 +39,17 @@ function formatDuration(minutes: number): string {
   return hours ? `${hours} 小时 ${remainder} 分` : `${remainder} 分`;
 }
 
+function formatError(cause: unknown): string {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  try {
+    const payload = JSON.parse(message) as { detail?: unknown };
+    if (payload && typeof payload.detail === 'string') return payload.detail;
+  } catch {
+    return message;
+  }
+  return message;
+}
+
 export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
   workspaceId,
   task,
@@ -63,6 +74,7 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const runId = useRef(0);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -73,6 +85,9 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
     .filter((entry) => entry.workspaceId === workspaceId && entry.taskId === task.id)
     .sort((left, right) => right.date.localeCompare(left.date) || right.createdAt.localeCompare(left.createdAt)),
   [entries, task.id, workspaceId]);
+  const totalDurationMinutes = taskEntries
+    .filter((entry) => entry.status === 'completed')
+    .reduce((total, entry) => total + entry.durationMinutes, 0);
   const ownRunningEntry = entries.find((entry) =>
     entry.workspaceId === workspaceId && entry.memberId === currentActor.id && entry.status === 'running',
   );
@@ -81,16 +96,22 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
   const canStart = !ownRunningEntry;
 
   const run = async (operation: () => Promise<void>, success: string): Promise<boolean> => {
+    const currentRunId = runId.current + 1;
+    runId.current = currentRunId;
     setBusy(true);
     setError('');
     setNotice('');
     try {
       await operation();
-      await onRefresh();
       setNotice(success);
+      void Promise.resolve().then(() => onRefresh()).catch(() => {
+        if (runId.current === currentRunId) {
+          setNotice(`${success}列表刷新失败，请刷新页面确认状态后再操作，避免重复提交。`);
+        }
+      });
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(formatError(cause));
       return false;
     } finally {
       setBusy(false);
@@ -103,8 +124,7 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
     if (!date || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440 || !description.trim()) return;
     void run(async () => {
       await onCreate({ taskId: task.id, date, durationMinutes, description: description.trim() });
-      setDescription('');
-    }, '补录记录已保存。');
+    }, '补录记录已保存。').then((saved) => { if (saved) setDescription(''); });
   };
 
   const beginEdit = (entry: TimeEntry) => {
@@ -120,14 +140,13 @@ export const TaskTimeEntryPanel: React.FC<TaskTimeEntryPanelProps> = ({
     if (!editDate || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440 || !editDescription.trim()) return;
     void run(async () => {
       await onUpdate(editingEntryId, { date: editDate, durationMinutes, description: editDescription.trim() });
-      setEditingEntryId('');
-    }, '工时记录已更新。');
+    }, '工时记录已更新。').then((saved) => { if (saved) setEditingEntryId(''); });
   };
 
   return (
     <section className="task-time-panel" aria-label={`${task.title} 工时记录`}>
       <header className="task-time-heading">
-        <div><h4><Clock3 size={16} /> 实际用时</h4><span>{taskEntries.length} 条记录</span></div>
+        <div><h4><Clock3 size={16} /> 实际用时</h4><span>{taskEntries.length} 条记录 · 累计 {formatDuration(totalDurationMinutes)}</span></div>
         {selectedRunningEntry ? <span className="task-time-running-label">正在计时</span> : null}
       </header>
 

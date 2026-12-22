@@ -114,6 +114,7 @@ export const App: React.FC = () => {
   const [backendAvailable, setBackendAvailable] = useState<boolean>(false);
   const [compilerDraft, setCompilerDraft] = useState<any>(null);
   const [compilerError, setCompilerError] = useState<string>('');
+  const timeEntryRefreshSequence = useRef(0);
 
   const refreshWorkspace = useCallback(async (wsId: string) => {
     const wsList = await defaultGateway.listWorkspaces();
@@ -150,10 +151,12 @@ export const App: React.FC = () => {
 
   const refreshTimeEntries = useCallback(async () => {
     if (!activeActorId) return;
+    const requestId = ++timeEntryRefreshSequence.current;
     const [tasks, entries] = await Promise.all([
       defaultGateway.listProjectTasks(currentWorkspaceId),
       defaultGateway.listTimeEntries(currentWorkspaceId, activeActorId),
     ]);
+    if (requestId !== timeEntryRefreshSequence.current) return;
     setTimeEntryData({ tasks, entries });
   }, [activeActorId, currentWorkspaceId, gatewayMode]);
 

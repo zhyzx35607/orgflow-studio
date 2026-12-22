@@ -178,6 +178,32 @@ def test_timer_manual_entry_personal_edits_and_restart_persistence(
     )
     assert manual.status_code in (200, 201)
     historical = manual.json()
+    listed_manual = client.get(
+        "/api/workspaces/ws_nebula/time-entries",
+        params={
+            "actorId": "mem_xu",
+            "memberId": "mem_xu",
+            "projectId": "meeting_seed_nebula",
+            "startDate": "2026-12-02",
+            "endDate": "2026-12-02",
+        },
+    )
+    assert listed_manual.status_code == 200
+    assert [entry["id"] for entry in listed_manual.json()] == [historical["id"]]
+    manual_report = client.get(
+        "/api/workspaces/ws_nebula/time-entries/report",
+        params={
+            "actorId": "mem_xu",
+            "memberId": "mem_xu",
+            "projectId": "meeting_seed_nebula",
+            "startDate": "2026-12-02",
+            "endDate": "2026-12-02",
+        },
+    )
+    assert manual_report.status_code == 200
+    assert manual_report.json()["totalRecords"] == 1
+    assert manual_report.json()["totalMinutes"] == 35
+    assert manual_report.json()["groups"][0]["taskId"] == task_id
 
     forbidden_edit = client.put(
         f"/api/workspaces/ws_nebula/time-entries/{historical['id']}",
@@ -226,6 +252,19 @@ def test_timer_manual_entry_personal_edits_and_restart_persistence(
     assert by_id[running["id"]]["description"] == "完成上线检查并记录问题"
     assert by_id[historical["id"]]["description"] == "修正历史联调记录"
     assert by_id[historical["id"]]["durationMinutes"] == 45
+    persisted_report = restarted.get(
+        "/api/workspaces/ws_nebula/time-entries/report",
+        params={
+            "actorId": "mem_xu",
+            "memberId": "mem_xu",
+            "projectId": "meeting_seed_nebula",
+            "startDate": "2026-12-01",
+            "endDate": "2026-12-01",
+        },
+    )
+    assert persisted_report.status_code == 200
+    assert persisted_report.json()["totalRecords"] == 1
+    assert persisted_report.json()["totalMinutes"] == 45
 
     deleted = restarted.delete(
         f"/api/workspaces/ws_nebula/time-entries/{historical['id']}",
