@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import AsyncExitStack
 from datetime import UTC, date, datetime, timedelta
 from importlib import import_module
 from pathlib import Path
@@ -194,12 +195,29 @@ async def select_member(page: Any, member_id: str) -> None:
     if await selector.input_value() == member_id:
         return
 
-    request_query = "employeeId" if member_id == DEMO_EMPLOYEE_ID else "managerId"
-    async with page.expect_response(
-        lambda response: f"/leave-requests?{request_query}={member_id}" in response.url
+    expected_requests = [
+        lambda response: urlsplit(response.url).path.endswith("/leave-requests")
+        and not urlsplit(response.url).query
+        and response.request.method == "GET"
         and response.status == 200,
-        timeout=60_000,
-    ):
+        lambda response: response.url.endswith(f"/leave-requests?employeeId={member_id}")
+        and response.request.method == "GET"
+        and response.status == 200,
+    ]
+    if member_id == DEMO_MANAGER_ID:
+        expected_requests.append(
+            lambda response: response.url.endswith(
+                f"/leave-requests/pending?managerId={member_id}"
+            )
+            and response.request.method == "GET"
+            and response.status == 200
+        )
+
+    async with AsyncExitStack() as expectations:
+        for expected_response in expected_requests:
+            await expectations.enter_async_context(
+                page.expect_response(expected_response, timeout=60_000)
+            )
         await selector.select_option(member_id)
 
 
@@ -282,6 +300,7 @@ async def run_browser_flow(
                 page.set_default_navigation_timeout(60_000)
                 await page.goto(frontend_url, wait_until="domcontentloaded")
                 await page.locator(".app-shell").wait_for()
+                await page.wait_for_load_state("networkidle")
             await connect_as(employee_page, DEMO_EMPLOYEE_ID)
             await connect_as(manager_page, DEMO_MANAGER_ID)
 
