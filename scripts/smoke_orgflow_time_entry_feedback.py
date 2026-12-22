@@ -118,6 +118,7 @@ async def run_browser_flow(
     expected_minutes = 37
     errors: dict[str, list[str]] = {"console.error": [], "pageerror": [], "http5xx": []}
     writes: list[dict[str, str]] = []
+    expected_http5xx: list[str] = []
     expect.set_options(timeout=30_000)
 
     async with async_playwright() as playwright:
@@ -241,14 +242,83 @@ async def run_browser_flow(
             refreshed_summary = f"{refreshed_count} 条记录 · 累计 {format_duration(refreshed_minutes)}"
             await expect(refreshed_panel.locator(".task-time-heading span")).to_have_text(refreshed_summary)
 
-            expected_writes = [{"method": "POST", "path": entry_path}]
+            failure_date = today
+            failure_minutes = 29
+            failure_description = f"浏览器验收：模拟后端失败 {run_dir.name}"
+            await page.get_by_label("补录日期", exact=True).fill(failure_date)
+            await page.get_by_label("补录时长（分钟）", exact=True).fill(str(failure_minutes))
+            await page.get_by_label("补录工作说明", exact=True).fill(failure_description)
+
+            async def fail_manual_save(route: Any, request: Any) -> None:
+                if request.method != "POST" or urlsplit(request.url).path != entry_path:
+                    await route.continue_()
+                    return
+                await route.fulfill(
+                    status=500,
+                    content_type="application/json",
+                    body=json.dumps({"detail": "模拟后端保存失败"}, ensure_ascii=False),
+                )
+
+            route_pattern = f"**{entry_path}"
+            await page.route(route_pattern, fail_manual_save)
+            try:
+                async with page.expect_response(
+                    lambda response: urlsplit(response.url).path == entry_path
+                    and response.request.method == "POST",
+                    timeout=60_000,
+                ) as failed_save_response:
+                    await page.get_by_role("button", name="保存补录", exact=True).click()
+                failure_response = await failed_save_response.value
+                if failure_response.status != 500:
+                    raise RuntimeError(f"模拟后端失败接口返回 HTTP {failure_response.status}")
+            finally:
+                await page.unroute(route_pattern, fail_manual_save)
+
+            expected_failure_http = f"HTTP 500: {entry_path}"
+            expected_http5xx.append(expected_failure_http)
+            await expect(page.get_by_role("alert")).to_have_text("模拟后端保存失败")
+            await expect(page.get_by_role("status")).to_have_count(0)
+            await expect(page.get_by_label("补录日期", exact=True)).to_have_value(failure_date)
+            await expect(page.get_by_label("补录时长（分钟）", exact=True)).to_have_value(failure_minutes)
+            await expect(page.get_by_label("补录工作说明", exact=True)).to_have_value(failure_description)
+            failed_api_entries = get_entries(api_url)
+            assert_entry_totals(
+                failed_api_entries, database_path,
+                expected_count=record_count, expected_minutes=total_minutes,
+            )
+            failure_screenshot_path = run_dir / "time-entry-feedback-failure.png"
+            await page.screenshot(
+                path=str(failure_screenshot_path), full_page=True, animations="disabled",
+            )
+            if not failure_screenshot_path.is_file() or failure_screenshot_path.stat().st_size == 0:
+                raise RuntimeError("无法保存后端失败状态页面截图。")
+            print("已保存后端失败状态截图；输入保留且未显示成功提示。", flush=True)
+
+            expected_writes = [
+                {"method": "POST", "path": entry_path},
+                {"method": "POST", "path": entry_path},
+            ]
             if writes != expected_writes:
                 raise RuntimeError(f"浏览器发出的写请求超出预期：{writes}")
-            if any(errors.values()):
-                raise RuntimeError(f"浏览器出现错误：{errors}")
+            unexpected_http5xx = list(errors["http5xx"])
+            for expected_failure in expected_http5xx:
+                try:
+                    unexpected_http5xx.remove(expected_failure)
+                except ValueError as exc:
+                    raise RuntimeError(
+                        f"未观察到预期的后端失败响应：{expected_failure}；实际 {errors['http5xx']}"
+                    ) from exc
+            if errors["console.error"] or errors["pageerror"] or unexpected_http5xx:
+                raise RuntimeError(
+                    f"浏览器出现非预期错误：console.error={errors['console.error']}，"
+                    f"pageerror={errors['pageerror']}，http5xx={unexpected_http5xx}"
+                )
             if datetime.now(UTC).date() != reference_date.date():
                 raise RuntimeError("smoke 执行期间跨越 UTC 日期，请重新运行。")
-            print("真实补录立即反馈、API/SQLite 保存和刷新后持久化验证通过。", flush=True)
+            print(
+                "真实补录立即反馈、API/SQLite 保存、刷新后持久化和后端失败保护验证通过。",
+                flush=True,
+            )
         except Exception as exc:
             diagnostics = [str(exc)]
             if page is not None:
@@ -288,7 +358,9 @@ def main() -> int:
     output_setting = os.environ.get("ORGFLOW_TIME_ENTRY_SMOKE_OUTPUT_DIR")
     output_dir = Path(output_setting).expanduser().resolve() if output_setting else tmp_root / "orgflow-time-entry-feedback"
     output_dir.mkdir(parents=True, exist_ok=True)
-    artifact_names = ("time-entry-feedback.png", "backend.log", "vite.log")
+    artifact_names = (
+        "time-entry-feedback.png", "time-entry-feedback-failure.png", "backend.log", "vite.log",
+    )
     for artifact_name in artifact_names:
         (output_dir / artifact_name).unlink(missing_ok=True)
 
