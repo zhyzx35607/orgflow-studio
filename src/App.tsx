@@ -144,7 +144,11 @@ export const App: React.FC = () => {
     const isManager = actorRoles.some((role) => role.permissions.includes('ticket:approve') ||
       role.permissions.includes('org:admin'));
     const [visibleRequests, pendingRequests] = await Promise.all([
-      defaultGateway.getLeaveRequests(wsId, selectedActorId || undefined),
+      defaultGateway.getLeaveRequests(
+        wsId,
+        selectedActorId || undefined,
+        isManager ? selectedActorId || undefined : undefined,
+      ),
       isManager && selectedActorId
         ? defaultGateway.getPendingLeaveRequests(wsId, selectedActorId)
         : Promise.resolve([]),

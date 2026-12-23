@@ -182,6 +182,30 @@ it('filters the manager inbox by assignment and retains the approval status and 
   expect(screen.getByText('Coverage is arranged.')).toBeTruthy();
 });
 
+it('lists each employee only once in the manager inbox filter when they have multiple requests', () => {
+  const secondRequest: LeaveRequest = {
+    id: 'leave_assigned_second', workspaceId: 'ws_team', employeeId: employee.id,
+    employeeName: employee.name, departmentId: employee.departmentId,
+    startDate: '2027-01-08', endDate: '2027-01-08', note: 'Second request', status: 'pending',
+    assignedManagerId: manager.id, createdAt: '2026-12-23', updatedAt: '2026-12-23',
+  };
+
+  render(
+    <LeaveCalendarView workspaceId="ws_team" members={[employee, manager]} departments={departments}
+      currentActor={manager} requests={[{
+        id: 'leave_assigned', workspaceId: 'ws_team', employeeId: employee.id,
+        employeeName: employee.name, departmentId: employee.departmentId,
+        startDate: '2027-01-05', endDate: '2027-01-06', note: 'First request', status: 'pending',
+        assignedManagerId: manager.id, createdAt: '2026-12-22', updatedAt: '2026-12-22',
+      }, secondRequest]}
+      managers={[manager.id]} onSubmit={vi.fn().mockResolvedValue(undefined)} onDecide={vi.fn().mockResolvedValue(undefined)} />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Manager inbox' }));
+  expect(Array.from((screen.getByLabelText('Filter inbox employee') as HTMLSelectElement).options)
+    .map((option) => option.value)).toEqual(['all', employee.id]);
+});
+
 it('explains empty inbox results and invalid date filters', () => {
   render(
     <LeaveCalendarView workspaceId="ws_team" members={[employee, manager]} departments={departments}

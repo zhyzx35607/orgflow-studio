@@ -1918,7 +1918,9 @@ export class OrgFlowGateway {
         if (!res.ok) throw new Error('Failed to load leave requests');
         return await res.json() as LeaveRequest[];
       }));
-      return [...new Map(results.flat().map((request) => [request.id, request])).values()]
+      const requestsById = new Map<string, LeaveRequest>();
+      for (const request of results.flat()) requestsById.set(request.id, request);
+      return [...requestsById.values()]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     }
     const requests = JSON.parse(localStorage.getItem(LEAVE_STORAGE_KEY) ?? '[]') as LeaveRequest[];

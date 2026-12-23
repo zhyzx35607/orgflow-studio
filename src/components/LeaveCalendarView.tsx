@@ -261,6 +261,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     () => pendingRequests
       .map((request) => memberById.get(request.employeeId))
       .filter((member): member is WorkspaceMember => Boolean(member))
+      .filter((member, index, members) => members.findIndex((candidate) => candidate.id === member.id) === index)
       .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
     [memberById, pendingRequests],
   );
