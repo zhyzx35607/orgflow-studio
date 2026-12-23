@@ -17,17 +17,29 @@
     {
       "name": "Frontend Typecheck, Vitest & Build",
       "jobId": "158134222377",
-      "conclusion": "success"
+      "conclusion": "success",
+      "annotations": [
+        "GitHub noted Node.js 20 deprecation and forced actions/checkout@v4 and actions/setup-node@v4 to Node.js 24.",
+        "Post Run actions/checkout@v4 reported exit code 128; the job conclusion remained success."
+      ]
     },
     {
       "name": "Backend FastAPI Pytest",
       "jobId": "158134222515",
-      "conclusion": "success"
+      "conclusion": "success",
+      "annotations": [
+        "GitHub noted Node.js 20 deprecation and forced actions/checkout@v4 and actions/setup-python@v5 to Node.js 24.",
+        "Post Run actions/checkout@v4 reported exit code 128; the job conclusion remained success."
+      ]
     },
     {
       "name": "Time Off Browser Smoke",
       "jobId": "158134221728",
-      "conclusion": "success"
+      "conclusion": "success",
+      "annotations": [
+        "GitHub noted Node.js 20 deprecation and forced actions/checkout@v4, actions/setup-node@v4, actions/setup-python@v5, and actions/upload-artifact@v4 to Node.js 24.",
+        "Post Run actions/checkout@v4 reported exit code 128; the job conclusion remained success."
+      ]
     },
     {
       "name": "Deploy GitHub Pages demo",
