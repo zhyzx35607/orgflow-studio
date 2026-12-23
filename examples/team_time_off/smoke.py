@@ -16,12 +16,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from contextlib import AsyncExitStack
 from datetime import UTC, date, datetime, timedelta
 from importlib import import_module
 from pathlib import Path
 from typing import Any
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
@@ -40,15 +41,58 @@ def free_port() -> int:
         return int(listener.getsockname()[1])
 
 
-def api_request(url: str, method: str = "GET", payload: dict[str, Any] | None = None) -> Any:
+def record_api_response(
+    evidence: dict[str, Any],
+    source: str,
+    url: str,
+    method: str,
+    status: int,
+    headers: dict[str, str],
+    content: bytes,
+) -> None:
+    body = content.decode("utf-8", errors="replace")
+    response = {
+        "source": source,
+        "url": url,
+        "method": method,
+        "status": status,
+        "headers": headers,
+        "body": body,
+        "recordedAt": datetime.now(UTC).isoformat(),
+    }
+    try:
+        response["json"] = json.loads(body)
+    except json.JSONDecodeError:
+        pass
+    evidence.setdefault("apiResponses", []).append(response)
+
+
+def api_request(
+    url: str,
+    method: str = "GET",
+    payload: dict[str, Any] | None = None,
+    *,
+    evidence: dict[str, Any] | None = None,
+) -> Any:
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if body is not None else {}
     request = Request(url, data=body, headers=headers, method=method)
-    with urlopen(request, timeout=10) as response:
-        content = response.read()
-        if response.headers.get_content_type() == "application/json":
-            return json.loads(content)
-        return content
+    try:
+        with urlopen(request, timeout=10) as response:
+            content = response.read()
+            if evidence is not None:
+                record_api_response(
+                    evidence, "脚本", url, method, response.status, dict(response.headers), content
+                )
+            if response.headers.get_content_type() == "application/json":
+                return json.loads(content)
+            return content
+    except HTTPError as exc:
+        if evidence is not None:
+            record_api_response(
+                evidence, "脚本", url, method, exc.code, dict(exc.headers), exc.read()
+            )
+        raise
 
 
 def wait_for_server(url: str, process: subprocess.Popen[bytes], log_path: Path) -> None:
@@ -83,23 +127,25 @@ def browser_cache_path() -> Path:
 
 def browser_executable_path(playwright: Any) -> str:
     configured_path = os.environ.get("PLAYWRIGHT_EXECUTABLE_PATH")
-    executable_path = (
-        Path(configured_path).expanduser().resolve()
-        if configured_path
-        else Path(playwright.chromium.executable_path)
-    )
-    if not executable_path.is_file():
-        raise RuntimeError(f"找不到 Chromium 可执行文件：{executable_path}")
-    return str(executable_path)
+    if configured_path:
+        executable_path = Path(configured_path).expanduser().resolve()
+        if not executable_path.is_file():
+            raise RuntimeError(f"找不到指定的 Chromium 可执行文件：{executable_path}")
+        return str(executable_path)
+
+    executable_path = Path(playwright.chromium.executable_path)
+    if executable_path.is_file():
+        return str(executable_path)
+    for candidate in sorted(browser_cache_path().glob("chromium-*/chrome-linux*/chrome"), reverse=True):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    raise RuntimeError(f"已有缓存中找不到 Chromium 可执行文件：{executable_path}")
 
 
 def create_browser_profile(temp_root: Path) -> Path:
     socket_suffix = "/org.chromium.Chromium.xxxxxx/SingletonSocket"
     profile_root = temp_root
     max_name_length = 106 - len(os.fsencode(profile_root)) - 1 - len(socket_suffix)
-    if max_name_length < 1 and Path("/tmp").is_dir():
-        profile_root = Path("/tmp")
-        max_name_length = 106 - len(os.fsencode(profile_root)) - 1 - len(socket_suffix)
     if max_name_length < 1:
         raise RuntimeError(f"临时目录路径过长，无法安全启动 Chromium：{profile_root}")
 
@@ -124,6 +170,7 @@ async def launch_browser_context(
 ) -> Any:
     browser_env = os.environ.copy()
     browser_env["TMPDIR"] = str(profile_dir.parent)
+    browser_env["XDG_RUNTIME_DIR"] = str(profile_dir.parent)
     try:
         return await playwright.chromium.launch_persistent_context(
             user_data_dir=str(profile_dir),
@@ -135,11 +182,80 @@ async def launch_browser_context(
         )
     except Exception as exc:
         raise RuntimeError(
-            f"Could not launch Chromium from the existing cache at {browser_path}: {exc}"
+            f"无法从已有缓存 {browser_path} 启动 Chromium：{exc}"
         ) from exc
 
 
-def observe_browser_errors(page: Any, diagnostics: dict[str, list[dict[str, str]]]) -> None:
+async def record_browser_api_response(response: Any, evidence: dict[str, Any]) -> None:
+    try:
+        content = await response.body()
+        record_api_response(
+            evidence,
+            "浏览器",
+            response.url,
+            response.request.method,
+            response.status,
+            response.headers,
+            content,
+        )
+    except Exception as exc:  # noqa: BLE001 - 保留读取失败信息，避免覆盖业务异常
+        evidence.setdefault("apiResponses", []).append(
+            {
+                "source": "浏览器",
+                "url": response.url,
+                "method": response.request.method,
+                "status": response.status,
+                "bodyReadError": str(exc),
+            }
+        )
+
+
+async def finish_api_responses(response_tasks: list[asyncio.Task[None]]) -> None:
+    while response_tasks:
+        pending = response_tasks.copy()
+        response_tasks.clear()
+        await asyncio.gather(*pending)
+
+
+def record_first_exception(evidence: dict[str, Any], exc: Exception, phase: str) -> None:
+    evidence.setdefault(
+        "firstValidException",
+        {
+            "type": type(exc).__name__,
+            "message": str(exc),
+            "traceback": "".join(traceback.format_exception(exc)),
+            "phase": phase,
+            "recordedAt": datetime.now(UTC).isoformat(),
+        },
+    )
+
+
+async def capture_browser_failure(
+    artifact_dir: Path,
+    evidence: dict[str, Any],
+    exc: Exception,
+    phase: str,
+    pages: list[tuple[str, Any]],
+) -> None:
+    record_first_exception(evidence, exc, phase)
+    for name, page in pages:
+        try:
+            await page.screenshot(path=str(artifact_dir / name), full_page=True, timeout=10_000)
+            evidence.setdefault("failureScreenshots", []).append(
+                {"file": name, "url": page.url, "phase": phase}
+            )
+        except Exception as screenshot_error:  # noqa: BLE001 - 截图失败时保留首个业务异常
+            evidence.setdefault("screenshotErrors", []).append(
+                {"file": name, "message": str(screenshot_error)}
+            )
+
+
+def observe_browser_errors(
+    page: Any,
+    diagnostics: dict[str, list[dict[str, str]]],
+    evidence: dict[str, Any],
+    response_tasks: list[asyncio.Task[None]],
+) -> None:
     page.on(
         "console",
         lambda message: diagnostics["consoleErrors"].append({"message": message.text})
@@ -153,6 +269,14 @@ def observe_browser_errors(page: Any, diagnostics: dict[str, list[dict[str, str]
             {"status": str(response.status), "url": urlsplit(response.url)._replace(query="").geturl()}
         )
         if response.status >= 500
+        else None,
+    )
+    page.on(
+        "response",
+        lambda response: response_tasks.append(
+            asyncio.create_task(record_browser_api_response(response, evidence))
+        )
+        if urlsplit(response.url).path.startswith("/api/")
         else None,
     )
 
@@ -257,6 +381,7 @@ async def run_browser_flow(
             "dayPart": "am",
             "note": "Seeded approved overlap for manager review.",
         },
+        evidence=replay_evidence,
     )
     seed = api_request(
         f"{api_base}{workspace_path}/leave-requests/{seed['id']}/decision",
@@ -266,6 +391,7 @@ async def run_browser_flow(
             "decision": "approved",
             "decisionNote": "Approved seeded availability.",
         },
+        evidence=replay_evidence,
     )
     if seed["status"] != "approved":
         raise RuntimeError(f"Could not prepare the approved teammate overlap: {seed}")
@@ -275,6 +401,8 @@ async def run_browser_flow(
         manager_profile = create_browser_profile(temp_root)
         employee_context = None
         manager_context = None
+        failure_pages: list[tuple[str, Any]] = []
+        response_tasks: list[asyncio.Task[None]] = []
         try:
             employee_context = await launch_browser_context(
                 playwright, browser_path, employee_profile, accept_downloads=True
@@ -282,19 +410,12 @@ async def run_browser_flow(
             manager_context = await launch_browser_context(
                 playwright, browser_path, manager_profile, accept_downloads=True
             )
-        except Exception:
-            if manager_context is not None:
-                await manager_context.close()
-            if employee_context is not None:
-                await employee_context.close()
-            shutil.rmtree(manager_profile, ignore_errors=True)
-            shutil.rmtree(employee_profile, ignore_errors=True)
-            raise
-        employee_page = await employee_context.new_page()
-        manager_page = await manager_context.new_page()
-        observe_browser_errors(employee_page, diagnostics)
-        observe_browser_errors(manager_page, diagnostics)
-        try:
+            employee_page = await employee_context.new_page()
+            failure_pages.append(("failure-employee.png", employee_page))
+            manager_page = await manager_context.new_page()
+            failure_pages.append(("failure-manager.png", manager_page))
+            observe_browser_errors(employee_page, diagnostics, replay_evidence, response_tasks)
+            observe_browser_errors(manager_page, diagnostics, replay_evidence, response_tasks)
             for page in (employee_page, manager_page):
                 page.set_default_timeout(60_000)
                 page.set_default_navigation_timeout(60_000)
@@ -329,7 +450,7 @@ async def run_browser_flow(
                 await employee_page.get_by_role("button", name="提交申请").click()
 
             requests_url = f"{api_base}{workspace_path}/leave-requests?employeeId={DEMO_EMPLOYEE_ID}"
-            employee_requests = api_request(requests_url)
+            employee_requests = api_request(requests_url, evidence=replay_evidence)
             request = next(
                 row for row in employee_requests
                 if row["startDate"] == start_date.isoformat()
@@ -382,7 +503,7 @@ async def run_browser_flow(
             ):
                 await manager_page.get_by_role("button", name="批准").click()
 
-            employee_rows = api_request(requests_url)
+            employee_rows = api_request(requests_url, evidence=replay_evidence)
             approved = next(row for row in employee_rows if row["id"] == request["id"])
             assert approved["status"] == "approved", approved
             assert approved["dayPart"] == "am" and approved["durationDays"] == 0.5, approved
@@ -459,7 +580,7 @@ async def run_browser_flow(
                 await employee_page.get_by_role("button", name="提交申请").click()
 
             afternoon = next(
-                row for row in api_request(requests_url)
+                row for row in api_request(requests_url, evidence=replay_evidence)
                 if row["startDate"] == start_date.isoformat()
                 and row["dayPart"] == "pm"
                 and row["status"] == "pending"
@@ -483,7 +604,10 @@ async def run_browser_flow(
             ):
                 await afternoon_card.get_by_role("button", name="拒绝").click()
 
-            declined = next(row for row in api_request(requests_url) if row["id"] == afternoon["id"])
+            declined = next(
+                row for row in api_request(requests_url, evidence=replay_evidence)
+                if row["id"] == afternoon["id"]
+            )
             assert declined["status"] == "declined", declined
             assert declined["decisionNote"] == "Afternoon coverage is already committed.", declined
 
@@ -581,21 +705,33 @@ async def run_browser_flow(
                 "seededOverlapId": seed["id"],
                 "departmentId": request["departmentId"],
             }
+        except Exception as exc:
+            await capture_browser_failure(
+                artifact_dir, replay_evidence, exc, "员工与经理休假流程", failure_pages
+            )
+            raise
         finally:
             try:
-                await employee_context.close()
+                await finish_api_responses(response_tasks)
             finally:
                 try:
-                    await manager_context.close()
+                    if employee_context is not None:
+                        await employee_context.close()
                 finally:
-                    shutil.rmtree(manager_profile, ignore_errors=True)
-                    shutil.rmtree(employee_profile, ignore_errors=True)
+                    try:
+                        if manager_context is not None:
+                            await manager_context.close()
+                    finally:
+                        shutil.rmtree(manager_profile, ignore_errors=True)
+                        shutil.rmtree(employee_profile, ignore_errors=True)
 
 
 async def verify_persisted_history(
     frontend_url: str,
+    artifact_dir: Path,
     temp_root: Path,
     diagnostics: dict[str, list[dict[str, str]]],
+    replay_evidence: dict[str, Any],
 ) -> None:
     from playwright.async_api import async_playwright
 
@@ -605,7 +741,8 @@ async def verify_persisted_history(
         async with async_playwright() as playwright:
             context = await launch_browser_context(playwright, browser_path, profile_dir)
             page = await context.new_page()
-            observe_browser_errors(page, diagnostics)
+            response_tasks: list[asyncio.Task[None]] = []
+            observe_browser_errors(page, diagnostics, replay_evidence, response_tasks)
             page.set_default_timeout(60_000)
             page.set_default_navigation_timeout(60_000)
             try:
@@ -622,8 +759,20 @@ async def verify_persisted_history(
                     await row.get_by_text(status, exact=True).wait_for()
                     if await row.count() != 1:
                         raise RuntimeError(f"Persisted employee history did not contain one {status} row for {note}")
+            except Exception as exc:
+                await capture_browser_failure(
+                    artifact_dir,
+                    replay_evidence,
+                    exc,
+                    "重启后的历史记录",
+                    [("failure-persisted-history.png", page)],
+                )
+                raise
             finally:
-                await context.close()
+                try:
+                    await finish_api_responses(response_tasks)
+                finally:
+                    await context.close()
     finally:
         shutil.rmtree(profile_dir, ignore_errors=True)
 
@@ -648,7 +797,8 @@ async def verify_approved_after_cold_start(
         async with async_playwright() as playwright:
             context = await launch_browser_context(playwright, browser_path, profile_dir)
             page = await context.new_page()
-            observe_browser_errors(page, diagnostics)
+            response_tasks: list[asyncio.Task[None]] = []
+            observe_browser_errors(page, diagnostics, replay_evidence, response_tasks)
             page.set_default_timeout(60_000)
             page.set_default_navigation_timeout(60_000)
             try:
@@ -660,7 +810,10 @@ async def verify_approved_after_cold_start(
                 approved_row = page.locator(".leave-request-row").filter(has_text="Smoke half-day request.")
                 await approved_row.get_by_text("已批准", exact=True).wait_for()
                 await approved_row.get_by_text("Coverage confirmed for the demo.").wait_for()
-                persisted = next(row for row in api_request(requests_url) if row["id"] == request_ids["approvedId"])
+                persisted = next(
+                    row for row in api_request(requests_url, evidence=replay_evidence)
+                    if row["id"] == request_ids["approvedId"]
+                )
                 if persisted["status"] != "approved" or persisted["decisionNote"] != "Coverage confirmed for the demo.":
                     raise RuntimeError(f"Approved status did not survive the cold application restart: {persisted}")
                 await page.screenshot(
@@ -684,7 +837,10 @@ async def verify_approved_after_cold_start(
                     and response.status == 200
                 ):
                     await approved_row.get_by_role("button", name="取消休假").click()
-                cancelled = next(row for row in api_request(requests_url) if row["id"] == request_ids["approvedId"])
+                cancelled = next(
+                    row for row in api_request(requests_url, evidence=replay_evidence)
+                    if row["id"] == request_ids["approvedId"]
+                )
                 if cancelled["status"] != "cancelled":
                     raise RuntimeError(f"Employee cancellation did not persist: {cancelled}")
                 await page.get_by_text("已取消", exact=True).wait_for()
@@ -706,8 +862,20 @@ async def verify_approved_after_cold_start(
                         f"(许星河={remaining_xu_events}, 周牧野={remaining_zhou_events})"
                     )
                 return cancelled["status"]
+            except Exception as exc:
+                await capture_browser_failure(
+                    artifact_dir,
+                    replay_evidence,
+                    exc,
+                    "冷启动后查看和取消休假",
+                    [("failure-cold-start.png", page)],
+                )
+                raise
             finally:
-                await context.close()
+                try:
+                    await finish_api_responses(response_tasks)
+                finally:
+                    await context.close()
     finally:
         shutil.rmtree(profile_dir, ignore_errors=True)
 
@@ -746,8 +914,13 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
         "manager-approval.png",
         "employee-approved-after-reload.png",
         "employee-approved-after-cold-start.png",
+        "failure-employee.png",
+        "failure-manager.png",
+        "failure-cold-start.png",
+        "failure-persisted-history.png",
         "api.log",
         "vite.log",
+        "api-responses.json",
         "browser-results.json",
     ):
         (artifact_dir / name).unlink(missing_ok=True)
@@ -755,6 +928,10 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
     temp_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).expanduser().resolve()
     temp_root.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="team-time-off-", dir=temp_root))
+    browser_runtime_dir = run_dir / "browser-tmp"
+    browser_runtime_dir.mkdir(mode=0o700)
+    browser_descriptor = os.open(browser_runtime_dir, os.O_RDONLY | os.O_DIRECTORY)
+    browser_temp_root = Path(f"/proc/{os.getpid()}/fd/{browser_descriptor}")
     old_tempdir = tempfile.tempdir
     old_tmpdir = os.environ.get("TMPDIR")
     tempfile.tempdir = str(run_dir)
@@ -821,7 +998,7 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
         wait_for_server(web_url, web_process, web_log)
 
         calendar, request_ids = asyncio.run(
-            run_browser_flow(web_url, api_port, artifact_dir, temp_root, diagnostics, replay_evidence)
+            run_browser_flow(web_url, api_port, artifact_dir, browser_temp_root, diagnostics, replay_evidence)
         )
 
         stop(web_process)
@@ -861,12 +1038,15 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 api_port,
                 request_ids,
                 artifact_dir,
-                temp_root,
+                browser_temp_root,
                 diagnostics,
                 replay_evidence,
             )
         )
-        history = api_request(f"{api_base}{workspace_path}/leave-requests?employeeId={DEMO_EMPLOYEE_ID}")
+        history = api_request(
+            f"{api_base}{workspace_path}/leave-requests?employeeId={DEMO_EMPLOYEE_ID}",
+            evidence=replay_evidence,
+        )
         history_by_id = {row["id"]: row for row in history}
         required_history = {
             request_ids["approvedId"]: "cancelled",
@@ -883,30 +1063,35 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
             raise RuntimeError("The approval decision history did not persist after the API restart")
         if persisted_declined["decisionNote"] != "Afternoon coverage is already committed.":
             raise RuntimeError("The declined decision note did not persist after the API restart")
-        public_calendar = api_request(f"{api_base}{workspace_path}/leave-requests")
+        public_calendar = api_request(
+            f"{api_base}{workspace_path}/leave-requests", evidence=replay_evidence
+        )
         if [row["id"] for row in public_calendar] != [request_ids["seededOverlapId"]]:
             raise RuntimeError("Only the remaining approved teammate absence should appear on the public calendar")
-        asyncio.run(verify_persisted_history(web_url, temp_root, diagnostics))
+        asyncio.run(
+            verify_persisted_history(
+                web_url, artifact_dir, browser_temp_root, diagnostics, replay_evidence
+            )
+        )
         require_clean_browser(diagnostics)
 
         if f"UID:{request_ids['approvedId']}@orgflow-studio" not in calendar:
             raise RuntimeError("The downloaded ICS lost the approved half-day event after inspection")
         print(
-            "Verified employee submission and manager approval, then reopened the approved request "
-            "in a fresh Chromium session after restarting FastAPI and Vite."
+            "已验证员工提交和经理批准，并在重启 FastAPI、Vite 和 Chromium 后重新打开批准记录。"
         )
-        print(f"The employee reopened the request after cold start and later cancelled it: {cancelled_status}.")
-        print("Also verified decline, cancellation, API-restart persistence, and employee history.")
-        print("The filtered ICS contained only the approved team events; ICS and CSV contained no request notes.")
+        print(f"员工冷启动后重新打开申请，再取消休假，最终状态为 {cancelled_status}。")
+        print("已验证拒绝、取消、API 重启后的持久化和员工历史记录。")
+        print("筛选后的 ICS 仅包含已批准的团队事件，ICS 和 CSV 均通过了申请备注隐私检查。")
         print(
-            f"Request IDs: approved then cancelled={request_ids['approvedId']}, "
-            f"declined={request_ids['declinedId']}, seeded overlap={request_ids['seededOverlapId']}."
+            f"申请编号为 批准后取消={request_ids['approvedId']}，"
+            f"已拒绝={request_ids['declinedId']}，预置重叠休假={request_ids['seededOverlapId']}。"
         )
         matching_event = next(
             block for block in re.findall(r"BEGIN:VEVENT\r?\n(.*?)END:VEVENT", calendar, flags=re.DOTALL)
             if f"UID:{request_ids['approvedId']}@orgflow-studio" in block
         )
-        print("Inspected approved half-day ICS event:")
+        print("已检查批准的半天休假 ICS 事件。")
         print("\n".join(
             line for line in matching_event.splitlines()
             if line.startswith(("UID:", "DTSTART", "DTEND", "SUMMARY:", "X-ORGFlow-DAYPART:"))
@@ -914,7 +1099,8 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
         exit_code = 0
     except Exception as exc:  # noqa: BLE001 - report browser and startup failures as a smoke-test result
         error_message = str(exc)
-        print(f"Team time-off browser smoke failed: {exc}", file=sys.stderr)
+        record_first_exception(replay_evidence, exc, "休假浏览器 smoke")
+        print(f"团队休假浏览器 smoke 失败，{exc}", file=sys.stderr)
     finally:
         try:
             stop(web_process)
@@ -922,6 +1108,13 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
             for source, name in ((api_log, "api.log"), (web_log, "vite.log")):
                 if source is not None and source.is_file():
                     shutil.copy2(source, artifact_dir / name)
+            api_responses = replay_evidence.pop("apiResponses", [])
+            (artifact_dir / "api-responses.json").write_text(
+                json.dumps(
+                    {"runId": run_id, "responses": api_responses}, ensure_ascii=False, indent=2
+                ) + "\n",
+                encoding="utf-8",
+            )
             result = {
                 "runId": run_id,
                 "startedAt": run_started_at.isoformat(),
@@ -930,6 +1123,9 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                 "exitCode": exit_code,
                 "result": "passed" if exit_code == 0 else "failed",
                 "error": error_message,
+                "firstValidException": replay_evidence.get("firstValidException"),
+                "failureScreenshots": replay_evidence.get("failureScreenshots", []),
+                "apiResponses": {"file": "api-responses.json", "count": len(api_responses)},
                 "browser": diagnostics,
                 "replay": replay_evidence,
                 "requestIds": {
@@ -944,6 +1140,10 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
                         "manager-approval.png",
                         "employee-approved-after-reload.png",
                         "employee-approved-after-cold-start.png",
+                        "failure-employee.png",
+                        "failure-manager.png",
+                        "failure-cold-start.png",
+                        "failure-persisted-history.png",
                     )
                     if (artifact_dir / name).is_file()
                 ],
@@ -951,13 +1151,14 @@ def main(command: str = "python examples/team_time_off/smoke.py") -> int:
             (artifact_dir / "browser-results.json").write_text(
                 json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
             )
-            print(f"Browser smoke evidence: {artifact_dir}")
+            print(f"浏览器 smoke 证据保存在 {artifact_dir}")
         finally:
             tempfile.tempdir = old_tempdir
             if old_tmpdir is None:
                 os.environ.pop("TMPDIR", None)
             else:
                 os.environ["TMPDIR"] = old_tmpdir
+            os.close(browser_descriptor)
             shutil.rmtree(run_dir, ignore_errors=True)
     return exit_code
 
