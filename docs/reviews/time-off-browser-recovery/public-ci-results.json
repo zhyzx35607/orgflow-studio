@@ -1,0 +1,40 @@
+{
+  "runId": "51198180645",
+  "runNumber": 251,
+  "workflow": "OrgFlow Studio CI",
+  "conclusion": "success",
+  "status": "completed",
+  "headSha": "72c70a10009a069c5f95d70e34176981ec7eccc1",
+  "event": "pull_request",
+  "pullRequest": 93,
+  "startedAt": "2026-12-22T23:30:21Z",
+  "evidence": {
+    "runPage": "https://github.com/zhyzx35607/orgflow-studio/actions/runs/51198180645",
+    "workflowPage": "https://github.com/zhyzx35607/orgflow-studio/actions/runs/51198180645/workflow",
+    "shaAssociation": "The public workflow page links both the workflow file and commit using the full head SHA."
+  },
+  "jobs": [
+    {
+      "name": "Frontend Typecheck, Vitest & Build",
+      "jobId": "158134222377",
+      "conclusion": "success"
+    },
+    {
+      "name": "Backend FastAPI Pytest",
+      "jobId": "158134222515",
+      "conclusion": "success"
+    },
+    {
+      "name": "Time Off Browser Smoke",
+      "jobId": "158134221728",
+      "conclusion": "success"
+    },
+    {
+      "name": "Deploy GitHub Pages demo",
+      "jobId": "158135910023",
+      "conclusion": "skipped",
+      "reason": "The workflow deploys Pages only for pushes to main; this run was a pull request."
+    }
+  ],
+  "verificationMethod": "Fetched the public run and workflow HTML pages (HTTP 200); checked the run Success/completed state, job status icons, and the workflow-page links containing the full SHA."
+}
