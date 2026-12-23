@@ -42,6 +42,8 @@ interface LeaveCalendarViewProps {
   currentActor: WorkspaceMember;
   requests: LeaveRequest[];
   managers?: string[];
+  canViewAllPending?: boolean;
+  initialTab?: ViewTab;
   onSubmit: (request: LeaveRequestInput) => Promise<void>;
   onDecide: (decision: LeaveDecisionInput) => Promise<void>;
   onCancel?: (cancellation: LeaveCancellationInput) => Promise<void>;
@@ -54,6 +56,15 @@ interface LeaveCalendarViewProps {
 const isoToday = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+const isValidIsoDate = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 };
 
 const monthStart = (date: Date) => new Date(date.getFullYear(), date.getMonth(), 1, 12);
@@ -122,6 +133,8 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
   currentActor,
   requests,
   managers = [],
+  canViewAllPending = false,
+  initialTab,
   onSubmit,
   onDecide,
   onCancel,
@@ -130,7 +143,9 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
   onExportCalendar,
   onExport,
 }) => {
-  const [tab, setTab] = useState<ViewTab>('request');
+  const [tab, setTab] = useState<ViewTab>(() =>
+    initialTab === 'inbox' && managers.includes(currentActor.id) ? 'inbox' : 'request',
+  );
   const [startDate, setStartDate] = useState(isoToday());
   const [endDate, setEndDate] = useState(isoToday());
   const [dayPart, setDayPart] = useState<LeaveDayPart>('full');
@@ -147,6 +162,10 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
   const [calendarDepartmentId, setCalendarDepartmentId] = useState('all');
   const [calendarStartDate, setCalendarStartDate] = useState('');
   const [calendarEndDate, setCalendarEndDate] = useState('');
+  const [inboxEmployeeId, setInboxEmployeeId] = useState('all');
+  const [inboxDepartmentId, setInboxDepartmentId] = useState('all');
+  const [inboxStartDate, setInboxStartDate] = useState('');
+  const [inboxEndDate, setInboxEndDate] = useState('');
   const [selectedCalendarRequest, setSelectedCalendarRequest] = useState<LeaveRequest | null>(null);
 
   const isManager = managers.includes(currentActor.id);
@@ -166,8 +185,8 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
   );
   const calendarPendingRequests = useMemo(
     () => workspaceRequests.filter((request) => request.status === 'pending' &&
-      (!request.assignedManagerId || request.assignedManagerId === currentActor.id || !isManager)),
-    [workspaceRequests, currentActor.id, isManager],
+      (canViewAllPending || !request.assignedManagerId || request.assignedManagerId === currentActor.id || !isManager)),
+    [canViewAllPending, workspaceRequests, currentActor.id, isManager],
   );
   const approvedRequests = useMemo(
     () => workspaceRequests.filter((request) => request.status === 'approved'),
@@ -182,10 +201,10 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
       .filter((request) => {
         if (request.status !== 'pending') return false;
         const assignedManagerId = request.assignedManagerId || memberById.get(request.employeeId)?.managerId;
-        return !assignedManagerId || assignedManagerId === currentActor.id;
+        return canViewAllPending || !assignedManagerId || assignedManagerId === currentActor.id;
       })
       .sort((a, b) => a.startDate.localeCompare(b.startDate)),
-    [workspaceRequests, memberById, currentActor.id],
+    [canViewAllPending, workspaceRequests, memberById, currentActor.id],
   );
   const departmentById = useMemo(
     () => new Map(departments.map((department) => [department.id, department.name])),
@@ -195,6 +214,65 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     () => departments.filter((department) => department.workspaceId === workspaceId),
     [departments, workspaceId],
   );
+  const workspaceDepartmentIds = useMemo(
+    () => new Set(workspaceDepartments.map((department) => department.id)),
+    [workspaceDepartments],
+  );
+  const effectiveDepartmentByRequestId = useMemo(
+    () => new Map(workspaceRequests.map((request) => [
+      request.id,
+      workspaceDepartmentIds.has(request.departmentId)
+        ? request.departmentId
+        : memberById.get(request.employeeId)?.departmentId,
+    ])),
+    [memberById, workspaceDepartmentIds, workspaceRequests],
+  );
+
+  const inboxStartDateError = inboxStartDate && !isValidIsoDate(inboxStartDate)
+    ? '开始日期格式无效，请使用 YYYY-MM-DD。'
+    : '';
+  const inboxEndDateError = inboxEndDate && !isValidIsoDate(inboxEndDate)
+    ? '结束日期格式无效，请使用 YYYY-MM-DD。'
+    : '';
+  const inboxDateRangeError = !inboxStartDateError && !inboxEndDateError && inboxStartDate && inboxEndDate &&
+    inboxEndDate < inboxStartDate
+    ? '结束日期不能早于开始日期。'
+    : '';
+  const inboxFilterErrors = [inboxStartDateError, inboxEndDateError, inboxDateRangeError].filter(Boolean);
+  const filteredPendingRequests = useMemo(() => {
+    if (inboxFilterErrors.length > 0) return [];
+    return pendingRequests.filter((request) => {
+      const effectiveDepartmentId = effectiveDepartmentByRequestId.get(request.id);
+      return (inboxEmployeeId === 'all' || request.employeeId === inboxEmployeeId) &&
+        (inboxDepartmentId === 'all' || effectiveDepartmentId === inboxDepartmentId) &&
+        (!inboxStartDate || request.endDate >= inboxStartDate) &&
+        (!inboxEndDate || request.startDate <= inboxEndDate);
+    });
+  }, [
+    effectiveDepartmentByRequestId,
+    inboxDepartmentId,
+    inboxEmployeeId,
+    inboxEndDate,
+    inboxFilterErrors.length,
+    inboxStartDate,
+    pendingRequests,
+  ]);
+  const inboxEmployeeOptions = useMemo(
+    () => pendingRequests
+      .map((request) => memberById.get(request.employeeId))
+      .filter((member): member is WorkspaceMember => Boolean(member))
+      .filter((member, index, members) => members.findIndex((candidate) => candidate.id === member.id) === index)
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
+    [memberById, pendingRequests],
+  );
+  const inboxHasFilters = inboxEmployeeId !== 'all' || inboxDepartmentId !== 'all' || Boolean(inboxStartDate) || Boolean(inboxEndDate);
+  const inboxEmptyMessage = inboxFilterErrors.length > 0
+    ? '请先修正日期筛选条件。'
+    : pendingRequests.length === 0
+      ? '目前没有你有权审批的待处理申请。'
+      : inboxHasFilters
+        ? '没有符合当前筛选条件的待审批申请。'
+        : '目前没有待审批申请。';
 
   const calendarDays = useMemo(() => {
     const firstDay = monthStart(visibleMonth);
@@ -283,10 +361,10 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     overlapEndDate: request.overlapEndDate || (request.endDate < availabilityEndDate ? request.endDate : availabilityEndDate),
   })), [availabilityRequests, availabilityStartDate, availabilityEndDate, memberById]);
 
-  const inboxRows = useMemo(() => pendingRequests.map((request) => {
+  const inboxRows = useMemo(() => filteredPendingRequests.map((request) => {
     const overlappingApproved = request.overlappingApproved ?? approvedRequests
       .filter((approved) => {
-        const sameTeam = approved.departmentId === request.departmentId;
+        const sameTeam = effectiveDepartmentByRequestId.get(approved.id) === effectiveDepartmentByRequestId.get(request.id);
         const dateOverlaps = approved.startDate <= request.endDate && approved.endDate >= request.startDate;
         const bothHalfDay = request.dayPart && request.dayPart !== 'full' &&
           approved.dayPart && approved.dayPart !== 'full';
@@ -298,7 +376,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
         overlapEndDate: approved.endDate < request.endDate ? approved.endDate : request.endDate,
       }));
     return { request, overlappingApproved };
-  }), [pendingRequests, approvedRequests]);
+  }), [approvedRequests, effectiveDepartmentByRequestId, filteredPendingRequests]);
 
   const changeTab = (nextTab: ViewTab) => {
     setTab(nextTab);
@@ -375,7 +453,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
   const nav = [
     { id: 'request' as const, label: '新建申请', ariaLabel: 'New request', count: undefined },
     { id: 'mine' as const, label: '我的申请', ariaLabel: 'My requests', count: myRequests.length },
-    ...(isManager ? [{ id: 'inbox' as const, label: '经理收件箱', ariaLabel: 'Manager inbox', count: pendingRequests.length }] : []),
+    ...(isManager ? [{ id: 'inbox' as const, label: '经理收件箱', ariaLabel: 'Manager inbox', count: filteredPendingRequests.length }] : []),
     { id: 'calendar' as const, label: '团队日历', ariaLabel: 'Team calendar', count: undefined },
     { id: 'availability' as const, label: '日期可用情况', ariaLabel: 'Date range availability', count: undefined },
   ];
@@ -651,10 +729,77 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
               <h3 id="leave-inbox-heading">经理收件箱</h3>
               <span className="muted">审批团队成员的休假申请。决定说明会展示给员工。</span>
             </div>
-            <span className="leave-inbox-count">{pendingRequests.length} 条待处理</span>
+            <span className="leave-inbox-count">{filteredPendingRequests.length} 条待处理</span>
           </div>
-          {pendingRequests.length === 0 ? (
-            <div className="leave-empty"><Check size={22} /><p>收件箱已清空，没有待处理申请。</p></div>
+          <div className="leave-inbox-filters">
+            <label className="leave-inbox-filter">
+              <span>员工</span>
+              <select
+                aria-label="Filter inbox employee"
+                value={inboxEmployeeId}
+                onChange={(event) => setInboxEmployeeId(event.target.value)}
+              >
+                <option value="all">所有员工</option>
+                {inboxEmployeeOptions.map((member) => (
+                  <option value={member.id} key={member.id} aria-label={member.name}>
+                    {member.name} · {member.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="leave-inbox-filter">
+              <span>团队</span>
+              <select
+                aria-label="Filter inbox team"
+                value={inboxDepartmentId}
+                onChange={(event) => setInboxDepartmentId(event.target.value)}
+              >
+                <option value="all">所有团队</option>
+                {workspaceDepartments.map((department) => (
+                  <option value={department.id} key={department.id}>{department.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="leave-inbox-filter">
+              <span>从</span>
+              <input
+                aria-label="收件箱开始日期"
+                type="date"
+                value={inboxStartDate}
+                onChange={(event) => setInboxStartDate(event.target.value)}
+              />
+            </label>
+            <label className="leave-inbox-filter">
+              <span>至</span>
+              <input
+                aria-label="收件箱结束日期"
+                type="date"
+                value={inboxEndDate}
+                onChange={(event) => setInboxEndDate(event.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="leave-inbox-clear-filter"
+              aria-label="清除收件箱筛选"
+              disabled={inboxEmployeeId === 'all' && inboxDepartmentId === 'all' && !inboxStartDate && !inboxEndDate}
+              onClick={() => {
+                setInboxEmployeeId('all');
+                setInboxDepartmentId('all');
+                setInboxStartDate('');
+                setInboxEndDate('');
+              }}
+            >
+              清除筛选
+            </button>
+          </div>
+          {inboxFilterErrors.length > 0 && (
+            <div className="leave-inbox-filter-error" role="alert">
+              {inboxFilterErrors.map((filterError) => <p key={filterError}>{filterError}</p>)}
+            </div>
+          )}
+          {filteredPendingRequests.length === 0 ? (
+            <div className="leave-empty"><Check size={22} /><p>{inboxEmptyMessage}</p></div>
           ) : (
             <div className="leave-inbox-list">
               {inboxRows.map(({ request, overlappingApproved }) => {
@@ -666,9 +811,9 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                     <div className="leave-inbox-card-header">
                       <div>
                         <h4>{request.employeeName || employee?.name || '团队成员'}</h4>
-                        <span className="muted">{employee ? `${employee.title} · ${departmentById.get(employee.departmentId) ?? ''}` : ''}</span>
+                        <span className="muted">{employee ? `${employee.title} · ${departmentById.get(effectiveDepartmentByRequestId.get(request.id) ?? '') ?? ''}` : ''}</span>
                       </div>
-                      <span className="leave-status leave-status-pending">待审批</span>
+                      <span className={`leave-status leave-status-${request.status}`}>{statusText[request.status]}</span>
                     </div>
                     <div className="leave-inbox-dates">
                       <CalendarDays size={15} />

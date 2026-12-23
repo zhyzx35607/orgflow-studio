@@ -33,6 +33,14 @@ import {
 
 export type GatewayMode = 'local' | 'fastapi';
 
+export interface PendingLeaveRequestFilters {
+  employeeId?: string;
+  departmentId?: string;
+  teamId?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
 const HISTORY_KEY = 'orgflow_studio_schema_history_v2';
 const STORAGE_KEY = 'orgflow_studio_state_v1';
 const MEETING_STORAGE_KEY = 'orgflow_studio_meeting_actions_v1';
@@ -1910,7 +1918,9 @@ export class OrgFlowGateway {
         if (!res.ok) throw new Error('Failed to load leave requests');
         return await res.json() as LeaveRequest[];
       }));
-      return [...new Map(results.flat().map((request) => [request.id, request])).values()]
+      const requestsById = new Map<string, LeaveRequest>();
+      for (const request of results.flat()) requestsById.set(request.id, request);
+      return [...requestsById.values()]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     }
     const requests = JSON.parse(localStorage.getItem(LEAVE_STORAGE_KEY) ?? '[]') as LeaveRequest[];
@@ -1925,6 +1935,98 @@ export class OrgFlowGateway {
         ),
       )
     ))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public async getPendingLeaveRequests(
+    workspaceId: string,
+    managerId: string,
+    filters: PendingLeaveRequestFilters = {},
+  ): Promise<LeaveRequest[]> {
+    if (this.mode === 'fastapi') {
+      const query = new URLSearchParams({ managerId });
+      Object.entries(filters).forEach(([key, value]) => {
+        if (value) query.set(key, value);
+      });
+      const res = await fetch(
+        `${this.apiBaseUrl}/workspaces/${workspaceId}/leave-requests/pending?${query.toString()}`,
+      );
+      if (!res.ok) throw new Error('Failed to load pending leave requests');
+      return (await res.json()) as LeaveRequest[];
+    }
+
+    const requests = JSON.parse(localStorage.getItem(LEAVE_STORAGE_KEY) ?? '[]') as LeaveRequest[];
+    const bundle = loadLocalBundle();
+    const members = bundle.members.filter((member) => member.workspaceId === workspaceId);
+    const memberById = new Map(members.map((member) => [member.id, member]));
+    if (filters.startDate) validateLeaveDates(filters.startDate, filters.startDate);
+    if (filters.endDate) validateLeaveDates(filters.endDate, filters.endDate);
+    if (filters.startDate && filters.endDate) validateLeaveDates(filters.startDate, filters.endDate);
+    if (filters.departmentId && filters.teamId && filters.departmentId !== filters.teamId) {
+      throw new Error('departmentId and teamId must match');
+    }
+    const filterDepartmentId = filters.departmentId || filters.teamId;
+    if (filterDepartmentId && !bundle.departments.some((department) =>
+      department.workspaceId === workspaceId && department.id === filterDepartmentId,
+    )) {
+      throw new Error(`Department '${filterDepartmentId}' not found in workspace '${workspaceId}'`);
+    }
+    if (filters.employeeId && !memberById.has(filters.employeeId)) {
+      throw new Error(`Employee '${filters.employeeId}' does not belong to workspace '${workspaceId}'`);
+    }
+    const manager = memberById.get(managerId);
+    if (!manager) {
+      throw new Error(`Manager '${managerId}' does not belong to workspace '${workspaceId}'`);
+    }
+    const permissions = new Set(
+      bundle.roles
+        .filter((role) => role.workspaceId === workspaceId && manager?.roleIds.includes(role.id))
+        .flatMap((role) => role.permissions),
+    );
+    if (!permissions.has('ticket:approve') && !permissions.has('org:admin')) {
+      throw new Error(`Manager '${managerId}' lacks required permission 'ticket:approve'`);
+    }
+    const isOrgAdmin = permissions.has('org:admin');
+    const reportIds = new Set(
+      members.filter((member) => member.managerId === managerId).map((member) => member.id),
+    );
+    const approved = requests.filter(
+      (request) => request.workspaceId === workspaceId && request.status === 'approved',
+    );
+
+    return requests
+      .filter((request) => {
+        if (request.workspaceId !== workspaceId || request.status !== 'pending') return false;
+        if (isOrgAdmin) return true;
+        return reportIds.has(request.employeeId);
+      })
+      .filter((request) =>
+        (!filters.employeeId || request.employeeId === filters.employeeId) &&
+        (!filterDepartmentId || request.departmentId === filterDepartmentId) &&
+        (!filters.startDate || request.endDate >= filters.startDate) &&
+        (!filters.endDate || request.startDate <= filters.endDate),
+      )
+      .map((request) => {
+        const employee = memberById.get(request.employeeId);
+        const assignedManagerId = request.assignedManagerId ?? employee?.managerId;
+        const overlappingApproved = approved
+          .filter((other) =>
+            other.departmentId === request.departmentId &&
+            other.startDate <= request.endDate &&
+            other.endDate >= request.startDate,
+          )
+          .map((other) => ({
+            ...other,
+            overlapStartDate: request.startDate > other.startDate ? request.startDate : other.startDate,
+            overlapEndDate: request.endDate < other.endDate ? request.endDate : other.endDate,
+          }));
+        return {
+          ...request,
+          assignedManagerId,
+          assignedManagerName: assignedManagerId ? memberById.get(assignedManagerId)?.name : undefined,
+          overlappingApproved,
+        };
+      })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 

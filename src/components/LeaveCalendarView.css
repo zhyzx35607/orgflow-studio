@@ -413,6 +413,77 @@
   white-space: nowrap;
 }
 
+.leave-inbox-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 11px;
+  margin: -2px 0 4px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid #edf1f5;
+}
+
+.leave-inbox-filter {
+  display: flex;
+  min-width: 145px;
+  flex-direction: column;
+  gap: 6px;
+  color: #52647a;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.leave-inbox-filter select,
+.leave-inbox-filter input {
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid #d6e0eb;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--leave-ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+.leave-inbox-filter input {
+  min-width: 145px;
+}
+
+.leave-inbox-filter select:focus,
+.leave-inbox-filter input:focus,
+.leave-inbox-clear-filter:focus-visible {
+  border-color: #76a4ed;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(36, 95, 206, .11);
+}
+
+.leave-inbox-clear-filter {
+  min-height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--leave-blue);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.leave-inbox-clear-filter:disabled {
+  color: #aab5c3;
+  cursor: default;
+}
+
+.leave-inbox-filter-error {
+  margin: 0 0 4px;
+  color: #b4463d;
+  font-size: 12px;
+}
+
+.leave-inbox-filter-error p {
+  margin: 0 0 4px;
+}
+
 .leave-inbox-card {
   padding: 17px 0;
   border-bottom: 1px solid #edf1f5;
@@ -952,6 +1023,14 @@
 
   .leave-calendar-date-filter input {
     min-width: 116px;
+  }
+
+  .leave-inbox-filter {
+    min-width: 132px;
+  }
+
+  .leave-inbox-filter input {
+    min-width: 132px;
   }
 }
 
