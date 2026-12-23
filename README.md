@@ -672,7 +672,7 @@ python -m pip install -r backend/requirements.txt
 python -m pip install -r examples/team_time_off/requirements.txt -r examples/meeting_finder/requirements.txt
 python -m pip install ruff
 ruff check backend --ignore B008,B023,TRY004,F841
-ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_timezone_invitation_export.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py scripts/smoke_task_calendar.py scripts/smoke_workflow_copy.py scripts/smoke_orgflow_calendar_ics_export.py
+ruff check orgflow_studio/time_entries orgflow_studio/task_timeline orgflow_studio/project_timeline orgflow_studio/project_calendar orgflow_studio/task_dependencies orgflow_studio/task_comments_attachments orgflow_studio/assignee_workload orgflow_studio/weekly_workload orgflow_studio/project_checklist_templates orgflow_studio/task_templates orgflow_studio/team_time_off orgflow_studio/team_directory orgflow_studio/meeting_finder orgflow_studio/personal_agenda examples/team_time_off examples/meeting_finder scripts/smoke-meeting-finder.py scripts/smoke_timezone_invitation_export.py scripts/smoke_project_checklist_templates.py scripts/smoke_org_chart_export.py scripts/smoke_timeoff_ci_recovery.py scripts/smoke_team_absence_calendar.py scripts/smoke_team_capacity.py scripts/smoke_task_calendar.py scripts/smoke_workflow_copy.py scripts/smoke_orgflow_calendar_ics_export.py scripts/smoke_orgflow_project_capacity.py scripts/smoke_orgflow_milestone_calendar.py scripts/smoke_orgflow_pending_leave.py
 pytest backend/tests -v
 python -m pytest -q tests/test_meeting_actions.py
 python -m backend.benchmarks.workflow_sim
@@ -696,25 +696,47 @@ python -m orgflow_studio.personal_agenda.smoke
 
 ### 当前主线 CI 核验
 
-主线基线提交 `82e2f6da041e1a5b5b14db593c99a4837540fa7e` 的前端检查、后端 Ruff 与测试、浏览器冒烟和 Pages 部署均已通过。[GitHub Actions 运行 #221](https://github.com/zhyzx35607/orgflow-studio/actions/runs/50796460872)
+当前基线 HEAD 为 `63b1e0b47498fbfae1951ce9e4fa977ae2f970cb`。对应的官方 GitHub Actions run #258（`51244542755`）中，Frontend 和 Backend job 成功，`Time Off Browser Smoke` job（`158288808507`）在 `Exercise employee and manager time-off flows` 步骤失败。[run #258](https://github.com/zhyzx35607/orgflow-studio/actions/runs/51244542755)
 
-历史 PR 的运行 #222 在第二条 Ruff 检查失败，#223 通过两条 Ruff 检查和后端作业，随后在 `Time Off Browser Smoke` 作业失败。历史运行的原始日志需要权限，具体报错未核实。[PR #75 的检查记录](https://github.com/zhyzx35607/orgflow-studio/pull/75/checks)
+本次只能确认公开页面中的 job 状态。详细 job 日志仍不可访问，未认证 GitHub REST 请求被 HTTP 403 rate-limit 阻断，因此无法核实官方日志中的首个异常。
+
+仓库没有根目录 `requirements.txt`。`backend/requirements.txt` 含有 `-e .`，依赖安装必须从仓库根目录执行。下面的步骤把 Python 虚拟环境、浏览器缓存和运行产物都放在仓库外的 `TMPDIR` 中。
+
+```bash
+cd /path/to/orgflow-studio
+export TMPDIR=/tmp/orgflow-studio-timeoff
+mkdir -p "$TMPDIR"
+python3 -m venv "$TMPDIR/venv"
+source "$TMPDIR/venv/bin/activate"
+python -m pip install -r backend/requirements.txt \
+  -r examples/team_time_off/requirements.txt \
+  -r examples/meeting_finder/requirements.txt
+npm ci
+python -m playwright install --with-deps chromium
+python scripts/smoke_orgflow_current_ci_recovery.py
+```
+
+已有 Chromium 缓存时，设置 `PLAYWRIGHT_BROWSERS_PATH` 指向缓存并跳过浏览器安装步骤。也可以用 `--browser-executable` 直接指定 Chromium 可执行文件。`TMPDIR` 必须位于仓库外。
+
+`scripts/smoke_orgflow_current_ci_recovery.py` 现在是完整的请假浏览器回放入口。`--output-dir` 可指定 `TMPDIR` 下、仓库外的空目录来保留本次证据，省略时脚本会在 `TMPDIR` 下自动创建目录。脚本默认复用已有 Chromium，也接受 `PLAYWRIGHT_BROWSERS_PATH` 或 `--browser-executable` 指定的浏览器。
+
+回放覆盖以下流程
+
+- 员工提交半天请假申请
+- 经理审批并填写决定说明
+- 员工刷新确认批准状态和决定说明
+- FastAPI 与 Vite 冷重启
+- 新 Chromium 会话重新打开申请
+- 冷启动后取消申请
+- 团队日历以及 ICS/CSV 导出的持久化和隐私检查
+
+回放会在输出目录保留 `review.json`、`browser-results.json`、`smoke.log`、`api.log`、`vite.log`、`api-responses.json` 和截图文件。脚本也会记录每个阶段的断言、请求 ID、浏览器控制台错误、页面异常与 HTTP 5xx 状态。
 
 用 Ruff 0.12.12 对基线运行仓库级 `ruff check .`，会在 `backend/app/main.py` 报告会议行动项接口中未使用的 `actor` 赋值（`F841`）。上方工作流中的后端 Ruff 命令显式忽略 `F841`。本轮将该处改为直接调用工作空间成员校验。使用以下命令复验仓库级 Ruff。
 
 ```bash
 ruff check .
 ```
-
-在已激活的 Python 虚拟环境中安装依赖，再从仓库根目录运行浏览器复验。
-
-```bash
-python -m pip install -r backend/requirements.txt -r examples/team_time_off/requirements.txt
-npm ci
-python3 scripts/smoke_orgflow_current_ci_recovery.py
-```
-
-脚本复用已安装的 Chromium。浏览器缓存在自定义位置时可设置 `PLAYWRIGHT_BROWSERS_PATH`，也可通过 `--browser-executable` 指定可执行文件。脚本启动独立的 FastAPI 与 Vite，检查项目任务列表的实际用时、任务日历和内置周报，并比对运行前后的 API 结果及 SQLite 数据。检查结果、服务日志、隔离数据库和脱敏截图保存在终端打印的目录中。该目录位于 `TMPDIR` 下，默认使用 `/tmp`。
 
 ## 项目结构
 
