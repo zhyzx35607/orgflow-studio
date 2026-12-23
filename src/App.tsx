@@ -653,7 +653,7 @@ export const App: React.FC = () => {
         )}
         {activeTab === 'project-timeline' && currentActor && (
           <ProjectTimelineView
-            key={`${currentWorkspaceId}:${currentActor.id}`}
+            key={`${currentWorkspaceId}:${currentActor.id}:${gatewayMode}`}
             workspaceId={currentWorkspaceId}
             members={snapshot.members}
             currentActor={currentActor}
