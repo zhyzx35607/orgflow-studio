@@ -4,7 +4,8 @@
 
 - GitHub Actions run：`49768532855`，job：`153321054571`（`Time Off Browser Smoke`）。
 - 官方可确认的失败步骤：`Exercise employee and manager time-off flows`；workflow 执行命令为 `python scripts/smoke_timeoff_ci_recovery.py`；步骤于 `2026-12-16 09:52:52 UTC` 以退出码 1 结束。
-- 官方 job 日志在当前环境不可读取：`gh auth status` 显示未登录，既有日志下载请求返回 HTTP 403；失败提交对象也不在本地 Git 对象库中。因此这里不把本地复现的错误、页面或断言冒称为官方日志中的具体首个失败点。
+- 失败运行的精确 `head_sha` 为 `2860adb3d727bed4e8cb500fcdc86ad754392fd6`（本地 Git 对象可读取；提交为“在请假审批前预览日历冲突”）。
+- 官方 job 原始日志在本轮仍不可读取：`gh` 未登录，GitHub 日志/API 请求受未认证 API 限流（HTTP 403，剩余请求数为 0）。因此日志中的首个有效异常**无法核实**；本记录不把本地观察到的异常冒称为官方日志内容，也不推断官方异常文本。
 - 下方页面、角色、操作及断言映射，是对上述 workflow 命令在本次恢复提交中的脚本实现进行核验所得；它说明失败步骤覆盖的浏览器流程，但不能代替不可访问的官方逐行日志。
 
 ## 失败步骤对应的应用流程
@@ -19,12 +20,12 @@ CI 命令 `python scripts/smoke_timeoff_ci_recovery.py` 委托给 `examples/team
 
 ## 本地浏览器证据
 
-- 本次修复后按 CI 同一入口运行：`PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright python scripts/smoke_timeoff_ci_recovery.py`，结果为退出码 0；回放 ID 为 `time-off-20261222T150820Z-14612306`，申请 ID 为 `leave_fb7829d5ca`。证据位于 `$TMPDIR/time-off-browser-recovery/browser-results.json`。
-- 本次回放确认员工申请从 `pending` 到经理批准后的 `approved`，员工刷新及 API/Vite 冷启动重开后仍看到批准状态和经理说明；另验证拒绝、取消及 API 重启持久化。`consoleErrors`、`pageErrors`、`http5xx` 均为空，四张关键流程截图均已生成；运行结束后未发现残留 Vite 或 Uvicorn 进程。
-- 本地运行由 CI 同一入口命令生成，详情见同目录 `browser-results.json`。记录包含唯一 `runId`、逐阶段 `recordId`、UTC 时间、申请 ID、页面、演示角色、操作、断言、结果和截图文件名。
-- 本次实际运行标识为 `time-off-20261217T062140Z-3f483d79`，申请标识为 `leave_a2458bd8a4`；逐阶段记录标识位于 JSON `replay.steps[].recordId`。
-- `employee-submission.png` 记录员工提交后待审批页面；`manager-approval.png` 记录经理收件箱中的待审批记录和审批说明；`employee-approved-after-reload.png` 记录员工刷新后看到的批准状态与说明；`employee-approved-after-cold-start.png` 记录服务冷启动后员工重新打开看到的批准状态。
-- 本地记录也包含浏览器控制台错误、页面异常及 HTTP 5xx 检查；不得将这些本地结果误写成官方 job 的浏览器日志。
+- 修复后按 CI 同一入口复测：`python scripts/smoke_timeoff_ci_recovery.py`；本地回放 ID 为 `time-off-20261222T235332Z-3f9234c6`，运行时间为 `2026-12-22T23:53:32.053349+00:00` 至 `2026-12-22T23:56:50.444076+00:00`，退出码为 0，精确源 `head_sha` 为 `72c70a10009a069c5f95d70e34176981ec7eccc1`。此 ID 是本地脚本回放 ID，不是 GitHub Actions run ID；完整机器结果见同目录 `browser-results.json`。
+- 该次回放首个有效异常为**无**（`firstValidException: null`、`error: null`）；提交、经理审批、员工刷新、FastAPI/Vite 冷启动重开、冷启动后取消均通过，`consoleErrors`、`pageErrors`、`http5xx` 均为空。申请 ID 为 `leave_641e2bef5d`；经理 `mem_zhou` 批准后状态为 `approved`，员工冷启动重新打开仍看到批准状态及说明，随后取消并持久化为 `cancelled`。
+- 该次全量 smoke 还验证拒绝记录及经理说明在 API 重启后持久化、员工申请历史恢复、团队日历仅保留仍批准的同事休假，以及 ICS 保留批准的半天事件而 ICS/CSV 不泄漏申请说明。逐阶段 `recordId`、断言、状态、截图文件名和 UTC 时间均记录在 `browser-results.json`；四张申请、审批、刷新、冷启动截图均生成。
+- 公开 CI run `51198180645`（run #251）已完成，GitHub 公开页面显示 `Success`。其 workflow 页面链接到精确提交 `72c70a10009a069c5f95d70e34176981ec7eccc1`；Frontend、Backend、Time Off Browser Smoke 三个 job 均 completed successfully，Pages job 按 PR 条件 skipped。三个已执行 job 的公开页另列出 Node.js 20 弃用/强制切换 Node.js 24 提示，以及 `Post Run actions/checkout@v4` exit code 128 注释；这些注释未改变 job 的 `success` 结论。取证 URL、job ID、状态与注释见同目录 `public-ci-results.json`。公开 run 与本地复测是两种独立运行，不能把本地浏览器日志误称为该官方 job 的日志。
+- 修复后 `.github/workflows/ci.yml` 声明的本地命令均通过：前端 `npm test`、TypeScript 检查与构建；两条 Ruff；`pytest backend/tests -v`（169 passed）及 Meeting Actions pytest（1 passed）；Meeting Actions 跨重启 smoke 两次；工作流模拟（500/500 approved、3500/3500 audit logs、零泄漏/无效转换/失败）；20 项 Chromium browser smoke（含本请假流程及会议跟进清单）；以及 `GITHUB_PAGES=true npm run build`。CI 平台的 setup/upload/deploy action 不计作本地执行；本地 Node 为 22.23.1，工作流配置为 Node 20。
+- 修复前官方失败 run `49768532855` 的 job 原始日志仍不可读取，因此**原失败首个异常无法核实**。旧本地复现观察到的 `Port 56577 is already in use` 仍只作为本地观察，不冒称为官方异常。
 
 ## 本地复现观察及修复
 
