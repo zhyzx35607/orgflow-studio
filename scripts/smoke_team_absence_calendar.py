@@ -136,22 +136,17 @@ async def verify_record(page: Any, request: dict[str, Any], status: str, decisio
     await expect(dialog).to_be_visible()
     for text in (request["id"], "平台研发中心", status, "全天"):
         await expect(dialog.get_by_text(text, exact=True)).to_be_visible()
-    if status == "已批准":
-        await expect(dialog.get_by_text(request["note"], exact=True)).to_have_count(0)
-    else:
-        await expect(dialog.get_by_text(request["note"], exact=True)).to_be_visible()
+    await expect(dialog.get_by_text(request["note"], exact=True)).to_be_visible()
+    if not decision_note:
         await expect(dialog.locator("dt").filter(has_text="审批说明")).to_have_count(0)
     request_date = date.fromisoformat(request["startDate"])
     formatted_date = f"{request_date.month}月{request_date.day}日"
     await expect(dialog).to_contain_text(formatted_date)
     if decision_note:
-        if status == "已批准":
-            await expect(dialog.get_by_text(decision_note, exact=True)).to_have_count(0)
-        else:
-            await expect(dialog.get_by_text(decision_note, exact=True)).to_be_visible()
+        await expect(dialog.get_by_text(decision_note, exact=True)).to_be_visible()
     await dialog.get_by_role("button", name="关闭休假记录", exact=True).click()
     await expect(dialog).to_have_count(0)
-    print(f"打开日历记录并核对编号、团队、日期、状态及备注脱敏：{request['id']}，{status}。")
+    print(f"打开日历记录并核对编号、团队、日期、状态、申请备注及审批说明：{request['id']}，{status}。")
 
 
 async def run_browser_flow(frontend_url: str, run_dir: Path, browser_executable: Path | None) -> None:

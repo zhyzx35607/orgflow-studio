@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import signal
+import shutil
 import socket
 import subprocess
 import sys
@@ -157,17 +158,25 @@ async def run_browser_flow(
                 f"找不到已安装的 Chromium；请复用 {browser_cache}，或通过 --browser-executable 指定现有浏览器。"
             )
         print(f"复用现有 Chromium：{executable}")
-        browser_temp_dir = ROOT / ".tmp/runtime"
-        browser_temp_dir.mkdir(parents=True, exist_ok=True)
-        browser = await playwright.chromium.launch(
-            executable_path=str(executable),
-            headless=True,
-            args=["--no-sandbox"],
-            env={**os.environ, "TMPDIR": ".tmp/runtime"},
-        )
+        # Playwright creates Chromium's profile and singleton socket beneath the
+        # process temporary directory.  The workspace path used by CI can be
+        # long enough for Chromium's Unix socket limit, so keep this directory
+        # under /tmp even when the smoke artifacts use a workspace-local path.
+        browser_temp_dir = Path(tempfile.mkdtemp(prefix="orgflow-browser-", dir="/tmp"))
+        previous_tmpdir = os.environ.get("TMPDIR")
+        previous_tempfile_dir = tempfile.tempdir
+        browser = None
         context = None
         page = None
         try:
+            os.environ["TMPDIR"] = str(browser_temp_dir)
+            tempfile.tempdir = str(browser_temp_dir)
+            browser = await playwright.chromium.launch(
+                executable_path=str(executable),
+                headless=True,
+                args=["--no-sandbox"],
+                env={**os.environ, "TMPDIR": str(browser_temp_dir)},
+            )
             context = await browser.new_context(timezone_id="UTC", viewport={"width": 1440, "height": 1100})
             context.on(
                 "response",
@@ -284,7 +293,16 @@ async def run_browser_flow(
                 if context is not None:
                     await context.close()
             finally:
-                await browser.close()
+                try:
+                    if browser is not None:
+                        await browser.close()
+                finally:
+                    shutil.rmtree(browser_temp_dir, ignore_errors=True)
+                    if previous_tmpdir is None:
+                        os.environ.pop("TMPDIR", None)
+                    else:
+                        os.environ["TMPDIR"] = previous_tmpdir
+                    tempfile.tempdir = previous_tempfile_dir
     print("console.error=0，pageerror=0，HTTP 5xx=0。")
 
 

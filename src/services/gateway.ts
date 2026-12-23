@@ -1973,12 +1973,21 @@ export class OrgFlowGateway {
       throw new Error(`Employee '${filters.employeeId}' does not belong to workspace '${workspaceId}'`);
     }
     const manager = memberById.get(managerId);
+    if (!manager) {
+      throw new Error(`Manager '${managerId}' does not belong to workspace '${workspaceId}'`);
+    }
     const permissions = new Set(
       bundle.roles
         .filter((role) => role.workspaceId === workspaceId && manager?.roleIds.includes(role.id))
         .flatMap((role) => role.permissions),
     );
+    if (!permissions.has('ticket:approve') && !permissions.has('org:admin')) {
+      throw new Error(`Manager '${managerId}' lacks required permission 'ticket:approve'`);
+    }
     const isOrgAdmin = permissions.has('org:admin');
+    const reportIds = new Set(
+      members.filter((member) => member.managerId === managerId).map((member) => member.id),
+    );
     const approved = requests.filter(
       (request) => request.workspaceId === workspaceId && request.status === 'approved',
     );
@@ -1987,10 +1996,7 @@ export class OrgFlowGateway {
       .filter((request) => {
         if (request.workspaceId !== workspaceId || request.status !== 'pending') return false;
         if (isOrgAdmin) return true;
-        const employee = memberById.get(request.employeeId);
-        return request.assignedManagerId === managerId ||
-          request.managerId === managerId ||
-          (!request.assignedManagerId && employee?.managerId === managerId);
+        return reportIds.has(request.employeeId);
       })
       .filter((request) =>
         (!filters.employeeId || request.employeeId === filters.employeeId) &&

@@ -257,6 +257,21 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
     inboxStartDate,
     pendingRequests,
   ]);
+  const inboxEmployeeOptions = useMemo(
+    () => pendingRequests
+      .map((request) => memberById.get(request.employeeId))
+      .filter((member): member is WorkspaceMember => Boolean(member))
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
+    [memberById, pendingRequests],
+  );
+  const inboxHasFilters = inboxEmployeeId !== 'all' || inboxDepartmentId !== 'all' || Boolean(inboxStartDate) || Boolean(inboxEndDate);
+  const inboxEmptyMessage = inboxFilterErrors.length > 0
+    ? '请先修正日期筛选条件。'
+    : pendingRequests.length === 0
+      ? '目前没有你有权审批的待处理申请。'
+      : inboxHasFilters
+        ? '没有符合当前筛选条件的待审批申请。'
+        : '目前没有待审批申请。';
 
   const calendarDays = useMemo(() => {
     const firstDay = monthStart(visibleMonth);
@@ -724,7 +739,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
                 onChange={(event) => setInboxEmployeeId(event.target.value)}
               >
                 <option value="all">所有员工</option>
-                {workspaceMembers.map((member) => (
+                {inboxEmployeeOptions.map((member) => (
                   <option value={member.id} key={member.id} aria-label={member.name}>
                     {member.name} · {member.title}
                   </option>
@@ -783,7 +798,7 @@ export const LeaveCalendarView: React.FC<LeaveCalendarViewProps> = ({
             </div>
           )}
           {filteredPendingRequests.length === 0 ? (
-            <div className="leave-empty"><Check size={22} /><p>收件箱已清空，没有待处理申请。</p></div>
+            <div className="leave-empty"><Check size={22} /><p>{inboxEmptyMessage}</p></div>
           ) : (
             <div className="leave-inbox-list">
               {inboxRows.map(({ request, overlappingApproved }) => {

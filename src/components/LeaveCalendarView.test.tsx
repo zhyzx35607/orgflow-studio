@@ -151,6 +151,9 @@ it('filters the manager inbox by assignment and retains the approval status and 
 
   fireEvent.click(screen.getByRole('button', { name: 'Manager inbox' }));
   expect(screen.getByText('2 条待处理')).toBeTruthy();
+  const employeeFilter = screen.getByLabelText('Filter inbox employee') as HTMLSelectElement;
+  expect(Array.from(employeeFilter.options).map((option) => option.value)).toEqual(['all', employee.id, unassignedEmployee.id]);
+  expect(screen.queryByRole('option', { name: /Jordan Smith/ })).toBeNull();
   expect(screen.getByRole('heading', { name: employee.name, level: 4 })).toBeTruthy();
   expect(screen.getByText(unassignedEmployee.name)).toBeTruthy();
   expect(screen.queryByText(otherManagerEmployee.name)).toBeNull();
@@ -177,6 +180,22 @@ it('filters the manager inbox by assignment and retains the approval status and 
   fireEvent.click(screen.getByRole('button', { name: 'My requests' }));
   expect(screen.getByText('已批准')).toBeTruthy();
   expect(screen.getByText('Coverage is arranged.')).toBeTruthy();
+});
+
+it('explains empty inbox results and invalid date filters', () => {
+  render(
+    <LeaveCalendarView workspaceId="ws_team" members={[employee, manager]} departments={departments}
+      currentActor={manager} requests={[]} managers={[manager.id]}
+      onSubmit={vi.fn().mockResolvedValue(undefined)} onDecide={vi.fn().mockResolvedValue(undefined)} />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Manager inbox' }));
+  expect(screen.getByText('目前没有你有权审批的待处理申请。')).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText('收件箱开始日期'), { target: { value: '2027-03-01' } });
+  fireEvent.change(screen.getByLabelText('收件箱结束日期'), { target: { value: '2027-02-01' } });
+  expect(screen.getByRole('alert').textContent).toContain('结束日期不能早于开始日期。');
+  expect(screen.getByText('请先修正日期筛选条件。')).toBeTruthy();
 });
 
 it('filters the manager inbox by employee, team, and overlapping date range', () => {
