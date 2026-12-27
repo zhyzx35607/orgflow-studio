@@ -68,10 +68,14 @@ npm ci && npm run dev
 
 ### 前后端完整运行
 
-从仓库根目录运行以下命令，创建 Python 虚拟环境并安装依赖。`TMPDIR` 未设置时，虚拟环境和临时数据使用仓库的 `.tmp` 目录。
+从仓库根目录运行以下命令，创建 Python 虚拟环境并安装依赖。虚拟环境、下列工具缓存和临时数据默认使用仓库外的 `/tmp/orgflow-studio`；若已设置 `TMPDIR`，请确认它位于仓库外且可写。
 
 ```bash
-export TMPDIR="${TMPDIR:-$PWD/.tmp}"
+export TMPDIR="${TMPDIR:-/tmp/orgflow-studio}"
+export PIP_CACHE_DIR="$TMPDIR/pip-cache"
+export npm_config_cache="$TMPDIR/npm-cache"
+export NODE_COMPILE_CACHE="$TMPDIR/node-cache"
+export PYTHONPYCACHEPREFIX="$TMPDIR/pycache"
 mkdir -p "$TMPDIR"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
@@ -594,12 +598,12 @@ PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright
 请假演示使用「星云智造协同空间」中的虚构成员许星河和周牧野。先按“前后端完整运行”创建并启用独立 Python 环境，安装后端依赖和 npm 包。在仓库根目录启动后端，为演示指定临时数据库：
 
 ```bash
-export TMPDIR="${TMPDIR:-$PWD/.tmp}"
+export TMPDIR="${TMPDIR:-/tmp/orgflow-studio}"
 mkdir -p "$TMPDIR"
-ORGFLOW_DB_PATH="$TMPDIR/time-off-demo.sqlite3" uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+ORGFLOW_DB_PATH="$TMPDIR/time-off-demo.sqlite3" python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 31347
 ```
 
-另开终端，从仓库根目录运行 `npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`，然后在浏览器打开 `http://127.0.0.1:5173`：
+另开终端，从仓库根目录运行 `ORGFLOW_API_TARGET=http://127.0.0.1:31347 npm run dev -- --host 127.0.0.1 --port 31348 --strictPort`，然后在浏览器打开 `http://127.0.0.1:31348`：
 
 1. 在页面右上角选择「FastAPI 后端网关 (在线)」，选择「星云智造协同空间」和员工许星河。
 2. 打开「休假与团队日历」，点击「新建申请」，填写日期、时段和说明后提交。在自动打开的「我的申请」中确认状态为「待审批」。
@@ -684,9 +688,11 @@ python -m orgflow_studio.personal_agenda.smoke
 
 ### 当前主线 CI 核验
 
-本次工作区基线 HEAD 为 `bee1466e446930987280f15569f8d419fca2969a`。历史主线提交 `63b1e0b47498fbfae1951ce9e4fa977ae2f970cb` 对应的官方 GitHub Actions run #258（`51244542755`）中，Frontend 和 Backend job 成功，`Time Off Browser Smoke` job（`158288808507`）在 `Exercise employee and manager time-off flows` 步骤失败。[run #258](https://github.com/zhyzx35607/orgflow-studio/actions/runs/51244542755)
+历史主线提交 `63b1e0b47498fbfae1951ce9e4fa977ae2f970cb` 对应的官方 GitHub Actions run #258（`51244542755`）中，Frontend 和 Backend job 成功，`Time Off Browser Smoke` job（`158288808507`）在 `Exercise employee and manager time-off flows` 步骤失败。[run #258](https://github.com/zhyzx35607/orgflow-studio/actions/runs/51244542755)
 
-本次已确认公开页面中的上述 job 状态。详细 job 日志仍不可访问，未认证 GitHub REST 请求被 HTTP 403 rate-limit 阻断，#258 首个有效异常的取证仍处于**阻塞**状态。基线已包含 `start_new_session=True` 和 `os.killpg` 进程组管理。历史本地回放与远端运行记录见[请假浏览器流程故障记录](docs/reviews/time-off-browser-recovery.md)。
+本次另已核实提交 `d2db471deac089e31560f96edcc817efa2b84942` 对应的 run #261（`52048075708`）：Backend（包括两条工作流 Ruff 检查）和 Frontend 成功，`Time Off Browser Smoke` 第 14 步 `Exercise employee and manager time-off flows` 失败，第 15 步被跳过。[run #261](https://github.com/zhyzx35607/orgflow-studio/actions/runs/52048075708)
+
+失败步骤的原始日志仍未取得：`gh` 未认证，GitHub REST 请求返回 HTTP 403。#258 和 #261 的首个有效异常尚未核实，取证与最终验收仍处于**阻塞**状态。当前代码已包含 `start_new_session=True` 和 `os.killpg` 进程组管理，但不能据此推断远端失败根因，也不能用本地通过代替远端通过。历史本地回放与远端运行记录见[请假浏览器流程故障记录](docs/reviews/time-off-browser-recovery.md)。
 
 工作流使用 Python 3.12 和 Node.js 20。仓库没有根目录 `requirements.txt`，`backend/requirements.txt` 含有 `-e .`，依赖安装须从仓库根目录执行。以下步骤把 Python 虚拟环境、工具缓存和运行产物放在仓库外的 `TMPDIR` 中，并复用已有 Chromium。若已设置 `TMPDIR`，请确认它位于仓库外且可写。
 
@@ -695,6 +701,7 @@ cd /path/to/orgflow-studio
 export TMPDIR="${TMPDIR:-/tmp/orgflow-studio-timeoff}"
 export PIP_CACHE_DIR="$TMPDIR/pip-cache"
 export UV_CACHE_DIR="$TMPDIR/uv-cache"
+export RUFF_CACHE_DIR="$TMPDIR/ruff-cache"
 export npm_config_cache="$TMPDIR/npm-cache"
 export NODE_COMPILE_CACHE="$TMPDIR/node-cache"
 export PYTHONPYCACHEPREFIX="$TMPDIR/pycache"
@@ -706,12 +713,13 @@ python3.12 -m venv "$TMPDIR/ci-recovery-venv"
 python -m pip install -r backend/requirements.txt \
   -r examples/team_time_off/requirements.txt \
   -r examples/meeting_finder/requirements.txt
+python -m pip install ruff
 npm ci
 CURRENT_CI_OUTPUT_DIR="$(mktemp -d "$TMPDIR/current-ci-recovery.XXXXXX")"
 python scripts/smoke_orgflow_current_ci_recovery.py --output-dir "$CURRENT_CI_OUTPUT_DIR"
 ```
 
-`PLAYWRIGHT_BROWSERS_PATH` 应指向已有 Chromium 缓存。若需直接指定缓存中的可执行文件，可给恢复命令添加 `--browser-executable /path/to/chromium`，也可设置 `PLAYWRIGHT_EXECUTABLE_PATH`。
+`PLAYWRIGHT_BROWSERS_PATH` 应指向已有 Chromium 缓存，默认复用 `$HOME/.cache/ms-playwright`，不下载新 Chromium。若需直接指定缓存中的可执行文件，可给恢复命令添加 `--browser-executable /path/to/chromium`，也可设置 `PLAYWRIGHT_EXECUTABLE_PATH`。
 
 `scripts/smoke_orgflow_current_ci_recovery.py` 现在是完整的请假浏览器回放入口。`--output-dir` 可指定 `TMPDIR` 下、仓库外的空目录来保留本次证据，省略时脚本会在 `TMPDIR` 下自动创建目录。脚本默认复用已有 Chromium，也接受 `PLAYWRIGHT_BROWSERS_PATH` 或 `--browser-executable` 指定的浏览器。
 
@@ -727,7 +735,7 @@ python scripts/smoke_orgflow_current_ci_recovery.py --output-dir "$CURRENT_CI_OU
 
 回放会在输出目录保留 `review.json`、`browser-results.json`、`smoke.log`、`api.log`、`vite.log`、`api-responses.json` 和截图文件。脚本也会记录每个阶段的断言、请求 ID、浏览器控制台错误、页面异常与 HTTP 5xx 状态。
 
-在本次基线上使用 Ruff 0.14.6 运行工作流中的两条 Ruff 命令及仓库级 `ruff check .`，三项检查均以退出码 0 结束。工作流的后端 Ruff 命令显式忽略 `F841`。可用以下命令复验仓库级 Ruff。
+已有本地记录使用 Ruff 0.14.6 运行工作流中的两条 Ruff 命令及仓库级 `ruff check .`，三项检查均以退出码 0 结束；这只是历史本地记录，不代表本次最终提交或远端 CI 已通过。工作流的后端 Ruff 命令显式忽略 `F841`。完成上述安装后，可用以下命令复验仓库级 Ruff。
 
 ```bash
 ruff check .
