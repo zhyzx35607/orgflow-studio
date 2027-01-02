@@ -17,32 +17,34 @@
 
 ```mermaid
 flowchart TB
-    subgraph UI["React 18 + TypeScript 工作台"]
-        FS["Form Studio 左右分栏设计器<br/>Schema 编排 + 实时渲染 + 校验快照"]
-        WC["Workflow 审批与工单中心<br/>拓扑视图 + 会签操作台 + 审计轨迹"]
-        WD["组织权限与协同知识卡片<br/>部门树 + RBAC 矩阵 + 全文检索"]
+    subgraph UI["React 18 + TypeScript 工作台 (src/components)"]
+        FS["Form Studio 左右分栏设计器 (Schema 编排 + 实时渲染 + 校验快照)"]
+        WC["Workflow 审批与工单中心 (拓扑视图 + 会签操作台 + 审计轨迹)"]
+        WD["组织权限与协同知识卡片 (部门树 + RBAC 矩阵 + 全文检索)"]
     end
 
-    subgraph Engine["前端确定性核心引擎 (Zero-eval)"]
-        AST["安全 AST 表达式求值器<br/>astEvaluator.ts"]
-        FE["动态表单联动与校验引擎<br/>formEngine.ts"]
-        WE["DAG 状态机与会签引擎<br/>workflowEngine.ts"]
+    subgraph Engine["前端确定性核心引擎 (Zero-eval · src/engine)"]
+        AST["安全 AST 表达式求值器 (astEvaluator.ts)"]
+        FE["动态表单联动与校验引擎 (formEngine.ts)"]
+        WE["DAG 状态机与会签引擎 (workflowEngine.ts)"]
+        WS["组织树与 RBAC 鉴权引擎 (workspaceEngine.ts)"]
     end
 
-    subgraph Gateway["双模数据网关 (gateway.ts)"]
-        LOCAL["LocalStorage 离线演示网关<br/>开箱即用 · 一键重置种子数据"]
-        HTTP["FastAPI REST 网关<br/>自动探活 /api/health"]
+    subgraph Gateway["双模数据网关 (src/services/gateway.ts)"]
+        LOCAL["LocalStorage 离线演示网关 (开箱即用 · 一键重置种子数据)"]
+        HTTP["FastAPI REST 在线网关 (自动探活 /api/health)"]
     end
 
-    subgraph Backend["FastAPI + SQLite 持久化后端"]
-        API["FastAPI 路由层<br/>多租户鉴权 & RBAC 校验"]
-        PYAST["Python ast 安全求值器<br/>expression_engine.py"]
-        PYWF["服务端状态机 & 审计流水<br/>workflow_service.py"]
-        DB[("SQLite<br/>Schema 版本历史 / 工单 / 不可篡改审计日志")]
+    subgraph Backend["FastAPI + SQLite 持久化后端 (backend/app)"]
+        API["FastAPI 路由层 (main.py · 多租户鉴权与 RBAC 校验)"]
+        PYAST["Python ast 白名单求值器 (expression_engine.py)"]
+        PYWF["服务端工作流状态机与审计流水 (workflow_service.py)"]
+        DB[("SQLite 数据库 (database.py · Schema 版本历史 / 工单 / 不可篡改审计日志)")]
     end
 
     FS --> FE --> AST
     WC --> WE --> AST
+    WD --> WS
     UI --> Gateway
     Gateway --> LOCAL
     Gateway --> HTTP --> API
@@ -50,6 +52,23 @@ flowchart TB
     API --> PYWF
     API --> DB
 ```
+
+### 各分层与核心模块职责
+
+- **前端协同工作台层（`src/components/`）**：提供 Form Studio 动态表单可视化设计器、Workflow Center 流程拓扑与会签审批工作台，以及多租户组织架构树、RBAC 权限矩阵与关联知识卡片视图。
+- **前端确定性引擎层（`src/engine/`）**：完全不依赖 `eval` 或 `new Function`，由 `astEvaluator.ts` 提供手写词法/递归下降 AST 求值，支撑 `formEngine.ts` 的明细子表聚合、动态显隐联动（`visibleWhen`）和跨字段红线校验（`crossFieldRules`），以及 `workflowEngine.ts` 的条件分支路由与全票/比例并行会签。
+- **双模数据网关层（`src/services/gateway.ts`）**：抽象统一的持久化契约，支持在浏览器 `LocalStorage` 离线演示网关（基于 `seedData.ts` 双租户种子数据）与在线 FastAPI REST 网关之间实时无缝切换。
+- **FastAPI + SQLite 后端层（`backend/app/`）**：在服务端镜像校验多租户 `workspaceId` 边界与 RBAC 权限，通过 Python `ast` 白名单节点解析器（`expression_engine.py`）和服务端工作流服务（`workflow_service.py`）复核计算结果、推进会签/退回/转交状态机、检测 SLA 超时并落库不可篡改审计记录。
+
+## 基础技术栈与环境依赖
+
+| 层级 | 核心组件与版本约束 | 用途说明 |
+| :--- | :--- | :--- |
+| **前端框架与语言** | React `^18.3.1`、React DOM `^18.3.1`、TypeScript `~5.6.2` | 元数据驱动工作台 UI 与强类型领域建模（`domain.ts`） |
+| **前端构建与图标** | Vite `^6.0.5`、`@vitejs/plugin-react ^4.3.4`、`lucide-react ^0.468.0` | 本地热更新开发服务器、`/api` 反向代理与生产构建 |
+| **后端语言与框架** | Python `3.11+`、FastAPI `>=0.115.0`、Uvicorn `>=0.32.0`、Pydantic `>=2.9.0` | 多租户 REST 接口、Schema 版本化管理与请求校验 |
+| **持久化存储** | SQLite 3（服务端 `backend/data/orgflow.sqlite3`） / 浏览器 `LocalStorage` | 在线关系型审计持久化与零后端离线沙盒存储 |
+| **测试工具链** | Vitest `^2.1.8`、`@testing-library/react ^16.1.0`、`jsdom ^25.0.1`、Pytest `>=8.3.0`、HTTPX `>=0.27.2` | 前端 25 项核心引擎单测与后端 20 项多租户/会签 API 集成测试 |
 
 ---
 
